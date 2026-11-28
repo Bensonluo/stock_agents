@@ -374,10 +374,14 @@ class DecisionMakingAgent(StatelessAgent):
             s1 = support.get("s1")
 
             if r1 and s1 and s1 < current_price < r1:
+                # The zone is the two bracketing levels only. An "ideal"
+                # used to ride here as a verbatim copy of the current
+                # price — a derived-sounding name over targets.current's
+                # value (which rides the same dict). Nothing rendered it;
+                # the honest band names only what it derives.
                 targets["entry_zone"] = {
                     "lower": s1,
                     "upper": r1,
-                    "ideal": current_price,
                 }
 
             # Direction-aware stop/profit pair. Both sides anchor on the

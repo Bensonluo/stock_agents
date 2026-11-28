@@ -585,7 +585,7 @@ class TestPriceTargets:
 
     def test_resistance_below_price_omits_the_zone(self) -> None:
         # Price broke above resistance: the zone's upper bound would print
-        # below the ideal entry.
+        # below the current price (the entry the zone must bracket).
         technical = {
             "current_price": 100.0,
             "support": {"s1": 95.0},
@@ -596,13 +596,17 @@ class TestPriceTargets:
         assert targets["take_profit"] == pytest.approx(110.0)  # r1 anchor unusable
 
     def test_bracketing_levels_keep_the_zone(self) -> None:
+        # The zone is the two bracketing levels ONLY — no "ideal" inside it.
+        # ideal used to copy the current price verbatim (a derived-sounding
+        # name over targets.current's value, riding the wire unrendered);
+        # the honest shape names what it derives: the s1–r1 band.
         technical = {
             "current_price": 100.0,
             "support": {"s1": 95.0},
             "resistance": {"r1": 112.0},
         }
         targets = self._agent()._calculate_price_targets(technical, {})
-        assert targets["entry_zone"] == {"lower": 95.0, "upper": 112.0, "ideal": 100.0}
+        assert targets["entry_zone"] == {"lower": 95.0, "upper": 112.0}
 
     def test_risk_stop_takes_priority_over_levels(self) -> None:
         technical = {
