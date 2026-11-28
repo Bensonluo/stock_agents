@@ -3,7 +3,8 @@
 Contract (report layer): financial_data[symbol]["event_calendar"] =
 {"upcoming": [{date, type, title, detail?}, ...], "as_of": ...} — upcoming
 only (date >= today), ascending, max 8, undated rows dropped, provider
-failures contribute nothing, nothing at all → key absent.
+failures contribute nothing, nothing at all → key absent (CN blocks always
+keep their statutory earnings-window event — regulatory math, no network).
 
 Providers are dependency-injected (fake akshare module / fake yfinance
 ticker) so every test here is hermetic; the single live smoke test is
@@ -26,9 +27,20 @@ from app.tools.data import fetcher as fetcher_module
 from app.tools.data.fetcher_events import (
     MAX_UPCOMING_EVENTS,
     SPLIT_LOOKBACK_DAYS,
+    _cn_statutory_events,
     _report_periods,
     build_event_calendar,
 )
+
+
+def _provider_events(block: dict) -> list[dict]:
+    """Provider-fed events only (statutory earnings window excluded) — its
+    date is calendar-derived, so exact-list assertions stay order-safe."""
+    return [e for e in block["upcoming"] if e["type"] != "earnings_deadline"]
+
+
+def _provider_types(block: dict) -> list[str]:
+    return [e["type"] for e in _provider_events(block)]
 
 
 def _today() -> date:
@@ -359,7 +371,7 @@ def test_cn_preannouncement_future_kept_past_dropped() -> None:
     ak = _install_fake_akshare(yjyg=df)
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert block["upcoming"] == [
+    assert _provider_events(block) == [
         {
             "date": _iso(5),
             "type": "preannouncement",
@@ -379,8 +391,8 @@ def test_cn_preannouncement_eps_hint_rules() -> None:
     ak = _install_fake_akshare(yjyg=df)
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert len(block["upcoming"]) == 2
-    assert all("detail" not in e for e in block["upcoming"])
+    assert len(_provider_events(block)) == 2
+    assert all("detail" not in e for e in _provider_events(block))
 
 
 def test_cn_unlock_detail_and_past_filter() -> None:
@@ -408,7 +420,7 @@ def test_cn_unlock_detail_and_past_filter() -> None:
     ak = _install_fake_akshare(queue=df)
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert block["upcoming"] == [
+    assert _provider_events(block) == [
         {
             "date": _iso(21),
             "type": "unlock",
@@ -424,7 +436,7 @@ def test_cn_unlock_without_detail_columns_still_fires() -> None:
     ak = _install_fake_akshare(queue=df)
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert block["upcoming"] == [{"date": _iso(11), "type": "unlock", "title": "限售解禁"}]
+    assert _provider_events(block) == [{"date": _iso(11), "type": "unlock", "title": "限售解禁"}]
 
 
 def test_cn_dividend_ex_and_record_dates() -> None:
@@ -441,7 +453,7 @@ def test_cn_dividend_ex_and_record_dates() -> None:
     ak = _install_fake_akshare(fhps=df)
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert block["upcoming"] == [
+    assert _provider_events(block) == [
         {
             "date": _iso(8),
             "type": "dividend",
@@ -465,12 +477,50 @@ def test_cn_dividend_amount_from_description_fallback() -> None:
     )
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert block["upcoming"] == [
+    assert _provider_events(block) == [
         {"date": _iso(9), "type": "dividend", "title": "除息日", "detail": {"amount": 2.7}}
     ]
 
     ak = _install_fake_akshare(fhps=_fhps_frame(现金分红现金分红比例描述="10派2.7元(含税)"))
-    assert build_event_calendar("600000", akshare_module=ak) is None
+    # no upcoming date anywhere → only the network-free statutory window
+    block = build_event_calendar("600000", akshare_module=ak)
+    assert _provider_events(block) == []
+
+
+def test_cn_statutory_window_boundary_dates() -> None:
+    """The earnings-window catalyst is pure regulatory calendar math:
+    年报&一季报 by Apr 30, 半年报 by Aug 31, 三季报 by Oct 31 — an
+    on-deadline day is still live, and the window rolls to the next
+    year's Apr 30 once Oct 31 has passed."""
+    cases = [
+        (date(2026, 2, 15), "2026-04-30"),
+        (date(2026, 4, 30), "2026-04-30"),  # deadline day itself still counts
+        (date(2026, 5, 1), "2026-08-31"),  # April window closed yesterday
+        (date(2026, 9, 10), "2026-10-31"),
+        (date(2026, 11, 28), "2027-04-30"),  # rolls across the year boundary
+        (date(2026, 12, 31), "2027-04-30"),
+    ]
+    for today, expected in cases:
+        events = _cn_statutory_events(None, "600519", today)
+        assert [(e["date"], e["type"]) for e in events] == [(expected, "earnings_deadline")]
+
+
+def test_cn_statutory_event_shape_and_periods() -> None:
+    """Shape matches the builder contract: zh title, detail.periods naming
+    the exact reports due, JSON-safe end to end."""
+    april = _cn_statutory_events(None, "600519", date(2026, 3, 1))[0]
+    assert april["title"] == "年报/一季报披露截止"
+    assert april["detail"]["periods"] == ["2025年年报", "2026年一季报"]
+
+    august = _cn_statutory_events(None, "600519", date(2026, 6, 1))[0]
+    assert august["title"] == "半年报披露截止"
+    assert august["detail"]["periods"] == ["2026年半年报"]
+
+    october = _cn_statutory_events(None, "600519", date(2026, 10, 1))[0]
+    assert october["title"] == "三季报披露截止"
+    assert october["detail"]["periods"] == ["2026年三季报"]
+
+    assert json.loads(json.dumps(april)) == april
 
 
 def test_cn_provider_failure_isolates_legs() -> None:
@@ -479,7 +529,7 @@ def test_cn_provider_failure_isolates_legs() -> None:
     ak = _install_fake_akshare(yjyg_error=RuntimeError("em down"), queue=queue)
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert [e["type"] for e in block["upcoming"]] == ["unlock"]
+    assert _provider_types(block) == ["unlock"]
 
     reverse = _install_fake_akshare(
         yjyg=_yjyg_df(
@@ -490,16 +540,23 @@ def test_cn_provider_failure_isolates_legs() -> None:
     )
     block = build_event_calendar("600000", akshare_module=reverse)
     assert block is not None
-    assert [e["type"] for e in block["upcoming"]] == ["preannouncement"]
+    assert _provider_types(block) == ["preannouncement"]
 
 
-def test_cn_all_providers_dark_returns_none() -> None:
+def test_cn_all_providers_dark_keeps_statutory_window() -> None:
+    """All three akshare legs dark → the calendar still carries the statutory
+    earnings window (a regulatory fact needs no network); only the provider
+    events are gone."""
     ak = _install_fake_akshare(
         yjyg_error=RuntimeError("down"),
         queue_error=RuntimeError("down"),
         fhps_error=RuntimeError("down"),
     )
-    assert build_event_calendar("600000", akshare_module=ak) is None
+    block = build_event_calendar("600000", akshare_module=ak)
+    assert block is not None
+    assert [(e["type"], e["date"] >= _today().isoformat()) for e in block["upcoming"]] == [
+        ("earnings_deadline", True)
+    ]
 
 
 def test_cn_report_period_calls_cover_floor_and_ceil() -> None:
@@ -528,7 +585,8 @@ def test_cn_int_and_float_codes_matched() -> None:
     ak = _install_fake_akshare(queue=df)
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert [e["date"] for e in block["upcoming"]] == [_iso(30)]
+    provider_dates = [e["date"] for e in block["upcoming"] if e["type"] != "earnings_deadline"]
+    assert provider_dates == [_iso(30)]
 
 
 # ── Dispatch and block shape ────────────────────────────────────────
@@ -554,12 +612,13 @@ def test_non_cn_symbol_never_touches_akshare() -> None:
 
 def test_cn_symbol_ignores_the_ticker() -> None:
     """CN precedence: a rich Yahoo calendar cannot leak into a 6-digit block
-    (Yahoo's CN calendars are junk; akshare is the only CN source)."""
+    (Yahoo's CN calendars are junk; akshare is the only CN source). With all
+    akshare frames empty only the network-free statutory window remains."""
     cal = {"Earnings Date": _dt(3), "Ex-Dividend Date": _dt(4)}
     ak = _install_fake_akshare()  # all frames None → nothing contributes
-    assert (
-        build_event_calendar("600000", ticker=_FakeTicker(calendar=cal), akshare_module=ak) is None
-    )
+    block = build_event_calendar("600000", ticker=_FakeTicker(calendar=cal), akshare_module=ak)
+    assert block is not None
+    assert _provider_types(block) == []  # no "earnings"/"dividend" leakage
 
 
 def test_cap_at_8_and_ascending() -> None:
@@ -572,7 +631,8 @@ def test_cap_at_8_and_ascending() -> None:
     assert len(block["upcoming"]) == MAX_UPCOMING_EVENTS == 8
     dates = [e["date"] for e in block["upcoming"]]
     assert dates == sorted(dates)
-    assert dates[0] == _iso(2)
+    assert _iso(2) in dates  # earliest provider event survives the cap
+    assert _iso(10) not in dates  # and the cap really cuts
 
 
 def test_sorted_ascending_across_providers() -> None:
@@ -591,12 +651,16 @@ def test_sorted_ascending_across_providers() -> None:
     ak = _install_fake_akshare(yjyg=df_pre, queue=df_queue, fhps=df_fhps)
     block = build_event_calendar("600000", akshare_module=ak)
     assert block is not None
-    assert [(e["date"], e["type"]) for e in block["upcoming"]] == [
+    assert [
+        (e["date"], e["type"]) for e in block["upcoming"] if e["type"] != "earnings_deadline"
+    ] == [
         (_iso(4), "unlock"),
         (_iso(12), "preannouncement"),
         (_iso(16), "dividend"),
         (_iso(18), "dividend"),
     ]
+    dates = [e["date"] for e in block["upcoming"]]
+    assert dates == sorted(dates)  # statutory merged in, still ascending
 
 
 def test_as_of_stamp_and_json_round_trip() -> None:

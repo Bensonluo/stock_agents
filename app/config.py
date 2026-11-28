@@ -147,8 +147,10 @@ class Settings(BaseSettings):
     # Per-stock catalyst/event calendar (report-layer contract): US/HK ride
     # the yfinance ticker the financial leg already constructs (calendar/
     # dividends/splits); 6-digit CN symbols take the akshare seam (业绩预告/
-    # 解禁/分红送配). Attached under financial_data[symbol]["event_calendar"]
-    # — pure annotation, no scoring reads it.
+    # 解禁/分红送配) plus the network-free statutory earnings window (年报&
+    # 一季报 4-30 / 半年报 8-31 / 三季报 10-31). Attached under
+    # financial_data[symbol]["event_calendar"] — pure annotation, no scoring
+    # reads it.
     events_enabled: bool = True
     # Multi-period trend depth (audit gap #1): US/HK financial legs also
     # fetch the three quarterly statements under

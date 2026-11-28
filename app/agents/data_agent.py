@@ -849,7 +849,7 @@ class DataCollectionAgent(BaseAgent):
             record_provider_outcome("akshare-cn-events", "fail", f"{type(e).__name__}: {e}")
             return None
         if calendar is not None:
-            n = len(calendar.get("events") or [])
+            n = len(calendar.get("upcoming") or [])
             record_provider_outcome("akshare-cn-events", "ok", f"{n} events")
         else:
             record_provider_outcome("akshare-cn-events", "fail", "calendar unavailable")

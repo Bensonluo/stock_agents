@@ -4,7 +4,8 @@ The report layer reads ``financial_data[symbol]["event_calendar"]``:
 
     {"upcoming": [
         {"date": "YYYY-MM-DD",   # event date (公告日 for preannouncement/unlock)
-         "type": "earnings" | "dividend" | "split" | "preannouncement" | "unlock" | "other",
+         "type": "earnings" | "dividend" | "split" | "preannouncement" | "unlock"
+                | "earnings_deadline" | "other",
          "title": "<short zh label>",
          "detail": {...}},       # OPTIONAL compact dict, only when meaningful
         ...],
@@ -373,6 +374,50 @@ def _cn_dividend_events(df: pd.DataFrame | None, symbol: str, today: date) -> li
     return events
 
 
+# 法定披露期限 (《上市公司信息披露管理办法》): 年报 & 一季报 by Apr 30,
+# 半年报 by Aug 31, 三季报 by Oct 31 — (month, day) → zh title.
+_CN_STATUTORY_DEADLINES = (
+    (4, 30, "年报/一季报披露截止"),
+    (8, 31, "半年报披露截止"),
+    (10, 31, "三季报披露截止"),
+)
+
+
+def _cn_statutory_events(raw: None, symbol: str, today: date) -> list[dict[str, Any]]:
+    """Next statutory disclosure deadline as an earnings-window catalyst.
+
+    Pure regulatory calendar math (no provider, no network): every listed CN
+    company must file its 年报 & 一季报 by Apr 30, 半年报 by Aug 31, 三季报 by
+    Oct 31 — so this leg guarantees each CN calendar a live upcoming catalyst
+    even when 业绩预告/解禁/分红 all surface nothing (the 600519 shape: no
+    preannouncement rows, no unlocks, dividends already past). An on-deadline
+    day still counts (disclosure is due that very day), matching the
+    ``when < today`` filter the provider builders use.
+    """
+    del raw, symbol  # deadline is company-independent; signature mirrors the legs
+    candidates = [
+        (date(year, month, day), title)
+        for year in (today.year, today.year + 1)
+        for month, day, title in _CN_STATUTORY_DEADLINES
+        if date(year, month, day) >= today
+    ]
+    deadline, title = min(candidates)
+    year = deadline.year
+    periods = {
+        "年报/一季报披露截止": [f"{year - 1}年年报", f"{year}年一季报"],
+        "半年报披露截止": [f"{year}年半年报"],
+        "三季报披露截止": [f"{year}年三季报"],
+    }[title]
+    return [
+        {
+            "date": deadline.isoformat(),
+            "type": "earnings_deadline",
+            "title": title,
+            "detail": {"periods": periods, "basis": "法定披露期限"},
+        }
+    ]
+
+
 def _report_periods(today: date) -> list[str]:
     """Quarter-end report periods (YYYYMMDD) whose 业绩预告 windows can hold
     future-dated 公告日期: the floor (latest ended) and the ceil (in progress)
@@ -462,6 +507,7 @@ def build_event_calendar(
             (_cn_preannouncement_events, pre_df),
             (_cn_unlock_events, unlock_df),
             (_cn_dividend_events, div_df),
+            (_cn_statutory_events, None),  # regulatory math — network-free floor
         )
     else:
         legs = ((_us_events, ticker),)
