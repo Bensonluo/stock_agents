@@ -35,7 +35,7 @@ async def _run_pipeline(state: dict[str, Any]) -> tuple[dict[str, Any], dict[str
     state.update(await make(analysis_mod, "FundamentalAnalysisAgent").execute(state))
     state["sentiment_analysis"] = await make(sentiment_mod, "SentimentAnalysisAgent").process(state)
     state["risk_assessment"] = await make(risk_mod, "RiskAssessmentAgent").process(state)
-    state.update(await make(synthesis_mod, "ResearchSynthesisAgent").process(state))
+    state["research_synthesis"] = await make(synthesis_mod, "ResearchSynthesisAgent").process(state)
     state["decision"] = await make(decision_mod, "DecisionMakingAgent").process(state)
     report = await make(report_mod, "ReportGenerationAgent").process(state)
     return state, report

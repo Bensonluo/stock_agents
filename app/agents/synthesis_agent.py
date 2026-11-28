@@ -7,7 +7,6 @@ must respect the auditor's gate and the committee's conditions.
 """
 
 import asyncio
-from datetime import datetime
 from typing import Any
 
 from app.agents.base import StatelessAgent
@@ -46,12 +45,13 @@ class ResearchSynthesisAgent(StatelessAgent):
             synthesis = narrated
         blocked = synthesis["audit"]["verdict"] == "blocked"
         logger.info(
-            "Research synthesis complete: audit=%s, symbols=%d%s",
-            synthesis["audit"]["verdict"],
-            len(synthesis["per_symbol"]),
-            " (BLOCKED)" if blocked else "",
+            f"Research synthesis complete: audit={synthesis['audit']['verdict']}, "
+            f"symbols={len(synthesis['per_symbol'])}{' (BLOCKED)' if blocked else ''}"
         )
-        return {
-            "research_synthesis": synthesis,
-            "timestamp": datetime.now().isoformat(),
-        }
+        # The node contract: ``_run_agent_node`` assigns this ENTIRE return to
+        # the ``research_synthesis`` state key, and every downstream consumer
+        # (report 多空 section, react path, eval rubric) reads per_symbol/audit
+        # at the top of that channel. Wrapping it in {"research_synthesis": ...}
+        # double-nests the payload and the debate never reaches a report.
+        # ``as_of`` already rides inside the synthesis payload.
+        return synthesis

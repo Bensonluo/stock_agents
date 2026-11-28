@@ -153,7 +153,9 @@ def test_pipeline_produces_complete_json_safe_report() -> None:
         make(sentiment_mod, "SentimentAnalysisAgent").process(state)
     )
     state["risk_assessment"] = await_(make(risk_mod, "RiskAssessmentAgent").process(state))
-    state.update(await_(make(synthesis_mod, "ResearchSynthesisAgent").process(state)))
+    state["research_synthesis"] = await_(
+        make(synthesis_mod, "ResearchSynthesisAgent").process(state)
+    )
     state["decision"] = await_(make(decision_mod, "DecisionMakingAgent").process(state))
     report = await_(make(report_mod, "ReportGenerationAgent").process(state))
 

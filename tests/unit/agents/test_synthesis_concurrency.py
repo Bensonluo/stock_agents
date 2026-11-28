@@ -58,7 +58,7 @@ async def test_enhancement_layers_run_concurrently(monkeypatch: pytest.MonkeyPat
 
     result = await asyncio.wait_for(agent.process(_state()), timeout=5.0)
 
-    entry = result["research_synthesis"]["per_symbol"]["AAPL"]
+    entry = result["per_symbol"]["AAPL"]
     assert entry["narrative"] == {"bull_narrative": "b", "pm_comment": "c"}
     assert entry["analysts"] == {"technical": {"view": "v", "cites": ["r"]}}
     assert entry["pm"] == {"thesis": "t"}
@@ -78,8 +78,8 @@ async def test_llm_none_skips_both_enhancement_layers(monkeypatch: pytest.Monkey
 
     result = await asyncio.wait_for(agent.process(_state()), timeout=5.0)
 
-    entry = result["research_synthesis"]["per_symbol"]["AAPL"]
+    entry = result["per_symbol"]["AAPL"]
     assert "narrative" not in entry
     assert "analysts" not in entry
     assert "pm" not in entry
-    assert result["research_synthesis"]["audit"]["verdict"]
+    assert result["audit"]["verdict"]

@@ -103,6 +103,9 @@ class AnalysisResultResponse(BaseModel):
     sentiment_analysis: dict
     risk_assessment: dict
     decisions: dict
+    # Bull/bear debate + evidence audit + risk committee (iteration 246) —
+    # previously dropped at this boundary even though the workflow computed it.
+    research_synthesis: dict = {}
     report: dict
     execution_time: float
     timestamp: str
@@ -331,6 +334,7 @@ async def analyze_stocks_sync(request: StockAnalysisRequest) -> AnalysisResultRe
                 sentiment_analysis=result.get("sentiment_analysis", {}),
                 risk_assessment=result.get("risk_assessment", {}),
                 decisions=result.get("decision", {}).get("decisions", {}),
+                research_synthesis=result.get("research_synthesis", {}),
                 report=result.get("report", {}),
                 execution_time=execution_time,
                 timestamp=datetime.now().isoformat(),
