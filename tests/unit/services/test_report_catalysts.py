@@ -14,6 +14,8 @@ import json
 from datetime import date, timedelta
 from typing import Any
 
+import pytest
+
 from app.services.report_service import ReportService
 
 
@@ -151,3 +153,70 @@ class TestCatalystsSection:
         payload = json.dumps(report, ensure_ascii=False)
         assert "catalysts" in report["sections"]
         assert len(payload) > 500
+
+
+class TestSurpriseSummaryLeaf:
+    """Iteration 255: the view carried the last-4 rows verbatim but never
+    SAID how many quarters beat or what the mean surprise was — the reader
+    hand-computed it (live 600519: 4 rows, 1 beat, mean -6.38%). The
+    summary leaf names its own denominator (quarters counts only rows with
+    a numeric surprise_pct); no numeric rows → key omitted (absence
+    convention); annotation-only, never scored."""
+
+    def test_summary_counts_beats_and_mean(self) -> None:
+        financial = {
+            "TEST": {
+                "earnings_surprise": {
+                    "last_4": [
+                        {"date": _day(-30), "surprise_pct": 2.86},
+                        {"date": _day(-120), "surprise_pct": -1.14},
+                        {"date": _day(-210), "surprise_pct": -24.06},
+                        {"date": _day(-300), "surprise_pct": -3.19},
+                    ]
+                }
+            }
+        }
+        view = ReportService.build_sections(_data(financial))["catalysts"]["by_symbol"]["TEST"]
+
+        summary = view["surprise_summary"]
+        assert summary["quarters"] == 4
+        assert summary["beats"] == 1
+        assert summary["mean_surprise_pct"] == pytest.approx((2.86 - 1.14 - 24.06 - 3.19) / 4)
+
+    def test_non_numeric_rows_leave_both_counts(self) -> None:
+        financial = {
+            "TEST": {
+                "earnings_surprise": {
+                    "last_4": [
+                        {"date": _day(-30), "surprise_pct": 5.0},
+                        {"date": _day(-120), "surprise_pct": None},  # nothing reported
+                        {"date": _day(-210), "surprise_pct": -5.0},
+                    ]
+                }
+            }
+        }
+        view = ReportService.build_sections(_data(financial))["catalysts"]["by_symbol"]["TEST"]
+
+        summary = view["surprise_summary"]
+        assert summary["quarters"] == 2
+        assert summary["beats"] == 1
+        assert summary["mean_surprise_pct"] == pytest.approx(0.0)
+
+    def test_no_numeric_rows_omit_the_key(self) -> None:
+        financial = {
+            "TEST": {"earnings_surprise": {"last_4": [{"date": _day(-30), "surprise_pct": None}]}}
+        }
+        view = ReportService.build_sections(_data(financial))["catalysts"]["by_symbol"]["TEST"]
+
+        assert "surprise_summary" not in view
+
+    def test_rich_fixture_summary_rides_the_view(self) -> None:
+        view = ReportService.build_sections(_data(_rich_financial()))["catalysts"]["by_symbol"][
+            "TEST"
+        ]
+
+        assert view["surprise_summary"] == {
+            "quarters": 2,
+            "beats": 1,
+            "mean_surprise_pct": pytest.approx((0.2 - 0.143) / 2),
+        }

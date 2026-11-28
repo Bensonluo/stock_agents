@@ -146,7 +146,25 @@ def build_catalysts_view(
     if isinstance(last_4, list):
         surprise = [dict(row) for row in last_4 if isinstance(row, dict)]
 
-    return {"events": events, "earnings_surprise": surprise}
+    # Annotation-only synthesis of the surprise rows (the 253 leaf pattern):
+    # the view carried the last-4 rows verbatim but never SAID how many
+    # quarters beat or what the mean surprise was — the reader hand-computed
+    # it (live 600519: 4 rows, 1 beat, mean -6.4%). ``quarters`` names its
+    # own denominator: only rows with a numeric surprise_pct count in it or
+    # in ``beats`` (a None surprise is a scheduled-but-unreported quarter,
+    # not a miss). No numeric rows → key omitted (absence convention);
+    # never an input to any score.
+    numeric = [
+        row["surprise_pct"] for row in surprise if isinstance(row.get("surprise_pct"), int | float)
+    ]
+    view = {"events": events, "earnings_surprise": surprise}
+    if numeric:
+        view["surprise_summary"] = {
+            "quarters": len(numeric),
+            "beats": sum(1 for value in numeric if value > 0),
+            "mean_surprise_pct": sum(numeric) / len(numeric),
+        }
+    return view
 
 
 def catalyst_context_line(
