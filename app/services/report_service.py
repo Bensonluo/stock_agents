@@ -1020,7 +1020,9 @@ class ReportService:
                     )
                 continue
 
-            price_str = f"${price:.2f}" if isinstance(price, int | float) else "N/A"
+            price_str = (
+                f"{_price_prefix(symbol)}{price:.2f}" if isinstance(price, int | float) else "N/A"
+            )
             composite_str = (
                 f", {labels['composite']} {composite:.0f}/100" if composite is not None else ""
             )
@@ -1083,6 +1085,23 @@ _RECOMMEND_LABELS = {
         "risk": "风险",
     },
 }
+
+
+def _price_prefix(symbol: str) -> str:
+    """Currency prefix for a symbol's quote.
+
+    Mirrors the market mapping the liquidity block already uses
+    (app/tools/risk/assessment.py) and the frontend's currencyForSymbol:
+    6-digit → CNY (¥), ``.HK`` → HKD (HK$), else USD ($). An A-share priced
+    ``$1472.36`` on the report's first screen was a currency mislabel, not
+    a conversion — quotes stay in their native currency.
+    """
+    s = str(symbol).upper()
+    if ".HK" in s:
+        return "HK$"
+    if s.isdigit() and len(s) == 6:
+        return "¥"
+    return "$"
 
 
 def detect_lang(text: str) -> str:
