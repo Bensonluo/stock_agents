@@ -67,13 +67,20 @@ async def _akshare_cn(symbol: str, ak: Any) -> dict[str, Any] | None:
     current = closes[-1] if closes else None
     prev = closes[-2] if len(closes) > 1 else None
 
+    # Snapshot-level volume contract is SHARES (yfinance's unit; the merged
+    # overview sits this key beside avg_volume). EM bars carry 手, so the
+    # snapshot copy converts here — the historical_data bars below
+    # deliberately keep 手: their consumers (weekly sums, cross
+    # confirmation) are unit-invariant and the risk layer's dollar-volume
+    # prefers 成交额.
+    lots = _raw_number(df["volume"].iloc[-1]) if "volume" in df else None
     market_data = {
         "symbol": symbol,
         "current_price": current,
         "previous_close": prev,
         "change": current - prev if current and prev else None,
         "change_percent": ((current - prev) / prev * 100) if current and prev else None,
-        "volume": df["volume"].iloc[-1] if "volume" in df else None,
+        "volume": lots * 100 if lots is not None else None,
         "historical_data": {
             "dates": [str(d) for d in df["date"].tolist()],
             "open": df["open"].tolist(),

@@ -361,6 +361,17 @@ def _sync_fetch_news(yahoo_symbol: str, symbol: str) -> list[dict[str, Any]]:
     return articles
 
 
+def _lots_to_shares(value: Any) -> float | None:
+    """EM spot 成交量 (手) → shares; NaN/None/non-numeric → None."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number:  # NaN — EM marks missing cells this way
+        return None
+    return number * 100
+
+
 def _sync_fetch_akshare_spot_table(ak):
     """Fetch the full A-share spot table — ONE network round-trip per run.
 
@@ -382,12 +393,20 @@ def _sync_fetch_akshare_stock_info(symbol: str, spot_df) -> dict[str, Any] | Non
         return None
 
     row = stock_row.iloc[0]
+    # EM spot 成交量 is 手 (100-share lots), but the snapshot-level volume
+    # key's contract is SHARES — the unit yfinance's volume/averageVolume
+    # (avg_volume) already speaks and the orchestrator's per-key AkShare
+    # merge lands this field right beside. Live 600519 shipped 39,808 手
+    # next to avg_volume 3,639,033 股: a 100× unit incoherence in one
+    # overview block. Convert at the seam (covers the Tencent spot table
+    # too — both sources share this slice).
+    lots = _lots_to_shares(row.get("成交量"))
     return {
         "symbol": symbol,
         "current_price": row.get("最新价"),
         "change": row.get("涨跌额", 0),
         "change_percent": row.get("涨跌幅", 0),
-        "volume": row.get("成交量"),
+        "volume": lots,
         "amount": row.get("成交额"),
         "amplitude": row.get("振幅"),
         "high": row.get("最高"),

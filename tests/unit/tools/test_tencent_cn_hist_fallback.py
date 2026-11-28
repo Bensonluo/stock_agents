@@ -352,8 +352,9 @@ class TestAkshareCNSnapshotFallback:
         assert mkt["current_price"] == 1660.0
         assert mkt["previous_close"] == 1640.0
         assert mkt["change"] == 20.0
-        # tx 股 -> 手: the unit the EM path has always emitted.
-        assert mkt["volume"] == 25_000
+        # Snapshot volume is shares (25,000 手 × 100) — the unit the merged
+        # overview's avg_volume speaks; history keeps the EM 手 contract.
+        assert mkt["volume"] == 2_500_000
         hist = mkt["historical_data"]
         assert hist["close"] == [1620.0, 1640.0, 1660.0]
         assert hist["volume"] == [24_000, 26_500, 25_000]
@@ -388,7 +389,7 @@ class TestAkshareCNSnapshotFallback:
             "previous_close": 1640.0,
             "change": 20.0,
             "change_percent": (1660.0 - 1640.0) / 1640.0 * 100,
-            "volume": 25_000,
+            "volume": 2_500_000,
             "historical_data": {
                 "dates": list(_DATES),
                 "open": [1600.0, 1620.0, 1640.0],

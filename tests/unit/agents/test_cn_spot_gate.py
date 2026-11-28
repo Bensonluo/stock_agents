@@ -256,7 +256,9 @@ class TestEmSpotBlackout:
         assert quote["previous_close"] == pytest.approx(9.00)
         assert quote["change"] == pytest.approx(0.16)
         assert quote["change_percent"] == pytest.approx(1.7777778)
-        assert quote["volume"] == 1184853
+        # Snapshot volume is shares (1,184,853 手 × 100) — the unit the
+        # merged overview's avg_volume speaks; see test_cn_volume_units.
+        assert quote["volume"] == 118_485_300
         assert quote["amount"] == pytest.approx(1_080_850_000.0)
         assert quote["amplitude"] == pytest.approx(2.0)
         assert quote["high"] == pytest.approx(9.18)
@@ -325,7 +327,9 @@ class TestEmSpotBlackout:
         assert mkt["previous_close"] == 1630.5
         assert mkt["change"] == 19.5
         assert mkt["change_percent"] == 1.2
-        assert mkt["volume"] == 25_000
+        # Snapshot volume in shares (25,000 手 × 100) — snapshot-level
+        # contract; historical bars keep the EM 手 unit.
+        assert mkt["volume"] == 2_500_000
         assert mkt["amount"] == pytest.approx(4.1e9)
         assert mkt["amplitude"] == 2.1
         assert mkt["high"] == 1660.0
