@@ -690,10 +690,21 @@ class DataCollectionAgent(BaseAgent):
             yahoo_symbol = convert_to_yahoo_symbol(symbol)
             logger.info(f"Fetching market data for {symbol} (Yahoo: {yahoo_symbol})")
 
-            async with _yfinance_semaphore:
-                result = await asyncio.to_thread(
-                    _sync_fetch_market_data, yahoo_symbol, symbol, self._historical_data_to_dict
-                )
+            # A RAISING primary (deploy host is Yahoo-429'd on every endpoint;
+            # yfinance raises instead of returning empty) degrades to the
+            # native miss so the provider-chain fallback below still runs —
+            # the same contract the YFINANCE_ENABLED gate gives.
+            try:
+                async with _yfinance_semaphore:
+                    result = await asyncio.to_thread(
+                        _sync_fetch_market_data,
+                        yahoo_symbol,
+                        symbol,
+                        self._historical_data_to_dict,
+                    )
+            except Exception as e:
+                logger.warning(f"[data_agent] yfinance market primary raised: {e}")
+                result = None
 
             if not result or not result.get("historical_data"):
                 fallback = await fetch_stock_data(symbol)
@@ -725,13 +736,21 @@ class DataCollectionAgent(BaseAgent):
         try:
             yahoo_symbol = convert_to_yahoo_symbol(symbol)
 
-            async with _yfinance_semaphore:
-                result = await asyncio.to_thread(
-                    _sync_fetch_financial_data,
-                    yahoo_symbol,
-                    symbol,
-                    self._financial_statement_to_dict,
-                )
+            # Same raising-miss contract as the market leg: a YFRateLimitError
+            # (or any other raise) must not vault over the fallback chain and
+            # the event-calendar / US-quarterly mounts below it — 7th-deploy
+            # smoke regression.
+            try:
+                async with _yfinance_semaphore:
+                    result = await asyncio.to_thread(
+                        _sync_fetch_financial_data,
+                        yahoo_symbol,
+                        symbol,
+                        self._financial_statement_to_dict,
+                    )
+            except Exception as e:
+                logger.warning(f"[data_agent] yfinance financial primary raised: {e}")
+                result = None
 
             if not result or not result.get("metrics"):
                 fallback = await fetch_stock_data(symbol)

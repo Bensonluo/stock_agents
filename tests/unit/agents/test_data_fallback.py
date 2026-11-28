@@ -173,3 +173,92 @@ class TestFinancialFallback:
         result = await agent._fetch_financial_data("TEST")
 
         assert result == {}
+
+
+class TestRaisingPrimaryDegradation:
+    """7th-deploy smoke regression: a RAISING yfinance primary (deploy host is
+    Yahoo-429'd on every endpoint) used to hit the outer except and return {}
+    — skipping the provider-chain fallback AND the event-calendar / US-quarterly
+    mounting that live below it. A raise must degrade exactly like an empty
+    result: fall into the chain, keep the downstream mounts."""
+
+    @pytest.mark.asyncio
+    async def test_raising_yfinance_market_falls_back_to_shared_chain(
+        self, data_agent_module, monkeypatch
+    ) -> None:
+        agent = data_agent_module.DataCollectionAgent()
+        fallback_payload = {
+            "market_data": {
+                "symbol": "TEST",
+                "current_price": 99.0,
+                "historical_data": {"dates": ["2024-01-02"], "close": [98.0]},
+            }
+        }
+        monkeypatch.setattr(
+            data_agent_module, "fetch_stock_data", AsyncMock(return_value=fallback_payload)
+        )
+
+        def _raise(*args, **kwargs):
+            raise RuntimeError("YFRateLimitError: Too Many Requests")
+
+        monkeypatch.setattr(data_agent_module, "_sync_fetch_market_data", _raise)
+
+        result = await agent._fetch_market_data("TEST")
+
+        assert result["symbol"] == "TEST"
+        assert result["current_price"] == 99.0
+        assert result["historical_data"]["close"] == [98.0]
+
+    @pytest.mark.asyncio
+    async def test_raising_yfinance_financials_fall_back_to_shared_chain(
+        self, data_agent_module, monkeypatch
+    ) -> None:
+        agent = data_agent_module.DataCollectionAgent()
+        fallback_payload = {
+            "financial_data": {
+                "metrics": {"pe_ratio": 18.2},
+                "metric_units": {"pe_ratio": "ratio"},
+            }
+        }
+        monkeypatch.setattr(
+            data_agent_module, "fetch_stock_data", AsyncMock(return_value=fallback_payload)
+        )
+
+        def _raise(*args, **kwargs):
+            raise RuntimeError("YFRateLimitError: Too Many Requests")
+
+        monkeypatch.setattr(data_agent_module, "_sync_fetch_financial_data", _raise)
+
+        result = await agent._fetch_financial_data("TEST")
+
+        assert result["metrics"]["pe_ratio"] == 18.2
+        assert result["symbol"] == "TEST"
+
+    @pytest.mark.asyncio
+    async def test_raising_primary_and_chain_miss_keeps_event_calendar_leg_alive(
+        self, data_agent_module, monkeypatch
+    ) -> None:
+        """The production shape of the smoke failure: primary raises, the
+        chain still supplies financials for a CN symbol, and the event
+        calendar must mount on top of the chain block."""
+        agent = data_agent_module.DataCollectionAgent()
+        monkeypatch.setattr(
+            data_agent_module,
+            "fetch_stock_data",
+            AsyncMock(
+                return_value={"financial_data": {"metrics": {"pe_ratio": 30.0}, "metric_units": {}}}
+            ),
+        )
+
+        def _raise(*args, **kwargs):
+            raise RuntimeError("YFRateLimitError: Too Many Requests")
+
+        monkeypatch.setattr(data_agent_module, "_sync_fetch_financial_data", _raise)
+        calendar_mock = AsyncMock(return_value={"events": [{"type": "earnings_forecast"}]})
+        monkeypatch.setattr(agent, "_fetch_cn_event_calendar", calendar_mock)
+
+        result = await agent._fetch_financial_data("600519")
+
+        assert result["metrics"]["pe_ratio"] == 30.0
+        assert result["event_calendar"] == {"events": [{"type": "earnings_forecast"}]}
+        calendar_mock.assert_awaited_once_with("600519")
