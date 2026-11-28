@@ -147,3 +147,25 @@ async def test_ainvoke_json_log_names_the_exception_class(
 
     assert parsed is None
     assert any("TimeoutError" in w for w in warnings)
+
+
+async def test_unparsable_narration_warns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The narrator's parse-to-empty path must speak, mirroring the panel:
+    an LLM answer that parses to nothing degrades with a warning instead of
+    silently shipping a synthesis without narratives (live 2026-11-28 run
+    showed the panel's twin hole)."""
+
+    class GarbageLLM:
+        async def ainvoke(self, messages):
+            from langchain_core.messages import AIMessage
+
+            return AIMessage(content="definitely not json")
+
+    warnings: list[str] = []
+    monkeypatch.setattr(narrator_mod.logger, "warning", lambda msg: warnings.append(str(msg)))
+
+    result = await narrate_synthesis(_synthesis(), llm=GarbageLLM())
+
+    assert all("narrative" not in e for e in result["per_symbol"].values())
+    assert warnings, "unparsable narration must log a warning"
+    assert any("narrat" in w.lower() for w in warnings)

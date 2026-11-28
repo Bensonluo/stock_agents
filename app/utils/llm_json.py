@@ -70,6 +70,17 @@ def extract_json(text: str) -> Any:
                         return json.loads(stripped[start : i + 1])
                     except json.JSONDecodeError:
                         return None
+        # The scan ended without a balanced close. Long generations from
+        # glm-5.3-flash intermittently drop trailing closing braces (live
+        # 2026-11-28: a 753-char panel payload one ``}`` short dropped the
+        # whole analyst panel on ~1/3 of runs). Repair only when the scan
+        # ends BETWEEN tokens — append exactly the missing closers and
+        # retry; a cut inside a string or a malformed value stays None.
+        if depth > 0 and not in_string:
+            try:
+                return json.loads(stripped[start:] + closer * depth)
+            except json.JSONDecodeError:
+                return None
         return None
     return None
 
@@ -120,7 +131,10 @@ async def ainvoke_json(
         content = "".join(str(part) for part in content)
     parsed = extract_json(str(content or ""))
     if parsed is None:
-        logger.warning("LLM response contained no parsable JSON")
+        # Quote the head: "no parsable JSON" without the content left the
+        # 2026-11-28 flaky panel drop undiagnosable (empty? prose? error body?).
+        head = repr(str(content or "")[:160])
+        logger.warning(f"LLM response contained no parsable JSON (head: {head})")
         return None
 
     if schema is not None:

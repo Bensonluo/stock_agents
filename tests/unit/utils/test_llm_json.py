@@ -79,8 +79,20 @@ class TestExtractJson:
     def test_array_payload(self):
         assert extract_json("prefix [1, 2, 3] suffix") == [1, 2, 3]
 
-    def test_unbalanced_returns_none(self):
-        assert extract_json('{"a": 1') is None
+    def test_closers_only_truncation_is_repaired(self):
+        """glm-5.3-flash intermittently drops trailing closing braces on
+        longer generations (live 2026-11-28: a 753-char panel payload one
+        '}' short dropped the whole analyst panel on ~1/3 of runs). The scan
+        ends between tokens with open depth — append exactly the missing
+        closers and retry."""
+        assert extract_json('{"a": 1') == {"a": 1}
+        assert extract_json('{"a": {"b": [1, 2]') == {"a": {"b": [1, 2]}}
+
+    def test_truncated_mid_string_still_none(self):
+        assert extract_json('{"a": "unclosed') is None
+
+    def test_truncated_mid_value_still_none(self):
+        assert extract_json('{"a": 1, "b":') is None
 
     def test_no_json_returns_none(self):
         assert extract_json("no json here") is None
@@ -141,6 +153,23 @@ class TestAinvokeJson:
     async def test_unparsable_content_returns_none(self):
         llm = _FakeLLM("the model rambled and never produced JSON")
         assert await ainvoke_json(llm, system="s", user="u") is None
+
+    @pytest.mark.asyncio
+    async def test_unparsable_content_log_carries_the_head(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A parse failure must quote the response head — the 2026-11-28
+        flaky panel drop was undiagnosable because the boundary logged only
+        the fact, never the content."""
+        import app.utils.llm_json as llm_json_mod
+
+        warnings: list[str] = []
+        monkeypatch.setattr(llm_json_mod.logger, "warning", lambda msg: warnings.append(str(msg)))
+
+        llm = _FakeLLM("sorry, here is prose instead")
+        await ainvoke_json(llm, system="s", user="u")
+
+        assert any("sorry, here is prose" in w for w in warnings)
 
     @pytest.mark.asyncio
     async def test_list_content_is_joined(self):

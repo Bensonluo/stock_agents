@@ -62,6 +62,13 @@ async def narrate_synthesis(
         return synthesis
 
     per_symbol = synthesis["per_symbol"]
+    if not narratives:
+        # Same silent-degradation redline as the panel: an LLM answer that
+        # parses to nothing must speak before degrading.
+        logger.warning(
+            f"LLM narration returned no usable narratives for {len(per_symbol)} symbol(s); "
+            "keeping deterministic synthesis"
+        )
     for symbol, entry in per_symbol.items():
         narrative = narratives.get(symbol)
         if isinstance(narrative, dict):

@@ -70,6 +70,12 @@ async def attach_analyst_panel(
         return synthesis
 
     for symbol, entry in synthesis["per_symbol"].items():
+        if not panel:
+            logger.warning(
+                f"Analyst panel produced no usable views for "
+                f"{len(synthesis['per_symbol'])} symbol(s); keeping deterministic synthesis"
+            )
+            break
         result = panel.get(symbol) or {}
         analysts = {role: result[role] for role in _ROLES if isinstance(result.get(role), dict)}
         if analysts:
@@ -114,6 +120,12 @@ async def _request_panel(synthesis: dict[str, Any], llm: Any) -> dict[str, dict[
 def _validate_panel(parsed: Any, payloads: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Structurally validate the panel payload; bad parts are dropped."""
     if not isinstance(parsed, dict) or not isinstance(parsed.get("symbols"), dict):
+        # Silent-degradation redline: a no-op panel must say WHY (live
+        # 2026-11-28 run dropped the whole panel with zero log lines).
+        reason = "unparsable" if parsed is None else f"top-level keys {sorted(parsed)[:5]}"
+        logger.warning(
+            f"Analyst panel payload unusable ({reason}); keeping deterministic synthesis"
+        )
         return {}
 
     validated: dict[str, dict[str, Any]] = {}
