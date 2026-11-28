@@ -61,7 +61,51 @@ class TestBullBearDebate:
         assert debate["bull_points"] == []
         assert debate["bear_points"] == []
         assert debate["thesis"] is None
+        assert debate["strongest_counter"] is None
         assert debate["invalidation"] is None
+
+    def test_one_sided_packet_names_its_counter_and_invalidation(self) -> None:
+        """A clean uptrend packet still ships a counter (the stated evidence
+        gap) and an invalidation (the mirror of the top bull signal). Live
+        600519 (2026-11-28): every dimension bullish → bear list empty →
+        strongest_counter/invalidation both None → the 多空 section rendered
+        one-sided with no failure condition. A thesis with no named counter
+        reads as unverifiable confidence."""
+        packet = {"technical_analysis": _technical()}
+        debate = bull_bear_debate("AAPL", packet)
+
+        assert debate["bear_points"] == []
+        assert debate["strongest_counter"] is not None
+        assert "bear-side evidence" in debate["strongest_counter"].lower()
+        # The counter cites what the bull case rests on — traceable.
+        assert "signal" in debate["strongest_counter"]
+        assert debate["invalidation"] is not None
+        assert debate["invalidation"].strip()
+
+    def test_one_sided_invalidation_mirrors_the_top_bull_signal(self) -> None:
+        packet = {"technical_analysis": _technical()}
+        debate = bull_bear_debate("AAPL", packet)
+
+        mirror = debate["invalidation"].lower()
+        assert "bearish" in mirror or "flips" in mirror or "breaks" in mirror
+
+    def test_two_sided_packet_keeps_bear_counter_priority(self) -> None:
+        packet = {
+            "technical_analysis": _technical(),
+            "fundamental_analysis": _fundamental(
+                red_flags=[
+                    {
+                        "code": "negative_cfo_positive_ni",
+                        "severity": "critical",
+                        "detail": "Profit without cash.",
+                    }
+                ]
+            ),
+        }
+        debate = bull_bear_debate("FAKE", packet)
+
+        # A real bear point outranks the evidence-gap fallback.
+        assert debate["strongest_counter"] == "Red flag: Profit without cash."
 
 
 class TestEvidenceAuditor:

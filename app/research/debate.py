@@ -43,13 +43,28 @@ def bull_bear_debate(symbol: str, packet: dict[str, Any]) -> dict[str, Any]:
     top_bull = bull[0] if bull else None
     top_bear = bear[0] if bear else None
 
+    counter = top_bear["claim"] if top_bear else None
+    invalidation = _invalidation(bear)
+    if top_bull and top_bear is None:
+        # One-sided packet: a thesis with no named counter reads as
+        # unverifiable confidence. State the evidence gap as the counter
+        # and mirror the top bull signal as the invalidation — both
+        # derived from the packet, no numbers outside it (live 600519,
+        # 2026-11-28: every dimension bullish → both fields None).
+        refs = sorted({point["evidence_ref"] for point in bull})
+        counter = (
+            f"No bear-side evidence in the packet; the bull case rests on "
+            f"{len(bull)} signal(s) ({', '.join(refs)})."
+        )
+        invalidation = _mirror_invalidation(top_bull)
+
     return {
         "symbol": symbol,
         "bull_points": bull[:MAX_POINTS_PER_SIDE],
         "bear_points": bear[:MAX_POINTS_PER_SIDE],
         "thesis": top_bull["claim"] if top_bull else None,
-        "strongest_counter": top_bear["claim"] if top_bear else None,
-        "invalidation": _invalidation(bear),
+        "strongest_counter": counter,
+        "invalidation": invalidation,
     }
 
 
@@ -59,6 +74,26 @@ def _invalidation(bear: list[dict[str, Any]]) -> str | None:
         if point.get("severity") == "critical":
             return point["claim"]
     return bear[0]["claim"] if bear else None
+
+
+# Mirror texts for the one-sided fallback: the logical negation of the top
+# bull signal, keyed by its evidence_ref. Qualitative only — no numbers the
+# packet did not already carry.
+_INVALIDATION_MIRRORS = {
+    TECHNICAL_REF: "The technical trend flips bearish (sentiment crosses below zero).",
+    QUALITY_REF: "The fundamental trend breaks (revenue turns to contraction).",
+    VALUATION_REF: "The bull-case assumptions break (stated upside no longer holds).",
+    SENTIMENT_REF: "News sentiment turns strongly negative.",
+    RISK_REF: "The risk profile deteriorates past the stressed band.",
+}
+
+
+def _mirror_invalidation(top_bull: dict[str, Any]) -> str:
+    """Failure condition for a thesis with no bear evidence: the top bull
+    signal's own reversal."""
+    return _INVALIDATION_MIRRORS.get(top_bull["evidence_ref"]) or (
+        f"The top bull signal ({top_bull['evidence_ref']}) flips direction."
+    )
 
 
 def _technical_arguments(technical: dict, bull: list, bear: list) -> None:
