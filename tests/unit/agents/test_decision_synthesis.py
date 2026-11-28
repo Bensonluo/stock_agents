@@ -509,3 +509,47 @@ class TestSynthesisNarrativeBounds:
             {"AAA": {"action": "buy", "confidence": 0.7, "score": 72.0}}
         )
         assert len(out["synthesis"]) == 1200
+
+
+class TestPriceTargets:
+    """Iteration 243: the buy-shaped target invariant — a take-profit must
+    land above the current price. 600519 shipped TP=1445.34 with price at
+    1472.36 and r1 at 1474.84: 'just below resistance' fell 1.8% BELOW the
+    entry, a guaranteed-loss 'profit' target."""
+
+    def _agent(self) -> DecisionMakingAgent:
+        return DecisionMakingAgent("test-decision")
+
+    def test_resistance_pressing_price_falls_back_to_gain_target(self) -> None:
+        technical = {
+            "current_price": 1472.36,
+            "support": {"s1": 1442.66},
+            "resistance": {"r1": 1474.84},  # +0.2% above price
+        }
+        targets = self._agent()._calculate_price_targets(technical, {})
+        assert targets["take_profit"] == pytest.approx(1472.36 * 1.1)
+
+    def test_resistance_clearing_a_minimal_gain_keeps_r1_anchor(self) -> None:
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 95.0},
+            "resistance": {"r1": 112.0},  # r1*0.98 = 109.76, +9.8% above price
+        }
+        targets = self._agent()._calculate_price_targets(technical, {})
+        assert targets["take_profit"] == pytest.approx(112.0 * 0.98)
+
+    def test_no_resistance_targets_ten_percent_gain(self) -> None:
+        technical = {"current_price": 100.0, "support": {"s1": 95.0}, "resistance": {}}
+        targets = self._agent()._calculate_price_targets(technical, {})
+        assert targets["take_profit"] == pytest.approx(110.0)
+
+    def test_boundary_r1_just_clears_two_percent(self) -> None:
+        # r1*0.98 == price*1.02 exactly: the resistance anchor clears the
+        # minimal gain and stays.
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 95.0},
+            "resistance": {"r1": 100.0 * 1.02 / 0.98},
+        }
+        targets = self._agent()._calculate_price_targets(technical, {})
+        assert targets["take_profit"] == pytest.approx(102.0)

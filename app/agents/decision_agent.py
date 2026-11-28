@@ -381,10 +381,14 @@ class DecisionMakingAgent(StatelessAgent):
             elif s1:
                 targets["stop_loss"] = s1 * 0.98  # 2% below support
 
-            # Take profit
-            if r1:
+            # Take profit. The r1 anchor holds only when "just below
+            # resistance" still clears a minimal +2% gain over the entry —
+            # with price pressing resistance (600519: r1 +0.2% over price)
+            # r1*0.98 lands BELOW the current price, a guaranteed-loss
+            # "profit" target. Then the ten-percent convention applies.
+            if r1 and r1 * 0.98 >= current_price * 1.02:
                 targets["take_profit"] = r1 * 0.98  # Just below resistance
-            elif current_price:
+            else:
                 targets["take_profit"] = current_price * 1.1  # 10% gain
 
         return targets
