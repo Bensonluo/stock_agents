@@ -42,7 +42,12 @@ export function MarketOverview({ data }: { data: any }) {
                 </div>
                 {info.earnings?.next_earnings_date != null && (
                   <div className="col-span-2 flex justify-between">
-                    <span className="text-slate-500">下次财报</span>
+                    <span className="text-slate-500">
+                      {/* CN 法定披露窗带 title(如「年报/一季报披露截止」)——
+                          截止日不是预约财报日,标题即标签;US 形状(无 title)
+                          保持原「下次财报」标签。 */}
+                      {info.earnings.title || '下次财报'}
+                    </span>
                     <span className={cn(
                       "font-medium",
                       info.earnings.days_until <= 7 ? "text-amber-600" : "text-slate-600"
