@@ -288,3 +288,30 @@ describe('ReactReport catalyst wiring', () => {
     expect(screen.getByText('多标的催化剂报告')).toBeInTheDocument()
   })
 })
+
+// 迭代 255 后端给 catalysts 视图加了 surprise_summary 计算叶(4 行裸数
+// 不再逼读者手算),此块钉它的上屏:有叶时在「近四季 EPS 预期差」标题旁
+// 一行说出几季几次超预期与均值;缺省(旧报告/无数值行)整行不渲染。
+describe('CatalystTimeline surprise summary line', () => {
+  it('renders quarters/beats/mean beside the table label', () => {
+    render(
+      <CatalystTimeline
+        symbol="600519"
+        data={{
+          ...fullCatalysts,
+          surprise_summary: { quarters: 4, beats: 1, mean_surprise_pct: -6.3825 },
+        }}
+      />
+    )
+
+    expect(screen.getByText(/4 季 1 次超预期/)).toBeInTheDocument()
+    expect(screen.getByText(/均值 -6\.4%/)).toBeInTheDocument()
+  })
+
+  it('renders no summary line when the leaf is absent', () => {
+    render(<CatalystTimeline symbol="600519" data={fullCatalysts} />)
+
+    expect(screen.queryByText(/次超预期/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/均值/)).not.toBeInTheDocument()
+  })
+})

@@ -227,7 +227,17 @@ export function CatalystTimeline({ symbol, data }: { symbol: string; data: Symbo
         {/* 近四季 EPS 预期差迷你表（正偏差绿、负偏差红） */}
         {surprise.length > 0 && (
           <div>
-            <p className="text-xs font-medium text-slate-500 mb-1.5">近四季 EPS 预期差</p>
+            <p className="text-xs font-medium text-slate-500 mb-1.5">
+              近四季 EPS 预期差
+              {/* 迭代 255 计算叶上屏:quarters 自名分母、beats 只数正向、
+                  均值带符号;叶缺省(旧报告/无数值行)整段不渲染。 */}
+              {data?.surprise_summary && (
+                <span className="ml-2 font-normal text-slate-400">
+                  {data.surprise_summary.quarters} 季 {data.surprise_summary.beats} 次超预期 · 均值{' '}
+                  {formatSignedPctPoint(data.surprise_summary.mean_surprise_pct)}
+                </span>
+              )}
+            </p>
             <table className="w-full text-xs">
               <thead>
                 <tr className="text-left text-slate-400 border-b border-slate-200">

@@ -197,4 +197,11 @@ export interface EarningsSurprise {
 export interface SymbolCatalysts {
   events?: CatalystEvent[] // 日期升序、仅未来事件
   earnings_surprise?: EarningsSurprise[] // 近四季，可能为空
+  // 迭代 255 的标注层计算叶:quarters 自名分母(只数带数值偏差的季度),
+  // beats 只数正向,mean 带符号。缺省 = 后端无数值行,不渲染。
+  surprise_summary?: {
+    quarters: number
+    beats: number
+    mean_surprise_pct: number
+  }
 }
