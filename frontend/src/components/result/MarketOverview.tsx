@@ -40,6 +40,26 @@ export function MarketOverview({ data }: { data: any }) {
                     {(info.change_percent || 0) >= 0 ? '+' : ''}{formatNumber(info.change_percent, 2)}%
                   </p>
                 </div>
+                {/* 迭代 253 的标注层计算叶:后端从同块兄弟键推导,前端只读现成值。
+                    week_52_position 不钳位(>1 = 过期带下创新高,是信息);
+                    量比命名自己的分母(今量/均量)。任一叶缺省 → 整格不渲染。 */}
+                {info.week_52_position != null && (
+                  <div>
+                    <span className="text-slate-500">52周区间</span>
+                    <p className="font-semibold">
+                      {info['52_week_low'] != null && info['52_week_high'] != null
+                        ? `${formatNumber(info['52_week_low'], 2)}–${formatNumber(info['52_week_high'], 2)} · `
+                        : ''}
+                      {(info.week_52_position * 100).toFixed(1)}%
+                    </p>
+                  </div>
+                )}
+                {info.volume_ratio != null && (
+                  <div>
+                    <span className="text-slate-500">今量/均量</span>
+                    <p className="font-semibold">{info.volume_ratio.toFixed(2)}×</p>
+                  </div>
+                )}
                 {info.earnings?.next_earnings_date != null && (
                   <div className="col-span-2 flex justify-between">
                     <span className="text-slate-500">

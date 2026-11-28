@@ -64,3 +64,40 @@ describe('MarketOverview scheduled-earnings row', () => {
     expect(screen.queryByText('下次财报')).toBeNull()
   })
 })
+
+// Iteration 253 gave the overview two computed leaves (week_52_position,
+// volume_ratio) derived from the snapshot's sibling keys — the frontend
+// must render them instead of leaving the reader to hand-compute band
+// position from raw keys. Same wire-loose discipline as the earnings row:
+// absent leaf → no cell.
+describe('MarketOverview computed context leaves', () => {
+  const leaved = info({
+    week_52_position: 0.7706,
+    '52_week_high': 1568.0,
+    '52_week_low': 1151.01,
+    volume_ratio: 1.094,
+  })
+
+  it('renders band edges with the position and the volume ratio', () => {
+    render(<MarketOverview data={overview(leaved)} />)
+
+    expect(screen.getByText('52周区间')).toBeTruthy()
+    expect(screen.getByText('1151.01–1568.00 · 77.1%')).toBeTruthy()
+    expect(screen.getByText('今量/均量')).toBeTruthy()
+    expect(screen.getByText('1.09×')).toBeTruthy()
+  })
+
+  it('renders a bare position percent when band edges are missing', () => {
+    render(<MarketOverview data={overview(info({ week_52_position: 1.023 }))} />)
+
+    expect(screen.getByText('52周区间')).toBeTruthy()
+    expect(screen.getByText('102.3%')).toBeTruthy()
+  })
+
+  it('renders no context cells when both leaves are absent', () => {
+    render(<MarketOverview data={overview(info())} />)
+
+    expect(screen.queryByText('52周区间')).toBeNull()
+    expect(screen.queryByText('今量/均量')).toBeNull()
+  })
+})
