@@ -313,8 +313,15 @@ def calculate_trend(scores: list[float]) -> str:
 
 
 def calculate_overall(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    if not results:
-        return {"sentiment": "neutral", "score": 0}
+    """Portfolio-level sentiment over per-symbol verdicts.
+
+    Names what it counts: the tallies enumerate SYMBOL verdicts
+    (``positive_symbols`` ...), never articles — and the block carries its
+    own denominators (``symbols_analyzed`` / ``articles_analyzed``) so a
+    reader never has to guess whether "1 positive" means one article. The
+    empty path keeps the full schema (zero everywhere), matching the
+    zero-evidence hold convention.
+    """
     scores = [r.get("score", 0) for r in results.values()]
     avg = sum(scores) / len(scores) if scores else 0
     if avg >= 30:
@@ -326,7 +333,9 @@ def calculate_overall(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
     return {
         "sentiment": sentiment,
         "score": avg,
-        "positive_count": sum(1 for s in results.values() if s.get("score", 0) > 15),
-        "negative_count": sum(1 for s in results.values() if s.get("score", 0) < -15),
-        "neutral_count": sum(1 for s in results.values() if -15 <= s.get("score", 0) <= 15),
+        "symbols_analyzed": len(results),
+        "articles_analyzed": sum(r.get("article_count") or 0 for r in results.values()),
+        "positive_symbols": sum(1 for s in results.values() if s.get("score", 0) > 15),
+        "negative_symbols": sum(1 for s in results.values() if s.get("score", 0) < -15),
+        "neutral_symbols": sum(1 for s in results.values() if -15 <= s.get("score", 0) <= 15),
     }
