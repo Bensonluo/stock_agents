@@ -608,3 +608,53 @@ class TestPriceTargets:
         risk = {"position_recommendation": {"stop_loss_percentage": 5.0}}
         targets = self._agent()._calculate_price_targets(technical, risk)
         assert targets["stop_loss"] == pytest.approx(95.0)  # 100 * (1 - 5%)
+
+    def test_sell_targets_mirror_the_buy_shape(self) -> None:
+        # A sell's profit sits BELOW the price and its invalidation stop
+        # ABOVE it — the buy-shaped numbers on a sell used to instruct the
+        # holder to "take profit" 10% higher.
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 95.0},
+            "resistance": {"r1": 112.0},
+        }
+        targets = self._agent()._calculate_price_targets(technical, {}, action="sell")
+        assert targets["take_profit"] == pytest.approx(95.0 * 1.02)  # just above support
+        assert targets["stop_loss"] == pytest.approx(112.0 * 1.02)  # just above resistance
+        assert targets["take_profit"] < 100.0 < targets["stop_loss"]
+
+    def test_sell_with_support_pressing_price_falls_back(self) -> None:
+        # s1 barely below the price: s1*1.02 would print ABOVE the entry —
+        # the ten-percent downside convention applies. The r1 stop anchor
+        # (mirroring the buy-side s1 stop) needs only to clear the price.
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 99.5},
+            "resistance": {"r1": 100.4},
+        }
+        targets = self._agent()._calculate_price_targets(technical, {}, action="sell")
+        assert targets["take_profit"] == pytest.approx(90.0)
+        assert targets["stop_loss"] == pytest.approx(100.4 * 1.02)
+
+    def test_sell_without_levels_uses_downside_target_and_atr_stop(self) -> None:
+        technical = {
+            "current_price": 100.0,
+            "support": {},
+            "resistance": {},
+            "indicators": {"atr_pct": 2.0},
+        }
+        targets = self._agent()._calculate_price_targets(technical, {}, action="sell")
+        assert targets["take_profit"] == pytest.approx(90.0)
+        assert targets["stop_loss"] == pytest.approx(104.0)  # 100 * (1 + 2*2%)
+
+    def test_hold_and_default_keep_the_buy_shape(self) -> None:
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 95.0},
+            "resistance": {"r1": 112.0},
+        }
+        agent = self._agent()
+        hold = agent._calculate_price_targets(technical, {}, action="hold")
+        default = agent._calculate_price_targets(technical, {})
+        assert hold["take_profit"] == pytest.approx(112.0 * 0.98)
+        assert default == hold  # hold keeps the holder's long-shaped levels

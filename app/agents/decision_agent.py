@@ -198,11 +198,8 @@ class DecisionMakingAgent(StatelessAgent):
             technical,
         )
 
-        # Get entry/exit points
-        price_targets = self._calculate_price_targets(
-            technical,
-            risk,
-        )
+        # Get entry/exit points (direction-aware: a sell mirrors the shape)
+        price_targets = self._calculate_price_targets(technical, risk, action)
 
         # Canonical composite reasoning from the shared formula.
         rationale = recommendation["reasoning"]
@@ -343,12 +340,17 @@ class DecisionMakingAgent(StatelessAgent):
             "sizing_rationale": rationale,
         }
 
-    def _calculate_price_targets(self, technical: dict, risk: dict) -> dict[str, Any]:
+    def _calculate_price_targets(
+        self, technical: dict, risk: dict, action: str = "buy"
+    ) -> dict[str, Any]:
         """Calculate entry, stop loss, and take profit targets.
 
         Args:
             technical: Technical analysis
             risk: Risk assessment
+            action: Decision direction — a sell mirrors the long shape
+                (profit below the price, invalidation stop above it);
+                buy/hold keep the holder's long-shaped levels
 
         Returns:
             Price targets
@@ -378,29 +380,47 @@ class DecisionMakingAgent(StatelessAgent):
                     "ideal": current_price,
                 }
 
-            # Stop loss
+            # Direction-aware stop/profit pair. Both sides anchor on the
+            # price levels first, then fall back to the risk engine's
+            # percentage, the sizing convention (STOP_MULTIPLE x ATR on the
+            # invalidation side), or a ten-percent conventional move. Every
+            # published pair satisfies stop-on-the-loss-side,
+            # profit-on-the-gain-side of the current price.
             sl_pct = risk.get("position_recommendation", {}).get("stop_loss_percentage")
-            if sl_pct:
-                targets["stop_loss"] = current_price * (1 - sl_pct / 100)
-            elif s1 and s1 * 0.98 < current_price:
-                targets["stop_loss"] = s1 * 0.98  # 2% below support
+            atr_pct = (technical.get("indicators") or {}).get("atr_pct")
+            atr_usable = isinstance(atr_pct, int | float) and atr_pct > 0
+
+            if action == "sell":
+                # Mirror image: profit just above support, invalidation
+                # just above resistance. The s1 anchor needs a minimal +2%
+                # downside to be worth taking.
+                if s1 and s1 * 1.02 <= current_price * 0.98:
+                    targets["take_profit"] = s1 * 1.02  # Just above support
+                else:
+                    targets["take_profit"] = current_price * 0.9  # 10% downside
+                if sl_pct:
+                    targets["stop_loss"] = current_price * (1 + sl_pct / 100)
+                elif r1 and r1 * 1.02 > current_price:
+                    targets["stop_loss"] = r1 * 1.02  # Just above resistance
+                elif atr_usable:
+                    targets["stop_loss"] = current_price * (1 + STOP_MULTIPLE * atr_pct / 100)
             else:
-                # Support absent or above the price: the sizing convention
-                # (STOP_MULTIPLE x ATR below the entry) keeps the stop on
-                # the loss side; no ATR either → no stop (honest absence).
-                atr_pct = (technical.get("indicators") or {}).get("atr_pct")
-                if isinstance(atr_pct, int | float) and atr_pct > 0:
+                if sl_pct:
+                    targets["stop_loss"] = current_price * (1 - sl_pct / 100)
+                elif s1 and s1 * 0.98 < current_price:
+                    targets["stop_loss"] = s1 * 0.98  # 2% below support
+                elif atr_usable:
                     targets["stop_loss"] = current_price * (1 - STOP_MULTIPLE * atr_pct / 100)
 
-            # Take profit. The r1 anchor holds only when "just below
-            # resistance" still clears a minimal +2% gain over the entry —
-            # with price pressing resistance (600519: r1 +0.2% over price)
-            # r1*0.98 lands BELOW the current price, a guaranteed-loss
-            # "profit" target. Then the ten-percent convention applies.
-            if r1 and r1 * 0.98 >= current_price * 1.02:
-                targets["take_profit"] = r1 * 0.98  # Just below resistance
-            else:
-                targets["take_profit"] = current_price * 1.1  # 10% gain
+                # Take profit. The r1 anchor holds only when "just below
+                # resistance" still clears a minimal +2% gain over the
+                # entry — with price pressing resistance (600519: r1 +0.2%
+                # over price) r1*0.98 lands BELOW the current price, a
+                # guaranteed-loss "profit" target.
+                if r1 and r1 * 0.98 >= current_price * 1.02:
+                    targets["take_profit"] = r1 * 0.98  # Just below resistance
+                else:
+                    targets["take_profit"] = current_price * 1.1  # 10% gain
 
         return targets
 
