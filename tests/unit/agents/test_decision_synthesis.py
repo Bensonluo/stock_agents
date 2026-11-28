@@ -9,6 +9,7 @@ rendering and the top_pick tie-break.
 
 from __future__ import annotations
 
+from datetime import date
 from unittest.mock import AsyncMock
 
 import pytest
@@ -464,7 +465,11 @@ class TestCatalystAwareSynthesis:
 
         assert "Catalyst context:" in stub.prompts[0]
         assert "2027-04-30" in stub.prompts[0]
-        assert "in 153d" in stub.prompts[0]
+        # The fixture date is fixed; the agent computes days from the LIVE
+        # today (no override seam here), so derive the expectation — a
+        # hardcoded "in 153d" flakes on every midnight rollover.
+        expected_days = (date(2027, 4, 30) - date.today()).days
+        assert f"in {expected_days}d" in stub.prompts[0]
 
     @pytest.mark.asyncio
     async def test_synthesis_prompt_without_catalysts_is_byte_identical(self) -> None:

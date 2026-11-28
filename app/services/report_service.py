@@ -246,6 +246,32 @@ class ReportService:
                 "industry": mkt.get("industry"),
                 "description": _cap_text(mkt.get("description")),
             }
+            # Annotation-only computed context (same convention as the
+            # earnings window below): derived strictly from the sibling
+            # passthrough keys, never scored. Where the price sits in the
+            # 52-week band and how today's volume compares to the average
+            # are the two reads the raw keys force the reader to compute.
+            # Any missing input omits the leaf (absence is absence); a
+            # stale band with a fresh price reports position > 1.0 rather
+            # than clamping — making new highs is information.
+            price = mkt.get("current_price")
+            band_high = mkt.get("52_week_high")
+            band_low = mkt.get("52_week_low")
+            if (
+                isinstance(price, int | float)
+                and isinstance(band_high, int | float)
+                and isinstance(band_low, int | float)
+                and band_high > band_low
+            ):
+                summary[symbol]["week_52_position"] = (price - band_low) / (band_high - band_low)
+            volume = mkt.get("volume")
+            avg_volume = mkt.get("avg_volume")
+            if (
+                isinstance(volume, int | float)
+                and isinstance(avg_volume, int | float)
+                and avg_volume > 0
+            ):
+                summary[symbol]["volume_ratio"] = volume / avg_volume
             # Scheduled-uncertainty disclosure (annotation-only, same
             # convention as liquidity/sector_relative): the composite score
             # never reads it. Absent calendar → key omitted entirely.
