@@ -385,7 +385,7 @@ stock_agents/
 ├── frontend/                # Next.js dashboard
 ├── deploy/                  # Production deployment scripts
 ├── scripts/                 # smoke_data_chain.py — post-deploy data-chain probe
-├── tests/                   # 1563 tests: unit + integration + path parity
+├── tests/                   # 1571 tests: unit + integration + path parity
 └── docker-compose.yml
 ```
 
@@ -435,7 +435,7 @@ stock_agents/
 ## 🧪 Testing
 
 ```bash
-poetry run pytest tests/ -q          # 1563 passed (4 network tests deselected)
+poetry run pytest tests/ -q          # 1571 passed (4 network tests deselected)
 ```
 
 Coverage highlights: every engine has golden-value tests; pipeline/ReAct
