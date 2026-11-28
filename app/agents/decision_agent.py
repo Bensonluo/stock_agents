@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any
 
 from app.agents.base import StatelessAgent
+from app.analysis.events import catalyst_context_line
 from app.analysis.ic import DECISION_FORMULA_VERSION
 from app.analysis.regime import (
     decision_warnings,
@@ -119,7 +120,10 @@ class DecisionMakingAgent(StatelessAgent):
         # Use LLM for final decision synthesis if available
         llm_summary = None
         if self.llm and results:
-            llm_summary = await self._llm_decision_synthesis(results, market_regime, option_implied)
+            financial_data = state.get("financial_data") or None
+            llm_summary = await self._llm_decision_synthesis(
+                results, market_regime, option_implied, financial_data=financial_data
+            )
 
         return {
             "decisions": results,
@@ -416,6 +420,7 @@ class DecisionMakingAgent(StatelessAgent):
         decisions: dict,
         market_regime: dict | None = None,
         option_implied: dict | None = None,
+        financial_data: dict | None = None,
     ) -> dict[str, str]:
         """Use LLM to synthesize decisions.
 
@@ -425,6 +430,9 @@ class DecisionMakingAgent(StatelessAgent):
                 for the narrative, never an input to any score
             option_implied: Option-implied regime block (iteration 155) —
                 same annotation-only context contract
+            financial_data: Data-layer financials (iteration 241) — only its
+                catalyst window (nearest event + recent EPS surprises) joins
+                the narrative, same annotation-only contract
 
         Returns:
             LLM synthesis
@@ -448,6 +456,9 @@ class DecisionMakingAgent(StatelessAgent):
                 for line in (
                     _market_context_line(market_regime),
                     option_context_line(option_implied),
+                    catalyst_context_line(
+                        financial_data, list(decisions) if financial_data else []
+                    ),
                 )
                 if line
             ]
@@ -469,12 +480,12 @@ class DecisionMakingAgent(StatelessAgent):
 2. Top pick and reasoning
 3. Main risks to watch
 
-Keep it concise and actionable. Frame the strategy in the market context above when provided."""
+Keep it concise and actionable. Frame the strategy in the market and catalyst context above when provided; name the nearest catalyst date when one is listed."""
 
             response = await self.invoke_llm(prompt)
 
             return {
-                "synthesis": response[:500],
+                "synthesis": response[:1200],
                 "top_pick": max(
                     decisions.items(),
                     key=lambda item: (

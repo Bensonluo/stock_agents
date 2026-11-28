@@ -147,3 +147,49 @@ def build_catalysts_view(
         surprise = [dict(row) for row in last_4 if isinstance(row, dict)]
 
     return {"events": events, "earnings_surprise": surprise}
+
+
+def catalyst_context_line(
+    financial_data: Any, symbols: list[str], *, today: date | str | None = None
+) -> str | None:
+    """One-line catalyst context for the synthesis prompt; None when no
+    symbol holds an upcoming event.
+
+    Reads the data layer's ``financial_data`` (event_calendar /
+    earnings_surprise ride it per symbol), reuses ``build_catalysts_view``
+    for the nearest-event math, and caps at five symbols and the two most
+    recent surprises — a prompt line, not an archive. Narrative context
+    for the LLM only (mirrors ``_market_context_line``'s contract): never
+    an input to any score, weight, or position size.
+    """
+    if not isinstance(financial_data, dict):
+        return None
+    fragments: list[str] = []
+    for symbol in symbols[:5]:
+        financial = financial_data.get(symbol)
+        if not isinstance(financial, dict):
+            continue
+        view = build_catalysts_view(
+            symbol,
+            financial.get("event_calendar"),
+            financial.get("earnings_surprise"),
+            today=today,
+        )
+        if not view["events"]:
+            continue
+        nearest = view["events"][0]
+        fragment = (
+            f"{symbol} next catalyst {nearest['title']} {nearest['date']}"
+            f" (in {nearest['days_until']}d)"
+        )
+        surprises = [
+            row.get("surprise_pct")
+            for row in view["earnings_surprise"][:2]
+            if isinstance(row.get("surprise_pct"), int | float)
+        ]
+        if surprises:
+            fragment += "; recent EPS surprises " + ", ".join(f"{p:+.1f}%" for p in surprises)
+        fragments.append(fragment)
+    if not fragments:
+        return None
+    return "Catalyst context: " + "; ".join(fragments) + "."

@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.agents.decision_agent import DecisionMakingAgent, _market_context_line
+from app.analysis.events import catalyst_context_line
 from app.analysis.regime import option_context_line
 
 
@@ -385,3 +386,126 @@ class TestComponentScoresPreserveMissingAsNone:
         # vote, distinct from the None a missing dimension carries.
         agent = DecisionMakingAgent("test-decision")
         assert agent._extract_fundamental_score({"overall_score": {"score": 50}}) == 0.0
+
+
+class TestCatalystAwareSynthesis:
+    """Iteration 241: the catalyst window (statutory disclosure deadline or
+    any nearer provider event) joins the synthesis context — narrative for
+    the LLM only, mirroring _market_context_line's contract."""
+
+    _FINANCIAL = {
+        "AAA": {
+            "event_calendar": {
+                "upcoming": [
+                    {
+                        "date": "2027-04-30",
+                        "type": "earnings_deadline",
+                        "title": "年报/一季报披露截止",
+                        "detail": {"periods": ["2026年年报", "2027年一季报"]},
+                    }
+                ],
+                "as_of": "2026-11-28",
+            },
+            "earnings_surprise": {
+                "last_4": [
+                    {"date": "2026-10-30", "surprise_pct": 2.86},
+                    {"date": "2026-08-14", "surprise_pct": -8.17},
+                    {"date": "2026-04-24", "surprise_pct": -1.14},
+                ]
+            },
+        }
+    }
+
+    def test_line_renders_nearest_event_and_recent_surprises(self) -> None:
+        line = catalyst_context_line(self._FINANCIAL, ["AAA"], today="2026-11-28")
+        assert line == (
+            "Catalyst context: AAA next catalyst 年报/一季报披露截止 2027-04-30 "
+            "(in 153d); recent EPS surprises +2.9%, -8.2%."
+        )
+
+    def test_line_without_surprises_omits_the_clause(self) -> None:
+        financial = {"AAA": {"event_calendar": self._FINANCIAL["AAA"]["event_calendar"]}}
+        line = catalyst_context_line(financial, ["AAA"], today="2026-11-28")
+        assert line == (
+            "Catalyst context: AAA next catalyst 年报/一季报披露截止 2027-04-30 (in 153d)."
+        )
+
+    def test_line_refuses_missing_empty_and_past_only(self) -> None:
+        assert catalyst_context_line(None, ["AAA"]) is None
+        assert catalyst_context_line({}, ["AAA"]) is None
+        assert catalyst_context_line({"AAA": {}}, ["AAA"]) is None
+        past_only = {
+            "AAA": {
+                "event_calendar": {
+                    "upcoming": [{"date": "2026-11-01", "type": "dividend", "title": "除息日"}]
+                },
+                "as_of": "2026-11-28",
+            }
+        }
+        assert catalyst_context_line(past_only, ["AAA"], today="2026-11-28") is None
+
+    def test_line_covers_each_symbol_and_caps_at_five(self) -> None:
+        financial = {
+            sym: {"event_calendar": self._FINANCIAL["AAA"]["event_calendar"]} for sym in "ABCDEFGHI"
+        }
+        line = catalyst_context_line(financial, list("ABCDEFGHI"), today="2026-11-28")
+        assert line.count("next catalyst") == 5
+        assert "A next catalyst" in line and "E next catalyst" in line
+        assert "F next catalyst" not in line and "G next catalyst" not in line
+
+    @pytest.mark.asyncio
+    async def test_synthesis_prompt_carries_catalyst_context(self) -> None:
+        agent, stub = _agent_with_stub()
+
+        await agent._llm_decision_synthesis(
+            {"AAA": {"action": "buy", "confidence": 0.7, "score": 72.0}},
+            financial_data=self._FINANCIAL,
+        )
+
+        assert "Catalyst context:" in stub.prompts[0]
+        assert "2027-04-30" in stub.prompts[0]
+        assert "in 153d" in stub.prompts[0]
+
+    @pytest.mark.asyncio
+    async def test_synthesis_prompt_without_catalysts_is_byte_identical(self) -> None:
+        decisions = {"AAA": {"action": "buy", "confidence": 0.7, "score": 72.0}}
+        agent_plain, stub_plain = _agent_with_stub()
+        await agent_plain._llm_decision_synthesis(decisions, _REGIME)
+
+        agent_none, stub_none = _agent_with_stub()
+        await agent_none._llm_decision_synthesis(decisions, _REGIME, financial_data=None)
+
+        assert stub_none.prompts[0] == stub_plain.prompts[0]
+        assert "Catalyst context" not in stub_none.prompts[0]
+
+
+class TestSynthesisNarrativeBounds:
+    """Iteration 241 follow-ups: the instruction tells the LLM the catalyst
+    context is there to be used, and the truncation cap leaves room for the
+    three requested sections to actually land."""
+
+    @pytest.mark.asyncio
+    async def test_instruction_names_catalyst_context_when_present(self) -> None:
+        agent, stub = _agent_with_stub()
+        financial = TestCatalystAwareSynthesis._FINANCIAL
+
+        await agent._llm_decision_synthesis(
+            {"AAA": {"action": "buy", "confidence": 0.7, "score": 72.0}},
+            financial_data=financial,
+        )
+
+        assert "catalyst context" in stub.prompts[0]
+        assert "nearest catalyst date" in stub.prompts[0]
+
+    @pytest.mark.asyncio
+    async def test_long_responses_survive_to_the_cap(self) -> None:
+        agent = DecisionMakingAgent("test-decision")
+
+        async def _long(prompt: str, **kwargs) -> str:
+            return "x" * 2000
+
+        agent.invoke_llm = _long  # type: ignore[method-assign]
+        out = await agent._llm_decision_synthesis(
+            {"AAA": {"action": "buy", "confidence": 0.7, "score": 72.0}}
+        )
+        assert len(out["synthesis"]) == 1200
