@@ -252,6 +252,26 @@ class ReportService:
             earnings = next_earnings_window(
                 (c["financial_data"].get(symbol) or {}).get("earnings_dates")
             )
+            if not earnings:
+                # CN leg: earnings_dates is the US feed and sits dark for
+                # A-shares; the statutory disclosure window (iteration 240's
+                # network-free calendar math) rides event_calendar instead.
+                # Same annotation-only contract — the nearest earnings-type
+                # event; other event kinds are not an earnings window.
+                view = build_catalysts_view(
+                    symbol,
+                    (c["financial_data"].get(symbol) or {}).get("event_calendar"),
+                )
+                nearest = next(
+                    (event for event in view["events"] if "earnings" in event["type"]),
+                    None,
+                )
+                if nearest:
+                    earnings = {
+                        "next_earnings_date": nearest["date"],
+                        "days_until": nearest["days_until"],
+                        "title": nearest["title"] or nearest["type"],
+                    }
             if earnings:
                 summary[symbol]["earnings"] = earnings
         return {

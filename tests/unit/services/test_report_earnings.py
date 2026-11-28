@@ -68,3 +68,109 @@ class TestOverviewEarningsWindow:
         )
 
         assert "earnings" not in sections["overview"]["market_summary"]["TEST"]
+
+
+class TestOverviewCalendarFallback:
+    """CN leg (iteration 240): earnings_dates is the US feed and sits dark
+    for A-shares while the statutory disclosure window rides event_calendar.
+    The overview must fall back to the nearest earnings-type calendar event;
+    non-earnings events are not a scheduled-earnings disclosure."""
+
+    def test_statutory_event_fills_the_window_when_dates_dark(self) -> None:
+        deadline = TODAY + timedelta(days=153)
+        sections = ReportService.build_sections(
+            _data(
+                {
+                    "TEST": {
+                        "event_calendar": {
+                            "upcoming": [
+                                {
+                                    "date": deadline.isoformat(),
+                                    "type": "earnings_deadline",
+                                    "title": "年报/一季报披露截止",
+                                }
+                            ]
+                        }
+                    }
+                }
+            )
+        )
+
+        earnings = sections["overview"]["market_summary"]["TEST"]["earnings"]
+        assert earnings["next_earnings_date"] == deadline.isoformat()
+        assert earnings["days_until"] == 153
+        assert earnings["title"] == "年报/一季报披露截止"
+
+    def test_earnings_dates_take_priority_over_calendar(self) -> None:
+        sections = ReportService.build_sections(
+            _data(
+                {
+                    "TEST": {
+                        "earnings_dates": [{"date": (TODAY + timedelta(days=21)).isoformat()}],
+                        "event_calendar": {
+                            "upcoming": [
+                                {
+                                    "date": (TODAY + timedelta(days=10)).isoformat(),
+                                    "type": "earnings_deadline",
+                                    "title": "半年报披露截止",
+                                }
+                            ]
+                        },
+                    }
+                }
+            )
+        )
+
+        earnings = sections["overview"]["market_summary"]["TEST"]["earnings"]
+        assert earnings["days_until"] == 21
+        assert "title" not in earnings
+
+    def test_non_earnings_events_do_not_fill_the_window(self) -> None:
+        sections = ReportService.build_sections(
+            _data(
+                {
+                    "TEST": {
+                        "event_calendar": {
+                            "upcoming": [
+                                {
+                                    "date": (TODAY + timedelta(days=5)).isoformat(),
+                                    "type": "dividend",
+                                    "title": "分红除权",
+                                }
+                            ]
+                        }
+                    }
+                }
+            )
+        )
+
+        assert "earnings" not in sections["overview"]["market_summary"]["TEST"]
+
+    def test_nearest_earnings_event_wins(self) -> None:
+        near, far = TODAY + timedelta(days=40), TODAY + timedelta(days=130)
+        sections = ReportService.build_sections(
+            _data(
+                {
+                    "TEST": {
+                        "event_calendar": {
+                            "upcoming": [
+                                {
+                                    "date": far.isoformat(),
+                                    "type": "earnings_deadline",
+                                    "title": "年报披露截止",
+                                },
+                                {
+                                    "date": near.isoformat(),
+                                    "type": "earnings",
+                                    "title": "季报",
+                                },
+                            ]
+                        }
+                    }
+                }
+            )
+        )
+
+        earnings = sections["overview"]["market_summary"]["TEST"]["earnings"]
+        assert earnings["days_until"] == 40
+        assert earnings["next_earnings_date"] == near.isoformat()
