@@ -82,3 +82,4 @@ frontend/.env*.local
 /.next
 .omc/
 docs/resume-description.md
+.milestones/
