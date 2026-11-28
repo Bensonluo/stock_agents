@@ -12,7 +12,7 @@ data["valuation_analysis"] map is routed into the fundamental section.
 
 from __future__ import annotations
 
-from app.services.report_service import ReportService
+from app.services.report_service import TEXT_CAP_CHARS, ReportService, _cap_text
 
 
 def _valuation_result() -> dict:
@@ -210,7 +210,8 @@ class TestOverviewDepth:
         assert info["52_week_low"] == 60.0
         assert info["industry"] == "Software"
         # Business summary is capped to keep the payload sane.
-        assert info["description"] == "x" * 200
+        # No-space text hard-cuts at the cap with an ellipsis marker.
+        assert info["description"] == "x" * 200 + "…"
 
     def test_thin_block_reports_none_not_garbage(self) -> None:
         info = ReportService.build_sections(_thin_data())["overview"]["market_summary"]["TEST"]
@@ -270,7 +271,10 @@ class TestSentimentDepth:
         assert card["llm_analysis"]["overall_sentiment"] == "positive"
         assert card["llm_analysis"]["confidence"] == 80
         # Long summaries ride capped, not dropped and not full-length.
-        assert card["llm_analysis"]["summary"] == "y" * 200
+        assert card["llm_analysis"]["summary"] == "y" * 200 + "…"
+        # The LLM verdict's key_factors reach the card (iteration 242): the
+        # "why" behind the sentiment was computed upstream then dropped.
+        assert card["llm_analysis"]["key_factors"] == ["earnings beat", "analyst upgrades"]
 
     def test_thin_feed_gains_no_depth_keys(self) -> None:
         card = ReportService.build_sections(_thin_data())["sentiment_analysis"]["by_symbol"]["TEST"]
@@ -393,3 +397,52 @@ class TestRiskEvidenceWiring:
                 "note": "no analyzable market data; decision degraded",
             }
         ]
+
+
+class TestCapTextBoundary:
+    """Iteration 242: the free-text cap breaks at a word boundary instead of
+    landing mid-word (the shipped summary read "...A generous interim divi")."""
+
+    def test_wordy_text_cuts_at_the_last_word(self) -> None:
+        text = "word " * 60  # 300 chars, boundaries everywhere
+        capped = _cap_text(text)
+        assert len(capped) <= TEXT_CAP_CHARS + 1
+        assert capped.endswith("…")
+        assert not capped[:-1].endswith(" ")  # boundary consumed
+
+    def test_boundary_must_be_in_the_latter_half(self) -> None:
+        # One early space then a 300-char word: falling back to it would
+        # truncate to almost nothing — the hard cut is the better cut.
+        text = "a " + "b" * 300
+        capped = _cap_text(text)
+        assert capped == "a " + "b" * 198 + "…"
+
+    def test_short_text_rides_verbatim(self) -> None:
+        assert _cap_text("unchanged") == "unchanged"
+        assert _cap_text(None) is None
+        assert _cap_text("") is None
+
+
+class TestKeyFactorsDepth:
+    """The sentiment card carries the LLM verdict's key_factors — capped per
+    factor (80 chars) and in count (5), never dropped wholesale."""
+
+    def test_long_factor_lists_cap_at_five_entries(self) -> None:
+        data = _rich_data()
+        llm = data["sentiment_analysis"]["sentiment_by_symbol"]["TEST"]["llm_analysis"]
+        llm["key_factors"] = [f"factor {i} " + "z" * 200 for i in range(7)]
+        card = ReportService.build_sections(data)["sentiment_analysis"]["by_symbol"]["TEST"]
+
+        factors = card["llm_analysis"]["key_factors"]
+        assert len(factors) == 5
+        assert all(len(f) <= 81 for f in factors)  # 80 + ellipsis
+        assert all(f.endswith("…") for f in factors)
+
+    def test_non_list_factors_add_no_key(self) -> None:
+        data = _rich_data()
+        data["sentiment_analysis"]["sentiment_by_symbol"]["TEST"]["llm_analysis"][
+            "key_factors"
+        ] = "not-a-list"
+        card = ReportService.build_sections(data)["sentiment_analysis"]["by_symbol"]["TEST"]
+
+        assert "key_factors" not in card["llm_analysis"]

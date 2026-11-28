@@ -34,11 +34,23 @@ SPARK_BARS = 90
 TEXT_CAP_CHARS = 200
 
 
-def _cap_text(text: Any) -> str | None:
-    """Free text truncated to ``TEXT_CAP_CHARS``; None when absent."""
+def _cap_text(text: Any, *, cap: int = TEXT_CAP_CHARS) -> str | None:
+    """Free text truncated to ~``cap`` chars; None when absent.
+
+    The cut breaks at the last word boundary in the latter half of the
+    window (a hard cut otherwise — an early boundary would truncate to
+    almost nothing) and always carries an ellipsis, so a capped field never
+    lands mid-word ("...a generous interim divi").
+    """
     if not isinstance(text, str) or not text:
         return None
-    return text[:TEXT_CAP_CHARS]
+    if len(text) <= cap:
+        return text
+    cut = text[:cap]
+    boundary = cut.rfind(" ")
+    if boundary > cap // 2:
+        cut = cut[:boundary]
+    return cut.rstrip(" ,;:.-") + "…"
 
 
 def _as_of_datetime(value: Any) -> datetime | None:
@@ -407,6 +419,18 @@ class ReportService:
                 summary = _cap_text(llm.get("summary"))
                 if summary:
                     compact["summary"] = summary
+                # The verdict's key_factors are the "why" behind the score —
+                # computed upstream, dropped until iteration 242. Capped per
+                # factor (80 chars) and in count (5); non-lists add nothing.
+                factors = llm.get("key_factors")
+                if isinstance(factors, list) and factors:
+                    carried = [
+                        factor
+                        for factor in (_cap_text(item, cap=80) for item in factors[:5])
+                        if factor
+                    ]
+                    if carried:
+                        compact["key_factors"] = carried
                 if compact:
                     entry["llm_analysis"] = compact
             by_symbol[symbol] = entry
