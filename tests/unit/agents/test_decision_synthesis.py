@@ -553,3 +553,58 @@ class TestPriceTargets:
         }
         targets = self._agent()._calculate_price_targets(technical, {})
         assert targets["take_profit"] == pytest.approx(102.0)
+
+    def test_support_above_price_degrades_stop_to_atr_convention(self) -> None:
+        # s1 printing above the price (gap/stale pivots): the s1*0.98 stop
+        # would sit ABOVE the entry. The sizing convention (2xATR below the
+        # entry) takes over, and the incoherent entry zone is omitted.
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 110.0},
+            "resistance": {"r1": 120.0},
+            "indicators": {"atr_pct": 2.0},
+        }
+        targets = self._agent()._calculate_price_targets(technical, {})
+        assert targets["stop_loss"] == pytest.approx(96.0)  # 100 * (1 - 2*2%)
+        assert "entry_zone" not in targets
+
+    def test_support_above_price_without_atr_omits_stop(self) -> None:
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 110.0},
+            "resistance": {"r1": 120.0},
+        }
+        targets = self._agent()._calculate_price_targets(technical, {})
+        assert "stop_loss" not in targets
+        assert "entry_zone" not in targets
+
+    def test_resistance_below_price_omits_the_zone(self) -> None:
+        # Price broke above resistance: the zone's upper bound would print
+        # below the ideal entry.
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 95.0},
+            "resistance": {"r1": 98.0},
+        }
+        targets = self._agent()._calculate_price_targets(technical, {})
+        assert "entry_zone" not in targets
+        assert targets["take_profit"] == pytest.approx(110.0)  # r1 anchor unusable
+
+    def test_bracketing_levels_keep_the_zone(self) -> None:
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 95.0},
+            "resistance": {"r1": 112.0},
+        }
+        targets = self._agent()._calculate_price_targets(technical, {})
+        assert targets["entry_zone"] == {"lower": 95.0, "upper": 112.0, "ideal": 100.0}
+
+    def test_risk_stop_takes_priority_over_levels(self) -> None:
+        technical = {
+            "current_price": 100.0,
+            "support": {"s1": 95.0},
+            "resistance": {"r1": 112.0},
+        }
+        risk = {"position_recommendation": {"stop_loss_percentage": 5.0}}
+        targets = self._agent()._calculate_price_targets(technical, risk)
+        assert targets["stop_loss"] == pytest.approx(95.0)  # 100 * (1 - 5%)

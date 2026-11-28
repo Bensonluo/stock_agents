@@ -363,11 +363,15 @@ class DecisionMakingAgent(StatelessAgent):
         if current_price:
             targets["current"] = current_price
 
-            # Entry zones
+            # Entry zones — only when the levels actually bracket the price
+            # (s1 below, r1 above). A support printing above the price or a
+            # resistance below it (gaps, stale pivots) makes one bound
+            # incoherent; omit the zone rather than publish a buy range that
+            # starts or ends on the wrong side of the entry.
             r1 = resistance.get("r1")
             s1 = support.get("s1")
 
-            if r1 and s1:
+            if r1 and s1 and s1 < current_price < r1:
                 targets["entry_zone"] = {
                     "lower": s1,
                     "upper": r1,
@@ -378,8 +382,15 @@ class DecisionMakingAgent(StatelessAgent):
             sl_pct = risk.get("position_recommendation", {}).get("stop_loss_percentage")
             if sl_pct:
                 targets["stop_loss"] = current_price * (1 - sl_pct / 100)
-            elif s1:
+            elif s1 and s1 * 0.98 < current_price:
                 targets["stop_loss"] = s1 * 0.98  # 2% below support
+            else:
+                # Support absent or above the price: the sizing convention
+                # (STOP_MULTIPLE x ATR below the entry) keeps the stop on
+                # the loss side; no ATR either → no stop (honest absence).
+                atr_pct = (technical.get("indicators") or {}).get("atr_pct")
+                if isinstance(atr_pct, int | float) and atr_pct > 0:
+                    targets["stop_loss"] = current_price * (1 - STOP_MULTIPLE * atr_pct / 100)
 
             # Take profit. The r1 anchor holds only when "just below
             # resistance" still clears a minimal +2% gain over the entry —
