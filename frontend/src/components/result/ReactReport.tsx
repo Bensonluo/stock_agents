@@ -15,6 +15,7 @@ import { ResponsiveContainer, AreaChart, Area, YAxis } from 'recharts'
 import {
   actionZh, actionStyle, trendZh, trendColor, riskZh, riskStyle,
   sentimentZh, scoreOf, SectionCard, OptionImpliedBlock, ConsensusBlock, TrendBlock,
+  formatEntryBand,
 } from './report-shared'
 import { CatalystTimeline } from './CatalystTimeline'
 import type { SymbolCatalysts } from './types'
@@ -140,7 +141,7 @@ export function ReactReport({ answer, report: structuredReport }: {
                   {(rec.entry != null || rec.stop_loss != null || rec.take_profit != null || rec.position_size != null) && (
                     <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 mt-3 p-2.5 bg-slate-50 rounded-lg text-xs">
                       {rec.entry != null && (
-                        <div className="flex justify-between"><span className="text-slate-500">建议买入区</span><span className="font-medium">{formatCurrency(rec.entry, currencyForSymbol(sym))}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">建议买入区</span><span className="font-medium">{formatEntryBand(rec.entry, currencyForSymbol(sym))}</span></div>
                       )}
                       {rec.stop_loss != null && (
                         <div className="flex justify-between"><span className="text-slate-500">止损价</span><span className="font-medium text-red-600">{formatCurrency(rec.stop_loss, currencyForSymbol(sym))}</span></div>

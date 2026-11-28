@@ -55,3 +55,29 @@ describe('hasOptionImpliedContent', () => {
     ).toBe(false)
   })
 })
+
+// 迭代 258:建议买入区曾在 wire 上是 {lower, upper} 对象,ReactReport 用
+// formatCurrency(对象) 渲染 → isNaN → 恒 '-'(每份报告的死行)。
+// formatEntryBand 是诚实的区间渲染:对象 → 「下沿 – 上沿」,标量 → 单值
+// (旧 wire 兼容),两者皆无 → '-'。
+import { formatEntryBand } from './report-shared'
+
+describe('formatEntryBand', () => {
+  it('renders the lower–upper band with the currency symbol', () => {
+    expect(formatEntryBand({ lower: 1442.66, upper: 1474.84 }, 'CNY')).toBe(
+      '¥1442.66 – ¥1474.84'
+    )
+    expect(formatEntryBand({ lower: 95.0, upper: 112.0 })).toBe('$95.00 – $112.00')
+  })
+
+  it('renders a scalar entry as a single price (old-wire compatibility)', () => {
+    expect(formatEntryBand(100.5, 'CNY')).toBe('¥100.50')
+  })
+
+  it('renders a dash for absent or half-empty bands', () => {
+    expect(formatEntryBand(undefined)).toBe('-')
+    expect(formatEntryBand(null)).toBe('-')
+    expect(formatEntryBand({ lower: 1442.66 })).toBe('-')
+    expect(formatEntryBand({})).toBe('-')
+  })
+})

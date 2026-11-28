@@ -9,6 +9,21 @@ import type { Consensus, OptionImplied, Trend, TrendQoQMetric, TrendYoYMetric } 
 /* ReactReport 的共享格式化器与 SectionCard —— 从组件内提取的纯函数
  * （不闭包组件状态；filterEntries 因闭包 activeSymbol 留在组件内）。 */
 
+/* 建议买入区的诚实区间渲染:wire 上 entry 是 {lower, upper} 对象
+ * (257 起 s1–r1 两键;旧 wire 曾带 ideal 标量)。formatCurrency 直吃对象
+ * 会因 isNaN 恒返回 '-',整行变成每份报告都渲染的死行。标量 → 单值
+ * (旧 wire 兼容);缺任一边 → '-'。 */
+export const formatEntryBand = (entry: unknown, currency?: string): string => {
+  if (typeof entry === 'number') return formatCurrency(entry, currency)
+  if (entry && typeof entry === 'object') {
+    const band = entry as { lower?: number; upper?: number }
+    if (typeof band.lower === 'number' && typeof band.upper === 'number') {
+      return `${formatCurrency(band.lower, currency)} – ${formatCurrency(band.upper, currency)}`
+    }
+  }
+  return '-'
+}
+
 export const actionZh = (a: string): string => {
   const m: Record<string, string> = {
     buy: '买入', add: '加仓', hold: '持有', reduce: '减仓', sell: '卖出',
