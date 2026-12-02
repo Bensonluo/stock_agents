@@ -1,0 +1,558 @@
+"""Multi-asset low-frequency portfolio backtest engine with realistic microstructure.
+
+Reuses canonical transaction cost presets (``app.backtest.costs``), performance
+metrics (``app.backtest.metrics.compute_metrics``), and git commit tracking
+(``app.backtest.manifest``) while supporting:
+- Multi-asset target-weight schedules executed strictly at ``t + 1`` open.
+- CN A-share microstructure: 100-share lots, T+1 sell lock, suspension skips
+  with last-close NAV carry, and locked limit-up / limit-down order blocking.
+- Explicit commission/stamp-tax/slippage + square-root market impact
+  ``Y * sigma_daily * sqrt(notional / ADV)`` + ADV participation limits.
+- Live portfolio drawdown de-risking and turnover deadband overlays.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from app.backtest.costs import CN_STOCK, US_STOCK, CostModel
+from app.backtest.manifest import current_commit
+from app.backtest.metrics import TRADING_DAYS_PER_YEAR, compute_metrics
+from app.quant.backtest.attribution import compute_cost_attribution, compute_sleeve_attribution
+from app.quant.data.panel import MarketPanel, RebalanceFreq
+from app.quant.portfolio.risk_overlay import apply_turnover_deadband, drawdown_risk_scale
+from app.quant.strategies.allocator import MultiStrategyAllocator, run_multi_strategy_schedule
+from app.quant.strategies.base import Strategy, generate_weight_schedule
+
+_MAX_IMPACT_RATE = 0.05
+
+
+@dataclass(frozen=True)
+class PortfolioBacktestConfig:
+    """Configuration for multi-asset low-frequency portfolio simulation."""
+
+    initial_cash: float = 1_000_000.0
+    cost_model: CostModel | None = None
+    lot_size: int | None = None
+    enforce_t_plus_1: bool | None = None
+    enforce_price_limits: bool | None = None
+    impact_coeff: float = 0.0
+    max_adv_participation: float | None = 0.10
+    turnover_deadband: float = 0.0
+    soft_drawdown: float | None = None
+    hard_drawdown: float | None = None
+    min_drawdown_exposure: float = 0.25
+
+    def __post_init__(self) -> None:
+        if self.initial_cash <= 0:
+            raise ValueError(f"initial_cash must be positive, got {self.initial_cash}")
+        if self.impact_coeff < 0:
+            raise ValueError(f"impact_coeff must be non-negative, got {self.impact_coeff}")
+        if self.lot_size is not None and self.lot_size <= 0:
+            raise ValueError(f"lot_size must be positive, got {self.lot_size}")
+
+
+@dataclass(frozen=True)
+class PortfolioBacktestResult:
+    """Complete audit-grade output of a multi-asset portfolio backtest."""
+
+    equity_curve: pd.Series
+    daily_returns: pd.Series
+    cash_series: pd.Series
+    weights_history: pd.DataFrame
+    turnover_series: pd.Series
+    trades: list[dict[str, Any]]
+    blocked_orders: list[dict[str, Any]]
+    metrics: dict[str, Any]
+    cost_attribution: dict[str, Any]
+    manifest: dict[str, Any]
+    sleeve_weights_history: pd.DataFrame | None = None
+    sleeve_returns: pd.DataFrame | None = None
+    sleeve_attribution: dict[str, Any] | None = None
+
+
+def _resolve_defaults(
+    panel: MarketPanel, config: PortfolioBacktestConfig
+) -> tuple[CostModel, int, bool, bool]:
+    is_cn = panel.market == "cn"
+    cost_model = (
+        config.cost_model if config.cost_model is not None else (CN_STOCK if is_cn else US_STOCK)
+    )
+    lot_size = config.lot_size if config.lot_size is not None else (100 if is_cn else 1)
+    t_plus_1 = config.enforce_t_plus_1 if config.enforce_t_plus_1 is not None else is_cn
+    price_limits = config.enforce_price_limits if config.enforce_price_limits is not None else is_cn
+    return cost_model, lot_size, t_plus_1, price_limits
+
+
+def _floor_lots(shares: float, lot_size: int) -> int:
+    if shares <= 0:
+        return 0
+    return int(shares // lot_size) * lot_size
+
+
+def _impact_rate(
+    gross_notional: float,
+    adv_notional: float,
+    daily_vol: float,
+    impact_coeff: float,
+) -> float:
+    if impact_coeff <= 0.0 or gross_notional <= 0.0:
+        return 0.0
+    if not (np.isfinite(adv_notional) and adv_notional > 0.0):
+        return 0.0
+    sigma = daily_vol if (np.isfinite(daily_vol) and daily_vol > 0.0) else 0.015
+    raw = impact_coeff * sigma * float(np.sqrt(gross_notional / adv_notional))
+    return float(min(raw, _MAX_IMPACT_RATE))
+
+
+def run_portfolio_backtest(
+    panel: MarketPanel,
+    target_weights: pd.DataFrame,
+    config: PortfolioBacktestConfig | None = None,
+    *,
+    strategy_name: str = "custom",
+    params: dict[str, Any] | None = None,
+    configs_tested: int = 1,
+) -> PortfolioBacktestResult:
+    """Simulate a multi-asset target-weight schedule on ``panel`` without lookahead.
+
+    Target weights indexed by signal date ``t`` are executed at bar ``t + 1``
+    open, with sells executed before buys to free cash cleanly.
+    """
+    cfg = config or PortfolioBacktestConfig()
+    cost_model, lot_size, enforce_t_plus_1, enforce_price_limits = _resolve_defaults(panel, cfg)
+
+    dates = panel.dates
+    symbols = list(panel.symbols)
+    n_bars = len(dates)
+    n_syms = len(symbols)
+    date_to_pos = {ts: idx for idx, ts in enumerate(dates)}
+
+    # Map each signal date `t` -> execution bar `t + 1`
+    pending_rebalances: dict[int, pd.Series] = {}
+    aligned_targets = target_weights.reindex(columns=symbols).fillna(0.0).astype(float)
+    for sig_dt in aligned_targets.index:
+        pos = date_to_pos.get(pd.Timestamp(sig_dt))
+        if pos is not None and pos + 1 < n_bars:
+            pending_rebalances[pos + 1] = aligned_targets.loc[sig_dt]
+
+    open_arr = panel.open.to_numpy(dtype=float)
+    close_arr = panel.close.to_numpy(dtype=float)
+    tradable_arr = panel.tradable_mask().to_numpy(dtype=bool)
+    limit_up_arr = panel.limit_up_mask().to_numpy(dtype=bool)
+    limit_down_arr = panel.limit_down_mask().to_numpy(dtype=bool)
+
+    # Strictly causal (shifted by 1 bar) trailing ADV and daily return volatility
+    adv_arr = panel.adv(20).shift(1).to_numpy(dtype=float)
+    vol_arr = panel.returns().rolling(20, min_periods=5).std(ddof=1).shift(1).to_numpy(dtype=float)
+
+    cash = float(cfg.initial_cash)
+    shares = np.zeros(n_syms, dtype=int)
+    avg_cost = np.zeros(n_syms, dtype=float)
+    last_valid_close = np.full(n_syms, np.nan, dtype=float)
+
+    equity_vals = np.zeros(n_bars, dtype=float)
+    cash_vals = np.zeros(n_bars, dtype=float)
+    turnover_vals = np.zeros(n_bars, dtype=float)
+    realized_weights = np.zeros((n_bars, n_syms), dtype=float)
+
+    trades: list[dict[str, Any]] = []
+    blocked_orders: list[dict[str, Any]] = []
+    total_cost = 0.0
+    peak_equity = float(cfg.initial_cash)
+
+    for t in range(n_bars):
+        dt_str = dates[t].strftime("%Y-%m-%d")
+        bought_today = np.zeros(n_syms, dtype=int)
+        day_traded_notional = 0.0
+
+        # Open valuation prices (carry last valid close if halted / missing)
+        open_px = np.where(
+            tradable_arr[t] & np.isfinite(open_arr[t]) & (open_arr[t] > 0.0),
+            open_arr[t],
+            last_valid_close,
+        )
+        open_px = np.where(np.isfinite(open_px) & (open_px > 0.0), open_px, 0.0)
+        pre_equity = cash + float(np.sum(shares * open_px))
+        if pre_equity > peak_equity:
+            peak_equity = pre_equity
+
+        if t in pending_rebalances and pre_equity > 0.0:
+            raw_target = pending_rebalances[t].clip(lower=0.0).copy()
+
+            # Optional live portfolio-drawdown risk scaling
+            if cfg.soft_drawdown is not None and cfg.hard_drawdown is not None and peak_equity > 0:
+                cur_dd = max(0.0, (peak_equity - pre_equity) / peak_equity)
+                dd_mult = drawdown_risk_scale(
+                    cur_dd,
+                    soft_dd=cfg.soft_drawdown,
+                    hard_dd=cfg.hard_drawdown,
+                    min_exposure=cfg.min_drawdown_exposure,
+                )
+                raw_target = raw_target * dd_mult
+
+            cur_w = pd.Series((shares * open_px) / pre_equity, index=symbols, dtype=float)
+            if cfg.turnover_deadband > 0.0:
+                raw_target = apply_turnover_deadband(
+                    raw_target, cur_w, threshold=cfg.turnover_deadband
+                )
+
+            target_shares = np.zeros(n_syms, dtype=int)
+            for i, sym in enumerate(symbols):
+                tw = float(raw_target.iloc[i])
+                px = float(open_px[i])
+                if tw > 0.0 and px > 0.0:
+                    target_shares[i] = _floor_lots((tw * pre_equity) / px, lot_size)
+
+            # PASS 1: SELLS FIRST to free cash cleanly
+            for i, sym in enumerate(symbols):
+                diff = int(target_shares[i] - shares[i])
+                if diff >= 0:
+                    continue
+                want_sell = -diff
+                if not tradable_arr[t, i] or not (
+                    np.isfinite(open_arr[t, i]) and open_arr[t, i] > 0
+                ):
+                    blocked_orders.append(
+                        {
+                            "date": dt_str,
+                            "symbol": sym,
+                            "side": "sell",
+                            "shares": want_sell,
+                            "reason": "suspended",
+                        }
+                    )
+                    continue
+                if enforce_price_limits and limit_down_arr[t, i]:
+                    blocked_orders.append(
+                        {
+                            "date": dt_str,
+                            "symbol": sym,
+                            "side": "sell",
+                            "shares": want_sell,
+                            "reason": "limit_down",
+                        }
+                    )
+                    continue
+
+                sellable = int(shares[i] - bought_today[i]) if enforce_t_plus_1 else int(shares[i])
+                qty = min(want_sell, sellable)
+                if qty <= 0:
+                    blocked_orders.append(
+                        {
+                            "date": dt_str,
+                            "symbol": sym,
+                            "side": "sell",
+                            "shares": want_sell,
+                            "reason": "t_plus_1",
+                        }
+                    )
+                    continue
+
+                px = float(open_arr[t, i])
+                if (
+                    cfg.max_adv_participation is not None
+                    and np.isfinite(adv_arr[t, i])
+                    and adv_arr[t, i] > 0
+                ):
+                    max_notional = float(adv_arr[t, i]) * cfg.max_adv_participation
+                    adv_cap = _floor_lots(max_notional / px, lot_size)
+                    if adv_cap < qty:
+                        blocked_orders.append(
+                            {
+                                "date": dt_str,
+                                "symbol": sym,
+                                "side": "sell",
+                                "shares": qty - adv_cap,
+                                "reason": "adv_cap",
+                            }
+                        )
+                        qty = adv_cap
+                if qty <= 0:
+                    continue
+
+                raw_gross = qty * px
+                imp_rate = _impact_rate(
+                    raw_gross, float(adv_arr[t, i]), float(vol_arr[t, i]), cfg.impact_coeff
+                )
+                exec_px = cost_model.sell_price(px) * (1.0 - imp_rate)
+                gross_val = qty * exec_px
+                comm_tax = cost_model.sell_cost(gross_val)
+                slippage_cost = raw_gross * cost_model.slippage_rate
+                impact_cost = raw_gross * imp_rate
+                realized_pnl = (exec_px - avg_cost[i]) * qty - comm_tax
+
+                cash += gross_val - comm_tax
+                shares[i] -= qty
+                if shares[i] == 0:
+                    avg_cost[i] = 0.0
+                total_cost += comm_tax + slippage_cost + impact_cost
+                day_traded_notional += raw_gross
+                trades.append(
+                    {
+                        "date": dt_str,
+                        "symbol": sym,
+                        "action": "sell",
+                        "shares": qty,
+                        "price": round(exec_px, 6),
+                        "gross_value": round(raw_gross, 4),
+                        "commission_and_tax": round(comm_tax, 4),
+                        "slippage_cost": round(slippage_cost, 4),
+                        "impact_cost": round(impact_cost, 4),
+                        "pnl": round(realized_pnl, 4),
+                    }
+                )
+
+            # PASS 2: BUYS funded strictly from available cash
+            for i, sym in enumerate(symbols):
+                diff = int(target_shares[i] - shares[i])
+                if diff <= 0:
+                    continue
+                want_buy = diff
+                if not tradable_arr[t, i] or not (
+                    np.isfinite(open_arr[t, i]) and open_arr[t, i] > 0
+                ):
+                    blocked_orders.append(
+                        {
+                            "date": dt_str,
+                            "symbol": sym,
+                            "side": "buy",
+                            "shares": want_buy,
+                            "reason": "suspended",
+                        }
+                    )
+                    continue
+                if enforce_price_limits and limit_up_arr[t, i]:
+                    blocked_orders.append(
+                        {
+                            "date": dt_str,
+                            "symbol": sym,
+                            "side": "buy",
+                            "shares": want_buy,
+                            "reason": "limit_up",
+                        }
+                    )
+                    continue
+
+                px = float(open_arr[t, i])
+                qty = _floor_lots(want_buy, lot_size)
+                if (
+                    cfg.max_adv_participation is not None
+                    and np.isfinite(adv_arr[t, i])
+                    and adv_arr[t, i] > 0
+                ):
+                    max_notional = float(adv_arr[t, i]) * cfg.max_adv_participation
+                    adv_cap = _floor_lots(max_notional / px, lot_size)
+                    if adv_cap < qty:
+                        blocked_orders.append(
+                            {
+                                "date": dt_str,
+                                "symbol": sym,
+                                "side": "buy",
+                                "shares": qty - adv_cap,
+                                "reason": "adv_cap",
+                            }
+                        )
+                        qty = adv_cap
+
+                # Cap to strictly affordable lots including impact and commission
+                while qty > 0:
+                    raw_gross = qty * px
+                    imp_rate = _impact_rate(
+                        raw_gross, float(adv_arr[t, i]), float(vol_arr[t, i]), cfg.impact_coeff
+                    )
+                    exec_px = cost_model.buy_price(px) * (1.0 + imp_rate)
+                    gross_val = qty * exec_px
+                    comm_tax = cost_model.buy_cost(gross_val)
+                    if gross_val + comm_tax <= cash + 1e-9:
+                        break
+                    # Shrink proportionally by cash ratio, stepping down at least one lot
+                    ratio = cash / max(gross_val + comm_tax, 1e-9)
+                    next_qty = _floor_lots(qty * ratio, lot_size)
+                    qty = min(next_qty, qty - lot_size)
+
+                if qty <= 0:
+                    continue
+
+                raw_gross = qty * px
+                imp_rate = _impact_rate(
+                    raw_gross, float(adv_arr[t, i]), float(vol_arr[t, i]), cfg.impact_coeff
+                )
+                exec_px = cost_model.buy_price(px) * (1.0 + imp_rate)
+                gross_val = qty * exec_px
+                comm_tax = cost_model.buy_cost(gross_val)
+                slippage_cost = raw_gross * cost_model.slippage_rate
+                impact_cost = raw_gross * imp_rate
+
+                prev_shares = int(shares[i])
+                new_shares = prev_shares + qty
+                avg_cost[i] = (
+                    (prev_shares * avg_cost[i] + gross_val + comm_tax) / new_shares
+                    if new_shares > 0
+                    else 0.0
+                )
+                cash -= gross_val + comm_tax
+                shares[i] = new_shares
+                bought_today[i] += qty
+                total_cost += comm_tax + slippage_cost + impact_cost
+                day_traded_notional += raw_gross
+                trades.append(
+                    {
+                        "date": dt_str,
+                        "symbol": sym,
+                        "action": "buy",
+                        "shares": qty,
+                        "price": round(exec_px, 6),
+                        "gross_value": round(raw_gross, 4),
+                        "commission_and_tax": round(comm_tax, 4),
+                        "slippage_cost": round(slippage_cost, 4),
+                        "impact_cost": round(impact_cost, 4),
+                    }
+                )
+
+        # End-of-day mark-to-market using close (carrying last valid close on halted bars)
+        valid_close = np.isfinite(close_arr[t]) & (close_arr[t] > 0.0)
+        last_valid_close = np.where(valid_close, close_arr[t], last_valid_close)
+        mtm_px = np.where(
+            np.isfinite(last_valid_close) & (last_valid_close > 0.0), last_valid_close, 0.0
+        )
+
+        pos_values = shares * mtm_px
+        eod_equity = cash + float(np.sum(pos_values))
+        if eod_equity > peak_equity:
+            peak_equity = eod_equity
+
+        equity_vals[t] = eod_equity
+        cash_vals[t] = cash
+        if eod_equity > 0.0:
+            realized_weights[t] = pos_values / eod_equity
+        if pre_equity > 0.0:
+            turnover_vals[t] = 0.5 * day_traded_notional / pre_equity
+
+    equity_curve = pd.Series(equity_vals, index=dates, name="equity", dtype=float)
+    daily_returns = equity_curve.pct_change().fillna(0.0).rename("returns")
+    cash_series = pd.Series(cash_vals, index=dates, name="cash", dtype=float)
+    turnover_series = pd.Series(turnover_vals, index=dates, name="turnover", dtype=float)
+    weights_df = pd.DataFrame(realized_weights, index=dates, columns=symbols, dtype=float)
+
+    bm_equity: pd.Series | None = None
+    if panel.benchmark_close is not None and panel.benchmark_close.dropna().shape[0] >= 2:
+        bm = panel.benchmark_close.ffill().bfill()
+        bm_equity = cfg.initial_cash * (bm / float(bm.iloc[0]))
+
+    cost_attr = compute_cost_attribution(trades, cfg.initial_cash)
+    metrics = compute_metrics(
+        equity_curve,
+        trades=trades,
+        total_cost=total_cost,
+        benchmark_equity=bm_equity,
+        initial_cash=cfg.initial_cash,
+    )
+    metrics["annualized_turnover"] = round(float(turnover_series.mean() * TRADING_DAYS_PER_YEAR), 6)
+    metrics["avg_cash_weight"] = round(
+        float((cash_series / equity_curve.replace(0.0, np.nan)).fillna(1.0).mean()), 6
+    )
+    metrics["avg_active_positions"] = round(float((weights_df > 1e-6).sum(axis=1).mean()), 4)
+    metrics["blocked_order_count"] = len(blocked_orders)
+    metrics["total_impact_cost"] = cost_attr["total_impact_cost"]
+
+    manifest = {
+        "schema_version": "2.0",
+        "created_at": datetime.now(UTC).isoformat(),
+        "strategy": strategy_name,
+        "market": panel.market,
+        "symbols": symbols,
+        "start": dates[0].strftime("%Y-%m-%d"),
+        "end": dates[-1].strftime("%Y-%m-%d"),
+        "bars": n_bars,
+        "data_sha256": panel.content_hash(),
+        "cost_model": asdict(cost_model),
+        "config": {
+            "initial_cash": cfg.initial_cash,
+            "lot_size": lot_size,
+            "enforce_t_plus_1": enforce_t_plus_1,
+            "enforce_price_limits": enforce_price_limits,
+            "impact_coeff": cfg.impact_coeff,
+            "max_adv_participation": cfg.max_adv_participation,
+        },
+        "params": params or {},
+        "configs_tested": configs_tested,
+        "code_commit": current_commit(),
+    }
+
+    return PortfolioBacktestResult(
+        equity_curve=equity_curve,
+        daily_returns=daily_returns,
+        cash_series=cash_series,
+        weights_history=weights_df,
+        turnover_series=turnover_series,
+        trades=trades,
+        blocked_orders=blocked_orders,
+        metrics=metrics,
+        cost_attribution=cost_attr,
+        manifest=manifest,
+    )
+
+
+def backtest_strategy(
+    panel: MarketPanel,
+    strategy: Strategy,
+    *,
+    rebalance_freq: RebalanceFreq = "monthly",
+    config: PortfolioBacktestConfig | None = None,
+) -> PortfolioBacktestResult:
+    """Generate a point-in-time weight schedule for ``strategy`` and simulate it."""
+    schedule = generate_weight_schedule(strategy, panel, rebalance_freq=rebalance_freq)
+    return run_portfolio_backtest(
+        panel,
+        schedule,
+        config=config,
+        strategy_name=strategy.name,
+        params={"family": strategy.family, "rebalance_freq": str(rebalance_freq)},
+    )
+
+
+def backtest_multi_strategy(
+    panel: MarketPanel,
+    allocator: MultiStrategyAllocator,
+    *,
+    rebalance_freq: RebalanceFreq = "monthly",
+    config: PortfolioBacktestConfig | None = None,
+) -> PortfolioBacktestResult:
+    """Run a causal multi-strategy schedule and simulate the combined portfolio."""
+    ms = run_multi_strategy_schedule(allocator, panel, rebalance_freq=rebalance_freq)
+    base = run_portfolio_backtest(
+        panel,
+        ms.combined_weights,
+        config=config,
+        strategy_name=f"multi_strategy:{allocator.method}",
+        params={
+            "allocation_method": allocator.method,
+            "strategies": [s.name for s in allocator.strategies],
+            "rebalance_freq": str(rebalance_freq),
+            "regime_tilts": allocator.regime_tilts,
+        },
+    )
+    sleeve_attr = compute_sleeve_attribution(
+        ms.sleeve_returns, ms.sleeve_weights_history, base.daily_returns
+    )
+    return PortfolioBacktestResult(
+        equity_curve=base.equity_curve,
+        daily_returns=base.daily_returns,
+        cash_series=base.cash_series,
+        weights_history=base.weights_history,
+        turnover_series=base.turnover_series,
+        trades=base.trades,
+        blocked_orders=base.blocked_orders,
+        metrics=base.metrics,
+        cost_attribution=base.cost_attribution,
+        manifest=base.manifest,
+        sleeve_weights_history=ms.sleeve_weights_history,
+        sleeve_returns=ms.sleeve_returns,
+        sleeve_attribution=sleeve_attr,
+    )
