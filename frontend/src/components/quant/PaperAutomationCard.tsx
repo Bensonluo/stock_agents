@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { CalendarClock, Loader2, Play, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,6 +9,7 @@ import {
   type LiveMarkResponse,
   type OMSAccountDetail,
   type PaperCycleResult,
+  type PaperCycleRunRecord,
   type PaperCycleStatus,
   type PaperMandate,
   type QuantCatalog,
@@ -20,6 +21,7 @@ import {
   schedulerLine,
   type MandateFormState,
 } from './automation-format'
+import { CycleHistoryTable } from './CycleHistoryTable'
 import { CycleReport, describeCorporateAction } from './CycleReport'
 import { fmtMoney, fmtPct } from './format'
 import { MandateEditor } from './MandateEditor'
@@ -27,6 +29,7 @@ import { MandateEditor } from './MandateEditor'
 // The scheduler trades without this panel's involvement, so its state is re-read at a
 // fixed slow cadence while the tab is on screen: one small GET per minute, never a burst.
 export const STATUS_POLL_MS = 60_000
+export const HISTORY_LIMIT = 10
 
 export interface PaperAutomationCardProps {
   catalog: QuantCatalog
@@ -58,46 +61,62 @@ export function PaperAutomationCard({
   const accountId = detail.account.account_id
   const [status, setStatus] = useState<PaperCycleStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
+  const [history, setHistory] = useState<PaperCycleRunRecord[]>([])
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   // The result of a run started here. It is kept apart from the scheduler status so the
   // outcome of a trade shows even when the status endpoint is unavailable.
   const [cycleResult, setCycleResult] = useState<PaperCycleResult | null>(null)
   const [liveMark, setLiveMark] = useState<LiveMarkResponse | null>(null)
 
+  const refreshCycleTelemetry = useCallback(async (isCancelled: () => boolean) => {
+    const [statusOutcome, historyOutcome] = await Promise.allSettled([
+      QUANT_API.getCycleStatus(),
+      QUANT_API.getCycleHistory({ limit: HISTORY_LIMIT }),
+    ])
+    if (isCancelled()) return
+    if (statusOutcome.status === 'fulfilled') {
+      setStatus(statusOutcome.value)
+      setStatusError(null)
+    } else {
+      setStatusError(describeError(statusOutcome.reason, 'Failed to load the daily-cycle status'))
+    }
+    if (historyOutcome.status === 'fulfilled') {
+      setHistory(historyOutcome.value.runs)
+      setHistoryError(null)
+    } else {
+      setHistoryError(describeError(historyOutcome.reason, 'Failed to load daily-cycle history'))
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
-    const refresh = async () => {
-      try {
-        const fresh = await QUANT_API.getCycleStatus()
-        if (!cancelled) {
-          setStatus(fresh)
-          setStatusError(null)
-        }
-      } catch (err) {
-        if (!cancelled) setStatusError(describeError(err, 'Failed to load the daily-cycle status'))
-      }
-    }
-    void refresh()
+    const isCancelled = () => cancelled
+    void refreshCycleTelemetry(isCancelled)
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh()
+      if (document.visibilityState === 'visible') void refreshCycleTelemetry(isCancelled)
     }, STATUS_POLL_MS)
     return () => {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [])
+  }, [refreshCycleTelemetry])
 
   const running = status?.running === true
-  const report = latestCycleResult(cycleResult, status?.last_result ?? null)
+  const latestReport = latestCycleResult(cycleResult, status?.last_result ?? null)
+  const selectedRun = selectedRunId ? history.find((r) => r.run_id === selectedRunId) ?? null : null
+  const displayedReport = selectedRun ? selectedRun.result : latestReport
   const hasPositions = detail.account.positions.length > 0
 
   const handleRunCycle = (payload: { account_id?: string }) =>
     onBusy(async () => {
       const result = await QUANT_API.runDailyCycle(payload)
       setCycleResult(result)
+      setSelectedRunId(null)
       // The cycle re-values every holding at its close, so an earlier live mark no
       // longer describes the account.
       setLiveMark(null)
-      await onChanged()
+      await Promise.all([onChanged(), refreshCycleTelemetry(() => false)])
     }, 'Daily cycle failed')
 
   const handleLiveMark = () =>
@@ -174,9 +193,27 @@ export function PaperAutomationCard({
               <p className="text-destructive">Scheduler status unavailable: {statusError}</p>
             )}
             {running && <p className="text-foreground">A cycle is running.</p>}
-            {report === null && status !== null && <p>No cycle has run since the server started.</p>}
+            {displayedReport === null && status !== null && (
+              <p>No daily cycle has been recorded yet.</p>
+            )}
+            {historyError !== null && (
+              <p className="text-xs text-muted-foreground">
+                Cycle audit history unavailable: {historyError}
+              </p>
+            )}
           </div>
-          {report !== null && <CycleReport result={report} />}
+          {displayedReport !== null && (
+            <CycleReport
+              result={displayedReport}
+              headingPrefix={selectedRun ? 'Selected cycle' : 'Last cycle'}
+              ariaLabel={selectedRun ? 'Selected daily cycle report' : 'Last daily cycle report'}
+            />
+          )}
+          <CycleHistoryTable
+            runs={history}
+            selectedRunId={selectedRun?.run_id ?? null}
+            onSelect={setSelectedRunId}
+          />
         </section>
 
         <section aria-labelledby="pa-mark-heading" className="space-y-3">

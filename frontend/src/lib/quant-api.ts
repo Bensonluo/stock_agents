@@ -428,6 +428,26 @@ export interface PaperCycleResult {
   error?: string
 }
 
+export type PaperCycleTriggerSource = 'manual' | 'scheduled'
+
+export interface PaperCycleRunRecord {
+  run_id: string
+  ran_at: string
+  as_of: string | null
+  trigger_source: PaperCycleTriggerSource
+  account_filter: string | null
+  duration_ms: number
+  summary: PaperCycleResult['summary']
+  error: string | null
+  result: PaperCycleResult
+}
+
+export interface PaperCycleHistoryResponse {
+  runs: PaperCycleRunRecord[]
+  count: number
+  limit: number
+}
+
 export interface PaperCycleStatus {
   scheduler: { enabled: boolean; time: string; next_run_at: string | null }
   last_run_at: string | null
@@ -646,6 +666,25 @@ export const QUANT_API = {
       undefined,
       'Failed to load the daily-cycle status'
     ),
+
+  getCycleHistory: (
+    params?: {
+      limit?: number
+      account_id?: string
+      trigger_source?: PaperCycleTriggerSource
+    }
+  ) => {
+    const query = new URLSearchParams()
+    if (params?.limit !== undefined) query.set('limit', String(params.limit))
+    if (params?.account_id) query.set('account_id', params.account_id)
+    if (params?.trigger_source) query.set('trigger_source', params.trigger_source)
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return requestJson<PaperCycleHistoryResponse>(
+      `/api/quant/oms/daily-cycle/history${suffix}`,
+      undefined,
+      'Failed to load daily-cycle history'
+    )
+  },
 
   applyCorporateActions: (accountId: string, payload: ApplyCorporateActionsRequest) =>
     requestJson<ApplyCorporateActionsResponse>(

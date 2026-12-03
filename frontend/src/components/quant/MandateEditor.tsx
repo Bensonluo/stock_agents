@@ -44,6 +44,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
       }}
       className="space-y-4"
     >
+      <fieldset disabled={busy} className="space-y-4">
       <fieldset className="space-y-3">
         <legend className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Universe
@@ -227,6 +228,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
           Remove Mandate
         </Button>
       </div>
+      </fieldset>
     </form>
   )
 }

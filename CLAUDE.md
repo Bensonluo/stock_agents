@@ -88,9 +88,21 @@ FastAPI routes in `app/api/routes/`:
 - `history.py` — `/api/history/` — query past analysis records from SQLite
 - `monitor.py` — `/api/monitor/` — in-memory workflow state (separate from the monitoring module)
 - `monitoring.py` — `/api/monitoring/` — agent health, metrics, circuit breakers
+- `quant.py` — `/api/quant/*` — factor evaluation, multi-strategy backtests, purged walk-forward, paper OMS accounts/rebalance/kill-switch
+- `quant_automation.py` — `/api/quant/oms/*` — trading mandates, live mark-to-market, corporate-action backfill, daily cycle trigger, status & audit history
 - `websocket.py` — `/api/ws/monitoring` — real-time agent events via WebSocket
 
 Workflow results are stored in an **in-memory dict** (`workflows` in `analysis.py`) and persisted to SQLite via `app/storage/database.py`. The in-memory status cache is lost on restart; completed history survives.
+
+### Quant System (`app/quant/`)
+
+Multi-strategy, multi-factor low-frequency quantitative research and paper-trading subsystem (exposed at `/api/quant/*` and Next.js `/quant`):
+- **Data (`app/quant/data/`)**: immutable `MarketPanel` (`panel.py`) with zero-lookahead `next_open` forward returns, A-share board price limits & suspension masks; async universe loader (`loader.py`) with presets; latest close mark fetcher (`marks.py`); dual-source CNINFO + yfinance corporate-action fetcher (`corporate_actions.py`, serialized via `_CNINFO_LOCK` to avoid `py_mini_racer` V8 concurrent SIGTRAP).
+- **Factors (`app/quant/factors/`)**: cross-sectional preprocessing (`preprocess.py`: winsorize → sector/risk neutralize → standardize), 11-factor low-frequency library (`library.py`), Alphalens-style multi-horizon IC/quantile/redundancy evaluation (`evaluation.py`), and symmetric Löwdin orthogonalization + purged rolling ICIR combiner (`combiner.py`).
+- **Portfolio (`app/quant/portfolio/`)**: Ledoit-Wolf / EWM PSD covariance (`covariance.py`), inverse-vol / convex Spinu Risk Parity / HRP / turnover-penalized MVO (`optimizer.py`), and volatility targeting, graded drawdown de-risking, turnover deadband, and exposure clamps (`risk_overlay.py`).
+- **Strategies (`app/quant/strategies/`)**: point-in-time `Strategy` protocol (`base.py`), cross-sectional multi-factor, dual momentum, trend-gated mean reversion, defensive HRP/ERC, and `MultiStrategyAllocator` with bounded market-regime tilts (`allocator.py`).
+- **Backtest (`app/quant/backtest/`)**: multi-asset `t` close → `t+1` open execution simulator with CN 100-share lots, T+1 lock, limit-lock rejection, ADV participation cap, and square-root market impact (`engine.py`); cost & sleeve attribution (`attribution.py`); purged/embargoed walk-forward + deflated Sharpe ratio (`walkforward.py`).
+- **Paper Execution & Automation (`app/quant/execution/`)**: `RebalanceConfig` diffing (`rebalancer.py`), 10-check pre-trade risk gate (`risk_gate.py`), pluggable `BrokerAdapter` / `PaperBroker` (`broker.py`), SQLite `QuantLedger` + `PaperOMS` (`ledger.py`, `mandate_store.py`, `corporate_actions.py`, `cycle_store.py`), daily mark/corporate-action/rebalance cycle (`daily_cycle.py`), and opt-in cooperative-shutdown daily scheduler (`daily_loop.py`).
 
 ### Monitoring & Resilience
 
@@ -107,6 +119,7 @@ Environment variables loaded via `pydantic-settings` from `.env` (copy from `.en
 - `DATABASE_URL` — optional PostgreSQL connection for the checkpoint manager; the active LangGraph saver is currently memory-backed
 - `REDIS_URL` — Redis for caching (configured but usage varies)
 - `MAX_RETRIES`, `TIMEOUT_PER_AGENT` — Resilience settings
+- `QUANT_PAPER_DAILY_ENABLED`, `QUANT_PAPER_DAILY_TIME`, `QUANT_PAPER_SHUTDOWN_TIMEOUT` — Opt-in paper-trading daily cycle scheduler and graceful drain timeout
 
 ## Testing
 

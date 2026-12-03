@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     # schedule, trades it toward a freshly computed signal.
     quant_paper_daily_enabled: bool = False
     quant_paper_daily_time: str = "16:00"
+    # Bounded seconds to drain an in-flight scheduled paper cycle on app shutdown
+    # before falling back to hard task cancellation.
+    quant_paper_shutdown_timeout: float = 15.0
 
     # Monitoring
     enable_metrics: bool = True

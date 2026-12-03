@@ -23,6 +23,7 @@ from app.quant.execution.corporate_actions import (
     CorporateActionEvent,
     CorporateActionStore,
 )
+from app.quant.execution.cycle_store import CYCLE_RUNS_SCHEMA_SQL, CycleRunStore
 from app.quant.execution.mandate_store import (
     MANDATE_SCHEMA_SQL,
     MandateStore,
@@ -128,7 +129,7 @@ class RebalanceExecutionReport:
     nav_snapshot: NavSnapshot
 
 
-class QuantLedger(MandateStore, CorporateActionStore):
+class QuantLedger(MandateStore, CorporateActionStore, CycleRunStore):
     """Thread-safe SQLite store for paper/live quant accounts, orders, fills, and NAV."""
 
     def __init__(self, db_path: Path | str | None = None) -> None:
@@ -153,7 +154,12 @@ class QuantLedger(MandateStore, CorporateActionStore):
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
-            conn.executescript(_SCHEMA_SQL + MANDATE_SCHEMA_SQL + CORPORATE_ACTIONS_SCHEMA_SQL)
+            conn.executescript(
+                _SCHEMA_SQL
+                + MANDATE_SCHEMA_SQL
+                + CORPORATE_ACTIONS_SCHEMA_SQL
+                + CYCLE_RUNS_SCHEMA_SQL
+            )
             migrate_mandate_schema(conn)
 
     def create_account(

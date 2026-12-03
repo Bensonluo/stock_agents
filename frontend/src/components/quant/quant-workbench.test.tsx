@@ -361,6 +361,7 @@ const mocks = vi.hoisted(() => ({
   markToMarketLive: vi.fn(),
   runDailyCycle: vi.fn(),
   getCycleStatus: vi.fn(),
+  getCycleHistory: vi.fn(),
 }))
 
 vi.mock('@/lib/quant-api', async (importOriginal) => {
@@ -396,6 +397,7 @@ describe('Quant Workbench panels', () => {
       last_result: null,
       running: false,
     })
+    mocks.getCycleHistory.mockResolvedValue({ runs: [], count: 0, limit: 10 })
   })
 
   it('FactorLabPanel runs Alphalens evaluation and renders IC + correlation matrix', async () => {

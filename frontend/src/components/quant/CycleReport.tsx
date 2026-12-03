@@ -76,17 +76,25 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   return notes
 }
 
-export function CycleReport({ result }: { result: PaperCycleResult }) {
+export function CycleReport({
+  result,
+  headingPrefix = 'Last cycle',
+  ariaLabel = 'Last daily cycle report',
+}: {
+  result: PaperCycleResult
+  headingPrefix?: string
+  ariaLabel?: string
+}) {
   const rows = result.accounts.slice(0, MAX_REPORT_ROWS)
   const hidden = result.accounts.length - rows.length
   const heading =
     result.as_of !== null
-      ? `Last cycle ${timestamp(result.ran_at)} · as of ${result.as_of}`
-      : `Last cycle ${timestamp(result.ran_at)}`
+      ? `${headingPrefix} ${timestamp(result.ran_at)} · as of ${result.as_of}`
+      : `${headingPrefix} ${timestamp(result.ran_at)}`
 
   return (
     <section
-      aria-label="Last daily cycle report"
+      aria-label={ariaLabel}
       className="rounded-lg border border-border bg-muted/30 p-3 space-y-2 text-xs"
     >
       <div className="font-semibold text-foreground">{heading}</div>

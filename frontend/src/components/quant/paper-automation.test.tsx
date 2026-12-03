@@ -8,6 +8,7 @@ import type {
   OMSAccountDetail,
   PaperCycleAccountReport,
   PaperCycleResult,
+  PaperCycleRunRecord,
   PaperCycleStatus,
   PaperMandate,
   PaperMandateRequest,
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   markToMarketLive: vi.fn(),
   runDailyCycle: vi.fn(),
   getCycleStatus: vi.fn(),
+  getCycleHistory: vi.fn(),
 }))
 
 vi.mock('@/lib/quant-api', async (importOriginal) => {
@@ -183,7 +185,7 @@ const liveMark: LiveMarkResponse = {
 
 // Mirrors PaperOMSPanel: one error surface for every write, and the account detail is
 // only ever replaced through the callbacks the card is handed.
-function renderCard(initial: OMSAccountDetail = detailWith(null)) {
+function renderCard(initial: OMSAccountDetail = detailWith(null), initialBusy = false) {
   const onChanged = vi.fn().mockResolvedValue(undefined)
   function Harness() {
     const [detail, setDetail] = useState(initial)
@@ -201,7 +203,7 @@ function renderCard(initial: OMSAccountDetail = detailWith(null)) {
         <PaperAutomationCard
           catalog={catalog}
           detail={detail}
-          busy={false}
+          busy={initialBusy}
           onBusy={onBusy}
           onChanged={onChanged}
           onMandateSaved={(mandate) => setDetail((prev) => ({ ...prev, mandate }))}
@@ -242,6 +244,7 @@ describe('PaperAutomationCard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.getCycleStatus.mockResolvedValue(idleStatus)
+    mocks.getCycleHistory.mockResolvedValue({ runs: [], count: 0, limit: 10 })
   })
 
   afterEach(() => {
@@ -567,5 +570,85 @@ describe('PaperAutomationCard', () => {
     expect(
       await screen.findByText(/Corporate action: AAPL dividend 0.2500\/sh/)
     ).toBeInTheDocument()
+  })
+
+  it('lists recent persisted cycle runs and lets the operator inspect an older report', async () => {
+    const olderResult: PaperCycleResult = {
+      ran_at: '2026-12-02T16:00:00',
+      as_of: '2026-12-02',
+      accounts: [report({ account_id: 'desk-older', status: 'marked', as_of: '2026-12-02' })],
+      summary: { total: 1, marked: 1, rebalanced: 0, skipped: 0, failed: 0 },
+    }
+    const runs: PaperCycleRunRecord[] = [
+      {
+        run_id: 'cyc-latest',
+        ran_at: cycleRun.ran_at,
+        as_of: cycleRun.as_of,
+        trigger_source: 'manual',
+        account_filter: null,
+        duration_ms: 1460,
+        summary: cycleRun.summary,
+        error: null,
+        result: cycleRun,
+      },
+      {
+        run_id: 'cyc-older',
+        ran_at: olderResult.ran_at,
+        as_of: olderResult.as_of,
+        trigger_source: 'scheduled',
+        account_filter: null,
+        duration_ms: 620,
+        summary: olderResult.summary,
+        error: null,
+        result: olderResult,
+      },
+    ]
+    mocks.getCycleStatus.mockResolvedValue({
+      ...idleStatus,
+      last_run_at: cycleRun.ran_at,
+      last_result: cycleRun,
+    })
+    mocks.getCycleHistory.mockResolvedValue({ runs, count: 2, limit: 10 })
+
+    renderCard()
+
+    const table = await screen.findByRole('table', { name: 'Recent daily cycle runs' })
+    expect(within(table).getByText('scheduled')).toBeInTheDocument()
+    expect(within(table).getByText('1.5s')).toBeInTheDocument()
+    expect(within(table).getByText('620ms')).toBeInTheDocument()
+
+    // Inspect the older run and confirm the report switches cleanly.
+    const inspectButtons = within(table).getAllByRole('button', { name: 'Inspect' })
+    fireEvent.click(inspectButtons[1]!)
+
+    const selectedRegion = await screen.findByRole('region', { name: 'Selected daily cycle report' })
+    expect(within(selectedRegion).getByText('desk-older')).toBeInTheDocument()
+    expect(
+      within(selectedRegion).getByText('Selected cycle 2026-12-02 16:00:00 · as of 2026-12-02')
+    ).toBeInTheDocument()
+
+    // Clicking "Back to latest" returns to the latest cycle report.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to latest' }))
+    expect(await screen.findByRole('region', { name: 'Last daily cycle report' })).toBeInTheDocument()
+  })
+
+  it('stays usable when cycle audit history cannot be loaded', async () => {
+    mocks.getCycleHistory.mockRejectedValue(new Error('history store offline'))
+    renderCard()
+
+    expect(
+      await screen.findByText('Cycle audit history unavailable: history store offline')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Run Daily Cycle/ })).toBeEnabled()
+  })
+
+  it('locks mandate editor inputs while a write is in flight', async () => {
+    renderCard(detailWith(savedMandate), true)
+    await ready()
+
+    expect(screen.getByLabelText('Mandate Universe')).toBeDisabled()
+    expect(screen.getByLabelText('Target Volatility')).toBeDisabled()
+    expect(screen.getByLabelText('Mandate Enabled')).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Save Mandate/ })).toBeDisabled()
   })
 })

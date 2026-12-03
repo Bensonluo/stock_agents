@@ -187,4 +187,29 @@ describe('QUANT_API client', () => {
     expect(fetchSpy.mock.calls[1]?.[1]).toEqual(expect.objectContaining({ method: 'POST', body: '{}' }))
     expect(fetchSpy.mock.calls[2]?.[1]).toBeUndefined()
   })
+
+  it('fetches persisted daily-cycle history with optional filter query params', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ runs: [], count: 0, limit: 20 }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ runs: [], count: 0, limit: 5 }), { status: 200 })
+      )
+
+    const all = await QUANT_API.getCycleHistory()
+    const filtered = await QUANT_API.getCycleHistory({
+      limit: 5,
+      account_id: 'desk-1',
+      trigger_source: 'scheduled',
+    })
+
+    expect(all.count).toBe(0)
+    expect(filtered.limit).toBe(5)
+    expect(fetchSpy.mock.calls[0]?.[0]).toMatch(/\/api\/quant\/oms\/daily-cycle\/history$/)
+    expect(fetchSpy.mock.calls[1]?.[0]).toContain(
+      '/api/quant/oms/daily-cycle/history?limit=5&account_id=desk-1&trigger_source=scheduled'
+    )
+  })
 })

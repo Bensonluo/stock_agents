@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI):
 
     # Opt-in daily watchlist scheduler (app/services/daily_run.py) — default
     # off, so lifespan behavior is unchanged until DAILY_RUN_ENABLED=true.
-    scheduler_tasks: list[asyncio.Task] = []
+    scheduler_tasks: list[tuple[asyncio.Task, asyncio.Event | None]] = []
     if settings.daily_run_enabled:
         from app.services.daily_run import _next_run_at, daily_run_loop
 
@@ -57,7 +57,7 @@ async def lifespan(app: FastAPI):
             )
         else:
             scheduler_tasks.append(
-                asyncio.create_task(daily_run_loop(), name="daily-watchlist-run")
+                (asyncio.create_task(daily_run_loop(), name="daily-watchlist-run"), None)
             )
             logger.info(f"Daily watchlist run enabled: next at {next_at.isoformat()}")
 
@@ -74,17 +74,45 @@ async def lifespan(app: FastAPI):
                 f"({exc}); paper-trading daily cycle disabled"
             )
         else:
+            paper_stop_event = asyncio.Event()
             scheduler_tasks.append(
-                asyncio.create_task(
-                    paper_daily_loop(ledger=quant.get_quant_ledger()),
-                    name="quant-paper-daily-cycle",
+                (
+                    asyncio.create_task(
+                        paper_daily_loop(
+                            ledger=quant.get_quant_ledger(),
+                            stop_event=paper_stop_event,
+                        ),
+                        name="quant-paper-daily-cycle",
+                    ),
+                    paper_stop_event,
                 )
             )
             logger.info(f"Paper-trading daily cycle enabled: next at {next_at.isoformat()}")
 
     yield
 
-    for task in scheduler_tasks:
+    for _task, stop_event in scheduler_tasks:
+        if stop_event is not None:
+            stop_event.set()
+
+    drain_timeout = max(0.01, float(settings.quant_paper_shutdown_timeout))
+    for task, stop_event in scheduler_tasks:
+        if stop_event is not None:
+            done, _pending = await asyncio.wait({task}, timeout=drain_timeout)
+            if task in done:
+                try:
+                    await task
+                    logger.info(f"Background scheduler drained cleanly: {task.get_name()}")
+                except asyncio.CancelledError:
+                    logger.info(f"Background scheduler stopped: {task.get_name()}")
+                except Exception as exc:
+                    logger.error(f"Background scheduler {task.get_name()} exited early: {exc}")
+                continue
+            logger.warning(
+                f"Background scheduler {task.get_name()} did not drain within "
+                f"{drain_timeout:.2f}s; cancelling"
+            )
+
         task.cancel()
         try:
             await task

@@ -18,6 +18,7 @@ and never stops the others.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -30,6 +31,7 @@ from app.quant.data.loader import load_market_panel
 from app.quant.data.marks import DEFAULT_MARKS_PERIOD, SymbolMark, fetch_latest_marks
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.execution.corporate_actions import AppliedCorporateAction, CorporateActionEvent
+from app.quant.execution.cycle_store import TRIGGER_SOURCE_MANUAL
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.mandate import PaperMandate
 from app.quant.execution.models import PortfolioAccount
@@ -584,6 +586,28 @@ def get_paper_cycle_state() -> PaperCycleState:
     return _CYCLE_STATE
 
 
+def _persist_cycle_run(
+    ledger: QuantLedger,
+    result: dict[str, Any],
+    *,
+    trigger_source: str,
+    account_id: str | None,
+    duration_ms: int,
+) -> None:
+    """Persist one cycle audit record without letting an audit-write error discard trades."""
+    if not hasattr(ledger, "record_cycle_run"):
+        return
+    try:
+        ledger.record_cycle_run(
+            result=result,
+            trigger_source=trigger_source,
+            account_filter=account_id,
+            duration_ms=max(0, duration_ms),
+        )
+    except Exception as exc:  # noqa: BLE001 - never discard a finished cycle report
+        logger.warning(f"[PaperCycle] failed to persist cycle audit record: {exc}")
+
+
 async def run_paper_daily_cycle(
     *,
     ledger: QuantLedger,
@@ -593,29 +617,55 @@ async def run_paper_daily_cycle(
     account_id: str | None = None,
     state: PaperCycleState | None = None,
     now: datetime | None = None,
+    trigger_source: str = TRIGGER_SOURCE_MANUAL,
+    persist: bool = True,
 ) -> dict[str, Any]:
     """Run one daily cycle for every enabled mandated account (or a single one).
 
     When ``state`` is given the run is recorded there and an overlapping run
-    raises ``PaperCycleBusyError`` instead of trading twice. Per-account problems are
-    reported in the result; only a failure of the cycle itself propagates.
+    raises ``PaperCycleBusyError`` instead of trading twice. Completed runs and
+    top-level failures are persisted to ``quant_daily_cycle_runs`` when ``persist``
+    is enabled so restarts preserve the latest report and audit history.
     """
     ran_at = now or datetime.now()
-    if state is None:
-        return await _run_cycle(ledger, loader, marks_fetcher, actions_fetcher, account_id, ran_at)
+    started = time.monotonic()
 
-    if state.running:
-        raise PaperCycleBusyError("A paper daily cycle is already running")
-    state.running = True
+    if state is not None:
+        if state.running:
+            raise PaperCycleBusyError("A paper daily cycle is already running")
+        state.running = True
+
     try:
         result = await _run_cycle(
             ledger, loader, marks_fetcher, actions_fetcher, account_id, ran_at
         )
-        state.last_result = result
+        duration_ms = int((time.monotonic() - started) * 1000)
+        if state is not None:
+            state.last_result = result
+        if persist:
+            _persist_cycle_run(
+                ledger,
+                result,
+                trigger_source=trigger_source,
+                account_id=account_id,
+                duration_ms=duration_ms,
+            )
         return result
     except Exception as exc:
-        state.last_result = {**_result(ran_at, []), "error": _describe(exc)}
+        duration_ms = int((time.monotonic() - started) * 1000)
+        failed_result = {**_result(ran_at, []), "error": _describe(exc)}
+        if state is not None:
+            state.last_result = failed_result
+        if persist:
+            _persist_cycle_run(
+                ledger,
+                failed_result,
+                trigger_source=trigger_source,
+                account_id=account_id,
+                duration_ms=duration_ms,
+            )
         raise
     finally:
-        state.running = False
-        state.last_run_at = ran_at.isoformat()
+        if state is not None:
+            state.running = False
+            state.last_run_at = ran_at.isoformat()

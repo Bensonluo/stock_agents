@@ -17,7 +17,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.api.routes.quant import (
@@ -36,6 +36,10 @@ from app.quant.data.marks import (
 )
 from app.quant.data.panel import MarketKind
 from app.quant.execution.corporate_actions import CorporateActionEvent
+from app.quant.execution.cycle_store import (
+    DEFAULT_CYCLE_HISTORY_LIMIT,
+    MAX_CYCLE_HISTORY_LIMIT,
+)
 from app.quant.execution.daily_cycle import (
     MAX_LISTED_SYMBOLS,
     CorporateActionsFetcher,
@@ -386,14 +390,27 @@ async def run_daily_cycle_endpoint(
 
 
 @router.get("/oms/daily-cycle/status")
-async def daily_cycle_status() -> dict[str, Any]:
-    """Scheduler configuration plus the outcome of the last cycle."""
+async def daily_cycle_status(
+    ledger: QuantLedger = Depends(get_quant_ledger),
+) -> dict[str, Any]:
+    """Scheduler configuration plus the outcome of the last cycle.
+
+    Hydrates from the persistent SQLite cycle audit table on cold start when the
+    in-memory state has no run yet.
+    """
     try:
         next_at: datetime | None = next_paper_cycle_at(datetime.now())
     except ValueError:
         # A malformed QUANT_PAPER_DAILY_TIME disabled the scheduler at startup.
         next_at = None
     state = get_paper_cycle_state()
+    last_run_at = state.last_run_at
+    last_result = state.last_result
+    if last_result is None:
+        persisted = ledger.get_latest_cycle_run()
+        if persisted is not None:
+            last_run_at = persisted["ran_at"]
+            last_result = persisted["result"]
     return sanitize_json(
         {
             "scheduler": {
@@ -401,8 +418,31 @@ async def daily_cycle_status() -> dict[str, Any]:
                 "time": settings.quant_paper_daily_time,
                 "next_run_at": next_at.isoformat() if next_at is not None else None,
             },
-            "last_run_at": state.last_run_at,
-            "last_result": state.last_result,
+            "last_run_at": last_run_at,
+            "last_result": last_result,
             "running": state.running,
+        }
+    )
+
+
+@router.get("/oms/daily-cycle/history")
+async def daily_cycle_history(
+    limit: int = Query(default=DEFAULT_CYCLE_HISTORY_LIMIT, ge=1, le=MAX_CYCLE_HISTORY_LIMIT),
+    account_id: str | None = Query(default=None, min_length=1, max_length=64),
+    trigger_source: Literal["manual", "scheduled"] | None = Query(default=None),
+    ledger: QuantLedger = Depends(get_quant_ledger),
+) -> dict[str, Any]:
+    """Bounded newest-first audit log of persisted paper-trading daily cycles."""
+    runs = ledger.list_cycle_runs(
+        limit=limit,
+        account_id=account_id,
+        trigger_source=trigger_source,
+        include_result=True,
+    )
+    return sanitize_json(
+        {
+            "runs": runs,
+            "count": len(runs),
+            "limit": limit,
         }
     )

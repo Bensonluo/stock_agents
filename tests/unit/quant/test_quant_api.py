@@ -618,3 +618,56 @@ class TestQuantPaperAutomationEndpoints:
         detail = quant_client.get(self.ACCOUNT_URL).json()
         assert len(detail["corporate_actions"]) == 2
         assert {row["action_type"] for row in detail["corporate_actions"]} == {"split", "dividend"}
+
+    def test_cycle_status_hydrates_after_restart_and_history_endpoint(
+        self, quant_client, cycle_state, monkeypatch
+    ):
+        self._create_account(quant_client, "auto-1")
+        self._create_account(quant_client, "auto-2")
+        assert (
+            quant_client.put(
+                "/api/quant/oms/accounts/auto-1/mandate", json=self.VALID_MANDATE
+            ).status_code
+            == 200
+        )
+
+        # Empty history before any cycle runs.
+        empty = quant_client.get("/api/quant/oms/daily-cycle/history")
+        assert empty.status_code == 200
+        assert empty.json() == {"runs": [], "count": 0, "limit": 20}
+
+        # Run full-fleet cycle then a targeted single-account cycle.
+        first = quant_client.post("/api/quant/oms/daily-cycle").json()
+        second = quant_client.post(
+            "/api/quant/oms/daily-cycle", json={"account_id": "auto-1"}
+        ).json()
+
+        # Simulate cold server restart: clear in-memory PaperCycleState.
+        monkeypatch.setattr(daily_cycle, "_CYCLE_STATE", PaperCycleState())
+        hydrated = quant_client.get("/api/quant/oms/daily-cycle/status").json()
+        assert hydrated["running"] is False
+        assert hydrated["last_run_at"] == second["ran_at"]
+        assert hydrated["last_result"] == second
+
+        # History endpoint lists newest first with audit metadata and bounded validation.
+        hist = quant_client.get("/api/quant/oms/daily-cycle/history?limit=10").json()
+        assert hist["count"] == 2
+        assert hist["limit"] == 10
+        assert hist["runs"][0]["account_filter"] == "auto-1"
+        assert hist["runs"][0]["trigger_source"] == "manual"
+        assert hist["runs"][0]["duration_ms"] >= 0
+        assert hist["runs"][0]["result"] == second
+        assert hist["runs"][1]["account_filter"] is None
+        assert hist["runs"][1]["result"] == first
+
+        # Filtering by account_id or trigger_source narrows the audit list accurately.
+        for_other = quant_client.get("/api/quant/oms/daily-cycle/history?account_id=auto-2").json()
+        assert for_other["count"] == 0
+        sched = quant_client.get(
+            "/api/quant/oms/daily-cycle/history?trigger_source=scheduled"
+        ).json()
+        assert sched["count"] == 0
+
+        # Invalid query bounds return 422.
+        assert quant_client.get("/api/quant/oms/daily-cycle/history?limit=0").status_code == 422
+        assert quant_client.get("/api/quant/oms/daily-cycle/history?limit=101").status_code == 422
