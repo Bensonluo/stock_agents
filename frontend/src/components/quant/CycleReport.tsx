@@ -31,6 +31,9 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   if (report.fills > 0 || report.rejected > 0) {
     notes.push(`${report.fills} filled, ${report.rejected} blocked by the pre-trade risk gate`)
   }
+  if (report.rebalance_trigger === 'mandate_saved') {
+    notes.push('Built to match the saved mandate, outside its rebalance schedule.')
+  }
   if (report.nav !== null) {
     notes.push(`equity ${fmtMoney(report.nav.equity)} · drawdown ${fmtPct(report.nav.drawdown)}`)
   }

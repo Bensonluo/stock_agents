@@ -118,6 +118,7 @@ function report(overrides: Partial<PaperCycleAccountReport>): PaperCycleAccountR
     nav: null,
     rebalance_due: false,
     rebalance_id: null,
+    rebalance_trigger: null,
     fills: 0,
     rejected: 0,
     rejected_orders: [],
@@ -278,6 +279,49 @@ describe('PaperAutomationCard', () => {
     expect(within(region).getByText('Mandate paused.')).toBeInTheDocument()
     // The scheduler line and the summary both stay on screen for the last stored run.
     expect(screen.getByText('Last cycle 2026-12-03 16:00:00 · as of 2026-12-03')).toBeInTheDocument()
+  })
+
+  it('names a build triggered by a saved mandate, and not one run on schedule', async () => {
+    mocks.getCycleStatus.mockResolvedValue({
+      ...idleStatus,
+      last_run_at: cycleRun.ran_at,
+      last_result: {
+        ...cycleRun,
+        accounts: [
+          report({
+            account_id: 'desk-scheduled',
+            status: 'rebalanced',
+            rebalance_due: true,
+            rebalance_trigger: 'schedule',
+            fills: 2,
+          }),
+          report({
+            account_id: 'desk-saved',
+            status: 'rebalanced',
+            rebalance_due: true,
+            rebalance_trigger: 'mandate_saved',
+            fills: 4,
+          }),
+        ],
+        summary: { total: 2, marked: 0, rebalanced: 2, skipped: 0, failed: 0 },
+      },
+    })
+    renderCard()
+
+    const region = await screen.findByRole('region', { name: /Last daily cycle/ })
+    const notes = within(region).getAllByText(
+      'Built to match the saved mandate, outside its rebalance schedule.'
+    )
+    expect(notes).toHaveLength(1)
+    expect(notes[0]?.closest('tr')).toHaveTextContent('desk-saved')
+  })
+
+  it('says that a saved mandate is built at the next daily cycle', async () => {
+    renderCard()
+
+    expect(
+      await screen.findByText(/Saving a mandate brings the account in line at the next daily cycle/)
+    ).toBeInTheDocument()
   })
 
   it('limits a run to the selected account when asked', async () => {

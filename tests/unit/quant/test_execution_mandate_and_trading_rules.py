@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
 from dataclasses import replace
 
 import pandas as pd
@@ -11,6 +13,7 @@ from app.backtest.costs import ZERO
 from app.quant.execution.broker import PaperBroker
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.mandate import PaperMandate
+from app.quant.execution.mandate_store import migrate_mandate_schema
 from app.quant.execution.rebalancer import RebalanceConfig
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
 
@@ -245,6 +248,83 @@ class TestPaperMandatePersistence:
         ledger = QuantLedger(db_path=tmp_path / "unknown.db")
         with pytest.raises(KeyError):
             ledger.set_mandate("ghost", PaperMandate(universe="us_core_leaders"))
+
+    def test_pending_build_is_set_by_every_save_and_cleared_for_the_built_mandate(self, tmp_path):
+        ledger = QuantLedger(db_path=tmp_path / "pending.db")
+        ledger.create_account("m-1", "Mandated Desk", initial_cash=100_000.0)
+        mandate = PaperMandate(universe="us_core_leaders", strategies=("defensive",))
+        paused = replace(mandate, enabled=False)
+        assert ledger.needs_build("m-1") is False  # no mandate, nothing to build
+
+        ledger.set_mandate("m-1", mandate)
+        assert ledger.needs_build("m-1") is True
+
+        # Cleared only by naming the mandate that is stored, enabled state included.
+        assert ledger.clear_pending_build("m-1", paused) is False
+        assert ledger.needs_build("m-1") is True
+        assert ledger.clear_pending_build("m-1", replace(mandate, target_vol=0.11)) is False
+        assert ledger.needs_build("m-1") is True
+        assert ledger.clear_pending_build("m-1", mandate) is True
+        assert ledger.needs_build("m-1") is False
+        assert ledger.clear_pending_build("m-1", mandate) is True  # repeating is harmless
+        assert ledger.needs_build("ghost") is False
+
+        # Saving again, even the same content, asks for one more build...
+        ledger.set_mandate("m-1", mandate)
+        assert ledger.needs_build("m-1") is True
+        ledger.set_mandate("m-1", paused)
+        assert ledger.needs_build("m-1") is True
+        # ...and removing the mandate leaves nothing to build.
+        ledger.delete_mandate("m-1")
+        assert ledger.needs_build("m-1") is False
+
+    def test_mandate_table_from_before_build_on_save_is_migrated(self, tmp_path):
+        db_path = tmp_path / "legacy.db"
+        mandate = PaperMandate(universe="us_core_leaders", strategies=("defensive",))
+        raw = sqlite3.connect(db_path)
+        raw.executescript("""
+            CREATE TABLE quant_accounts (account_id TEXT PRIMARY KEY);
+            CREATE TABLE quant_account_mandates (
+                account_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                config_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """)
+        raw.execute(
+            "INSERT INTO quant_account_mandates VALUES ('old-1', 1, ?, 't0', 't0')",
+            (json.dumps(mandate.to_dict(), sort_keys=True),),
+        )
+        raw.commit()
+        raw.close()
+
+        ledger = QuantLedger(db_path=db_path)
+
+        # The stored mandate reads back and is owed its one build.
+        assert ledger.get_mandate("old-1") == mandate
+        assert ledger.needs_build("old-1") is True
+        assert ledger.clear_pending_build("old-1", mandate) is True
+        # Opening the same file again finds the column in place.
+        assert QuantLedger(db_path=db_path).needs_build("old-1") is False
+
+    def test_migration_tolerates_a_column_added_by_a_concurrent_opener(self):
+        class _Connection:
+            # The column check runs before the other process commits its own migration.
+            failure = "duplicate column name: pending_build"
+
+            def execute(self, sql, *args):
+                if sql.startswith("PRAGMA"):
+                    return []
+                raise sqlite3.OperationalError(self.failure)
+
+        migrate_mandate_schema(_Connection())  # does not raise
+
+        class _LockedConnection(_Connection):
+            failure = "database is locked"
+
+        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+            migrate_mandate_schema(_LockedConnection())
 
     def test_has_rebalance_and_nav_row_reflect_ledger_history(self, tmp_path):
         ledger = _cn_account(tmp_path / "hist.db")

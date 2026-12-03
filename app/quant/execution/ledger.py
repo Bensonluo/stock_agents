@@ -17,7 +17,11 @@ import pandas as pd
 from app.backtest.costs import CN_STOCK, US_STOCK
 from app.quant.data.panel import MarketKind
 from app.quant.execution.broker import BrokerAdapter, PaperBroker
-from app.quant.execution.mandate_store import MANDATE_SCHEMA_SQL, MandateStore
+from app.quant.execution.mandate_store import (
+    MANDATE_SCHEMA_SQL,
+    MandateStore,
+    migrate_mandate_schema,
+)
 from app.quant.execution.models import (
     FillRecord,
     NavSnapshot,
@@ -144,6 +148,7 @@ class QuantLedger(MandateStore):
     def _init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(_SCHEMA_SQL + MANDATE_SCHEMA_SQL)
+            migrate_mandate_schema(conn)
 
     def create_account(
         self,

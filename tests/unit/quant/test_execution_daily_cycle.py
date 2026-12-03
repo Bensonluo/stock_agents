@@ -79,10 +79,19 @@ def _seed_oms(ledger: QuantLedger) -> PaperOMS:
     )
 
 
-def _account(ledger: QuantLedger, account_id: str, mandate: PaperMandate | None = _MANDATE) -> None:
+def _account(
+    ledger: QuantLedger,
+    account_id: str,
+    mandate: PaperMandate | None = _MANDATE,
+    *,
+    built: bool = False,
+) -> None:
+    """Create an account; ``built`` marks its mandate as already applied to the book."""
     ledger.create_account(account_id, f"Desk {account_id}", initial_cash=200_000.0)
     if mandate is not None:
         ledger.set_mandate(account_id, mandate)
+        if built:
+            ledger.clear_pending_build(account_id, mandate)
 
 
 async def _run(ledger, loader, marks_fetcher=_no_marks, **kwargs):
@@ -190,7 +199,7 @@ class TestDailyCycle:
     async def test_quiet_day_only_marks_to_market(self, tmp_path, make_panel):
         panel = make_panel(end=QUIET_DAY)
         ledger = QuantLedger(db_path=tmp_path / "cycle.db")
-        _account(ledger, "a-1")
+        _account(ledger, "a-1", built=True)
         loader = _loader(panel)
 
         result = await _run(ledger, loader, now=_at(panel))
@@ -199,6 +208,7 @@ class TestDailyCycle:
         assert report["status"] == "marked"
         assert report["reason"] is None
         assert report["rebalance_due"] is False
+        assert report["rebalance_trigger"] is None
         assert report["nav"]["as_of"] == QUIET_DAY
         assert report["nav"]["equity"] == pytest.approx(200_000.0)
         assert ledger.list_orders("a-1") == []
@@ -253,8 +263,8 @@ class TestDailyCycle:
     async def test_single_account_filter_and_unknown_account(self, tmp_path, make_panel):
         panel = make_panel(end=QUIET_DAY)
         ledger = QuantLedger(db_path=tmp_path / "cycle.db")
-        _account(ledger, "one")
-        _account(ledger, "two")
+        _account(ledger, "one", built=True)
+        _account(ledger, "two", built=True)
 
         only = await _run(ledger, _loader(panel), account_id="two", now=_at(panel))
         ghost = await _run(ledger, _loader(panel), account_id="ghost", now=_at(panel))
@@ -322,7 +332,7 @@ class TestDailyCycle:
         ledgers = []
         for name in ("fresh", "stale", "gone"):
             ledger = QuantLedger(db_path=tmp_path / f"{name}.db")
-            _account(ledger, name)
+            _account(ledger, name, built=True)
             # The in-panel holding keeps the account priceable when TSLA's mark is unusable.
             _seed_oms(ledger).rebalance_to_weights(
                 name,
@@ -471,12 +481,163 @@ class TestDailyCycle:
         assert ledger.get_nav_row("a-1", DUE_DAY) is None
 
 
+class TestBuildOnSave:
+    """A mandate saved since the account's last rebalance is built at the next cycle."""
+
+    @pytest.mark.asyncio
+    async def test_a_freshly_saved_mandate_is_built_off_schedule(self, tmp_path, make_panel):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1")
+        panel = make_panel(end=QUIET_DAY)
+
+        built = (await _run(ledger, _loader(panel), now=_at(panel)))["accounts"][0]
+
+        assert built["status"] == "rebalanced"
+        assert built["reason"] is None
+        assert built["rebalance_due"] is True
+        assert built["rebalance_trigger"] == "mandate_saved"
+        assert built["rebalance_id"] == "auto-2026-12-02"
+        assert built["fills"] >= 1
+        assert ledger.get_account("a-1").positions != {}
+        assert ledger.needs_build("a-1") is False
+
+        # A monthly mandate then waits for its schedule: the following days only mark.
+        for day in ("2026-12-03", "2026-12-04"):
+            later = make_panel(end=day)
+            report = (await _run(ledger, _loader(later), now=_at(later)))["accounts"][0]
+            assert report["status"] == "marked"
+            assert report["rebalance_due"] is False
+            assert report["rebalance_trigger"] is None
+            assert report["fills"] == 0
+
+    @pytest.mark.asyncio
+    async def test_a_due_scheduled_rebalance_also_settles_a_mandate_saved_the_same_day(
+        self, tmp_path, make_panel
+    ):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1")
+        today = make_panel(end=DUE_DAY)
+
+        due = (await _run(ledger, _loader(today), now=_at(today)))["accounts"][0]
+
+        assert due["status"] == "rebalanced"
+        assert due["rebalance_trigger"] == "schedule"
+        assert ledger.needs_build("a-1") is False
+        # One rebalance settles both: no second, off-schedule build on the next day.
+        tomorrow = make_panel(end=QUIET_DAY)
+        after = (await _run(ledger, _loader(tomorrow), now=_at(tomorrow)))["accounts"][0]
+        assert after["status"] == "marked"
+        assert after["rebalance_trigger"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_mandate_saved_after_today_s_build_waits_for_the_next_cycle(
+        self, tmp_path, make_panel
+    ):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1")
+        today = make_panel(end=QUIET_DAY)
+        first = (await _run(ledger, _loader(today), now=_at(today)))["accounts"][0]
+        fills_before = len(ledger.list_fills("a-1"))
+
+        ledger.set_mandate("a-1", replace(_MANDATE, strategies=("defensive",)))
+        same_day = (await _run(ledger, _loader(today), now=_at(today)))["accounts"][0]
+
+        # Today's book is already traded, so the revised mandate is still owed...
+        assert same_day["status"] == "marked"
+        assert same_day["reason"] == "already_applied"
+        assert same_day["rebalance_trigger"] == "mandate_saved"
+        assert len(ledger.list_fills("a-1")) == fills_before
+        assert ledger.needs_build("a-1") is True
+        assert first["fills"] >= 1
+
+        # ...and is applied on the next trading date, whatever the schedule says.
+        tomorrow = make_panel(end="2026-12-03")
+        built = (await _run(ledger, _loader(tomorrow), now=_at(tomorrow)))["accounts"][0]
+        assert built["status"] == "rebalanced"
+        assert built["rebalance_trigger"] == "mandate_saved"
+        assert ledger.needs_build("a-1") is False
+
+    @pytest.mark.asyncio
+    async def test_kill_switch_keeps_a_saved_mandate_pending_until_it_is_released(
+        self, tmp_path, make_panel
+    ):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1")
+        ledger.set_kill_switch("a-1", active=True)
+        panel = make_panel(end=QUIET_DAY)
+
+        held = (await _run(ledger, _loader(panel), now=_at(panel)))["accounts"][0]
+
+        assert held["status"] == "marked"
+        assert held["reason"] == "kill_switch_active"
+        assert held["rebalance_trigger"] == "mandate_saved"
+        assert ledger.needs_build("a-1") is True
+
+        ledger.set_kill_switch("a-1", active=False)
+        released = (await _run(ledger, _loader(panel), now=_at(panel)))["accounts"][0]
+        assert released["status"] == "rebalanced"
+        assert released["rebalance_trigger"] == "mandate_saved"
+        assert ledger.needs_build("a-1") is False
+
+    @pytest.mark.asyncio
+    async def test_failed_build_stays_pending_for_a_retry(self, tmp_path, make_panel, monkeypatch):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1")
+        panel = make_panel(end=QUIET_DAY)
+
+        async def _blow_up(*args, **kwargs):
+            raise RuntimeError("signal blew up")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(daily_cycle, "_apply_rebalance", _blow_up)
+            failed = (await _run(ledger, _loader(panel), now=_at(panel)))["accounts"][0]
+
+        assert failed["status"] == "failed"
+        assert failed["reason"] == "cycle_error"
+        assert failed["error"] == "signal blew up"
+        assert failed["rebalance_trigger"] == "mandate_saved"
+        assert ledger.needs_build("a-1") is True
+
+        retried = (await _run(ledger, _loader(panel), now=_at(panel)))["accounts"][0]
+        assert retried["status"] == "rebalanced"
+        assert retried["rebalance_trigger"] == "mandate_saved"
+        assert ledger.needs_build("a-1") is False
+
+    @pytest.mark.asyncio
+    async def test_a_mandate_saved_during_the_build_stays_pending(
+        self, tmp_path, make_panel, monkeypatch
+    ):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1")
+        panel = make_panel(end=QUIET_DAY)
+        real_apply = daily_cycle._apply_rebalance
+
+        async def _apply_while_an_operator_saves(*args, **kwargs):
+            outcome = await real_apply(*args, **kwargs)
+            # A revised mandate is saved while the previous one is still being traded.
+            ledger.set_mandate("a-1", replace(_MANDATE, strategies=("defensive",)))
+            return outcome
+
+        with monkeypatch.context() as patch:
+            patch.setattr(daily_cycle, "_apply_rebalance", _apply_while_an_operator_saves)
+            report = (await _run(ledger, _loader(panel), now=_at(panel)))["accounts"][0]
+
+        assert report["status"] == "rebalanced"
+        # The book follows the older mandate, so the newer one is still owed.
+        assert ledger.needs_build("a-1") is True
+        tomorrow = make_panel(end="2026-12-03")
+        built = (await _run(ledger, _loader(tomorrow), now=_at(tomorrow)))["accounts"][0]
+        assert built["status"] == "rebalanced"
+        assert built["rebalance_trigger"] == "mandate_saved"
+        assert ledger.needs_build("a-1") is False
+
+
 class TestCycleState:
     @pytest.mark.asyncio
     async def test_state_tracks_runs_and_rejects_overlapping_cycles(self, tmp_path, make_panel):
         panel = make_panel(end=QUIET_DAY)
         ledger = QuantLedger(db_path=tmp_path / "cycle.db")
-        _account(ledger, "a-1")
+        _account(ledger, "a-1", built=True)
         gate = asyncio.Event()
 
         async def _slow_loader(**kwargs):

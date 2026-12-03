@@ -134,8 +134,8 @@ export function PaperAutomationCard({
         </CardTitle>
         <CardDescription>
           The daily cycle values every mandated account at its latest close and, on the
-          mandate&apos;s schedule, trades toward a freshly computed signal. Simulated fills only — no
-          real orders are routed.
+          mandate&apos;s schedule or right after a mandate is saved, trades toward a freshly
+          computed signal. Simulated fills only — no real orders are routed.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -228,6 +228,10 @@ export function PaperAutomationCard({
             Trading Mandate
           </h3>
           <p className="text-sm text-muted-foreground">{mandateStatusLine(detail.mandate)}</p>
+          <p className="text-sm text-muted-foreground">
+            Saving a mandate brings the account in line at the next daily cycle; after that it
+            trades on its schedule.
+          </p>
           <MandateEditor
             catalog={catalog}
             market={detail.account.market}

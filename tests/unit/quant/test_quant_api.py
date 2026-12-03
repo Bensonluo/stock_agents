@@ -449,24 +449,31 @@ class TestQuantPaperAutomationEndpoints:
         run = quant_client.post("/api/quant/oms/daily-cycle")  # no body: every mandated account
         assert run.status_code == 200
         body = run.json()
+        # The mandate was saved a moment ago: the first cycle builds the book off schedule.
         assert body["summary"] == {
             "total": 1,
-            "marked": 1,
-            "rebalanced": 0,
+            "marked": 0,
+            "rebalanced": 1,
             "skipped": 0,
             "failed": 0,
         }
         assert body["as_of"] == "2025-01-27"  # the loader panel's last bar
         [report] = body["accounts"]
         assert report["account_id"] == "auto-1"
-        assert report["status"] == "marked"
+        assert report["status"] == "rebalanced"
+        assert report["rebalance_trigger"] == "mandate_saved"
         assert report["nav"]["as_of"] == "2025-01-27"
-        assert report["nav"]["equity"] == pytest.approx(200_000.0)
+        assert report["nav"]["positions_count"] >= 1
 
         after = quant_client.get(status_url).json()
         assert after["last_run_at"] == body["ran_at"]
         assert after["last_result"] == body
         assert after["running"] is False
+
+        # From then on the schedule alone decides: a settled account is only marked.
+        settled = quant_client.post("/api/quant/oms/daily-cycle").json()
+        assert settled["summary"]["marked"] == 1
+        assert settled["accounts"][0]["rebalance_trigger"] is None
 
         # A second cycle while one is in flight is refused instead of trading twice.
         cycle_state.running = True

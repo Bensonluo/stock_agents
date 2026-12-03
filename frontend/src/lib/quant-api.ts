@@ -329,6 +329,10 @@ export interface LiveMarkResponse extends OMSNavSnapshot {
 
 export type PaperCycleStatusKind = 'marked' | 'rebalanced' | 'skipped' | 'failed'
 
+// What made a cycle rebalance an account: its rebalance schedule, or a mandate saved
+// since the account's last rebalance (built at the next cycle, outside the schedule).
+export type PaperRebalanceTrigger = 'schedule' | 'mandate_saved'
+
 export interface PaperCycleAccountReport {
   account_id: string
   status: PaperCycleStatusKind
@@ -339,6 +343,8 @@ export interface PaperCycleAccountReport {
   nav: OMSNavSnapshot | null
   rebalance_due: boolean
   rebalance_id: string | null
+  // Why a due rebalance was run; null when the cycle only marked the account.
+  rebalance_trigger: PaperRebalanceTrigger | null
   fills: number
   rejected: number
   rejected_orders: Array<{

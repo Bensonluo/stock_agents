@@ -1,5 +1,5 @@
-"""Automated paper-trading daily cycle: mark every mandated account and, on the
-mandate's rebalance schedule, trade it toward a freshly computed signal.
+"""Automated paper-trading daily cycle: mark every mandated account and, when due,
+trade it toward a freshly computed signal.
 
 The cycle mirrors the backtest engine's execution semantics so a paper account
 tracks the strategy defined by its mandate:
@@ -7,7 +7,9 @@ tracks the strategy defined by its mandate:
 - a signal computed on bar ``t`` (the last bar of a scheduling period) is executed
   at bar ``t+1``'s open, sells first;
 - the account is then valued at that bar's close;
-- re-running on the same trading date never applies a second rebalance.
+- re-running on the same trading date never applies a second rebalance;
+- a mandate saved since the account's last rebalance is built at the next cycle,
+  whatever the schedule, and acknowledged so it is not built twice.
 
 Every account is isolated: a failure in one (or in one universe load) is reported
 and never stops the others.
@@ -52,6 +54,11 @@ DRAWDOWN_MIN_EXPOSURE = 0.25
 MAX_LISTED_SYMBOLS = 20
 MAX_ERROR_CHARS = 300
 
+# What made a cycle trade an account. The schedule comes first; a mandate saved
+# since the account's last rebalance is built off schedule at the next cycle.
+TRIGGER_SCHEDULE = "schedule"
+TRIGGER_MANDATE_SAVED = "mandate_saved"
+
 
 class PaperCycleBusyError(RuntimeError):
     """A cycle was requested while another one is still running.
@@ -79,6 +86,21 @@ def is_execution_day(panel: MarketPanel, freq: RebalanceFreq) -> bool:
     return bool(panel.rebalance_dates(freq).isin([dates[-2]]).any())
 
 
+def _rebalance_trigger(
+    ledger: QuantLedger, account_id: str, mandate: PaperMandate, panel: MarketPanel
+) -> str | None:
+    """Why this cycle trades the account, or ``None`` when it only marks it.
+
+    A due scheduled rebalance also settles a mandate saved the same day, so the
+    account is not traded twice on consecutive days.
+    """
+    if is_execution_day(panel, mandate.rebalance_freq):
+        return TRIGGER_SCHEDULE
+    if ledger.needs_build(account_id):
+        return TRIGGER_MANDATE_SAVED
+    return None
+
+
 def _empty_report(account_id: str, as_of: str | None) -> dict[str, Any]:
     return {
         "account_id": account_id,
@@ -89,6 +111,7 @@ def _empty_report(account_id: str, as_of: str | None) -> dict[str, Any]:
         "nav": None,
         "rebalance_due": False,
         "rebalance_id": None,
+        "rebalance_trigger": None,
         "fills": 0,
         "rejected": 0,
         "rejected_orders": [],
@@ -235,6 +258,20 @@ async def _fetch_outside_marks(
         return {}
 
 
+def _acknowledge_build(ledger: QuantLedger, account_id: str, mandate: PaperMandate) -> list[str]:
+    """Clear the saved-mandate build flag once a rebalance has applied the mandate.
+
+    Returns the error to report when the flag could not be cleared; the book was
+    traded either way, so this never turns the rebalance itself into a failure.
+    """
+    try:
+        ledger.clear_pending_build(account_id, mandate)
+    except Exception as exc:  # noqa: BLE001 - isolate the failure to this account
+        logger.exception(f"[PaperCycle] pending build not cleared for account {account_id!r}")
+        return [_describe(exc)]
+    return []
+
+
 async def _apply_rebalance(
     ledger: QuantLedger,
     account_id: str,
@@ -308,7 +345,7 @@ async def _run_account(
     marks_fetcher: MarksFetcher | None,
     today: str,
 ) -> dict[str, Any]:
-    """Mark one account and rebalance it when its schedule says so."""
+    """Mark one account and trade it when its schedule or a freshly saved mandate says so."""
     as_of = panel.dates[-1].strftime("%Y-%m-%d")
     report = _empty_report(account_id, as_of)
     if panel.n_bars < 2:
@@ -333,35 +370,37 @@ async def _run_account(
         return _fail(report, "no_fresh_marks")
 
     rebalance_id = auto_rebalance_id(as_of)
-    due = is_execution_day(panel, mandate.rebalance_freq)
-    report = {**report, "rebalance_due": due}
+    trigger = _rebalance_trigger(ledger, account_id, mandate, panel)
+    due = trigger is not None
+    report = {**report, "rebalance_due": due, "rebalance_trigger": trigger}
     errors: list[str] = []
 
     if due:
         report = {**report, "rebalance_id": rebalance_id}
         if account.kill_switch_active:
             # An operator kill switch pauses automated trading; marking continues.
+            # The saved mandate stays owed until the switch is released.
             report = {**report, "reason": "kill_switch_active"}
         elif ledger.has_rebalance(account_id, rebalance_id):
             report = {**report, "reason": "already_applied"}
         else:
             try:
-                report = {
-                    **report,
-                    **await _apply_rebalance(
-                        ledger,
-                        account_id,
-                        account,
-                        mandate,
-                        panel,
-                        exec_prices,
-                        as_of=as_of,
-                        rebalance_id=rebalance_id,
-                    ),
-                }
+                applied = await _apply_rebalance(
+                    ledger,
+                    account_id,
+                    account,
+                    mandate,
+                    panel,
+                    exec_prices,
+                    as_of=as_of,
+                    rebalance_id=rebalance_id,
+                )
             except Exception as exc:  # noqa: BLE001 - isolate the failure to this account
                 logger.exception(f"[PaperCycle] rebalance failed for account {account_id!r}")
                 errors.append(_describe(exc))
+            else:
+                report = {**report, **applied}
+                errors.extend(_acknowledge_build(ledger, account_id, mandate))
 
     # Value at the close after trading, so the gate's price collar compared the
     # open against the previous mark and the NAV reflects closing prices. The
