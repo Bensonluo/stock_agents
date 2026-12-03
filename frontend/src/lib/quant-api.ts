@@ -281,11 +281,113 @@ export interface OMSNavSnapshot {
   turnover: number
 }
 
+export type MandatePeriod = '6mo' | '1y' | '2y' | '5y'
+// "static" sizing needs fixed sleeve weights that no live-signal request can carry,
+// so it is absent from both the mandate wire type and the automation dropdowns.
+export type MandateAllocationMethod = 'equal' | 'inv_vol' | 'risk_parity' | 'hrp'
+// A biweekly schedule has no stable phase across universes, so it is not offered.
+export type MandateRebalanceFreq = 'daily' | 'weekly' | 'monthly'
+
+/** Instruction set the automated daily cycle follows for one paper account. */
+export interface PaperMandate {
+  enabled: boolean
+  universe: string | null
+  // Empty when `universe` names a preset; otherwise the custom symbol list.
+  symbols: string[]
+  period: MandatePeriod
+  strategies: string[]
+  allocation_method: MandateAllocationMethod
+  rebalance_freq: MandateRebalanceFreq
+  regime_tilts: boolean
+  target_vol: number | null
+  soft_drawdown: number | null
+  hard_drawdown: number | null
+  max_single_weight: number
+  max_sector_weight: number | null
+  max_drawdown_kill_switch: number
+  turnover_deadband: number
+}
+
+/** Mirrors `PaperMandateRequest` on the backend: exactly one of universe / symbols. */
+export type PaperMandateRequest = Omit<PaperMandate, 'symbols'> & { symbols?: string[] }
+
 export interface OMSAccountDetail {
   account: OMSAccount
+  // The daily-cycle instruction set; null while the account has none.
+  mandate: PaperMandate | null
   orders: Array<Record<string, unknown>>
   fills: OMSFill[]
   nav_history: OMSNavSnapshot[]
+}
+
+export interface LiveMarkResponse extends OMSNavSnapshot {
+  prices: Record<string, number>
+  mark_dates: Record<string, string>
+  // Holdings valued from an older close than `as_of`.
+  stale_symbols: string[]
+}
+
+export type PaperCycleStatusKind = 'marked' | 'rebalanced' | 'skipped' | 'failed'
+
+export interface PaperCycleAccountReport {
+  account_id: string
+  status: PaperCycleStatusKind
+  as_of: string | null
+  // Machine-readable outcome code (see `describeCycleReason`); null when nothing was amiss.
+  reason: string | null
+  error: string | null
+  nav: OMSNavSnapshot | null
+  rebalance_due: boolean
+  rebalance_id: string | null
+  fills: number
+  rejected: number
+  rejected_orders: Array<{
+    symbol: string
+    side: string
+    shares: number
+    violations: string[]
+  }>
+  blocked_symbols: string[]
+  drawdown: number
+  drawdown_breach: boolean
+  missing_symbols: string[]
+  stale_symbols: string[]
+  signal_meta: Record<string, unknown>
+}
+
+export interface PaperCycleResult {
+  ran_at: string
+  as_of: string | null
+  accounts: PaperCycleAccountReport[]
+  summary: {
+    total: number
+    marked: number
+    rebalanced: number
+    skipped: number
+    failed: number
+  }
+  // Set only when the cycle itself failed before any account was processed.
+  error?: string
+}
+
+export interface PaperCycleStatus {
+  scheduler: { enabled: boolean; time: string; next_run_at: string | null }
+  last_run_at: string | null
+  last_result: PaperCycleResult | null
+  running: boolean
+}
+
+// Allocation methods usable without fixed sleeve weights. A whitelist, so a future
+// weight-dependent method does not leak into a live-signal request by default.
+const WEIGHT_FREE_ALLOCATION_METHODS: readonly string[] = [
+  'equal',
+  'inv_vol',
+  'risk_parity',
+  'hrp',
+]
+
+export function weightFreeAllocationMethods(methods: readonly string[]): string[] {
+  return methods.filter((method) => WEIGHT_FREE_ALLOCATION_METHODS.includes(method))
 }
 
 export interface OMSRebalanceRequest {
@@ -432,5 +534,58 @@ export const QUANT_API = {
         body: JSON.stringify(payload),
       },
       'Mark-to-market failed'
+    ),
+
+  setMandate: (accountId: string, payload: PaperMandateRequest) =>
+    requestJson<{ account_id: string; mandate: PaperMandate }>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}/mandate`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Failed to save the trading mandate'
+    ),
+
+  deleteMandate: (accountId: string) =>
+    requestJson<{ account_id: string; mandate: null; deleted: boolean }>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}/mandate`,
+      { method: 'DELETE' },
+      'Failed to remove the trading mandate'
+    ),
+
+  // Values every holding at its latest published close; the snapshot is dated by
+  // the newest mark. `period` bounds the history searched for that close.
+  markToMarketLive: (
+    accountId: string,
+    payload: { period?: '1mo' | '3mo' | '6mo' | '1y'; reset_t_plus_1?: boolean } = {}
+  ) =>
+    requestJson<LiveMarkResponse>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}/mark-to-market/live`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Live mark-to-market failed'
+    ),
+
+  // Runs one daily cycle now: every mandated account, or a single one by id.
+  runDailyCycle: (payload: { account_id?: string } = {}) =>
+    requestJson<PaperCycleResult>(
+      '/api/quant/oms/daily-cycle',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Daily cycle failed'
+    ),
+
+  getCycleStatus: () =>
+    requestJson<PaperCycleStatus>(
+      '/api/quant/oms/daily-cycle/status',
+      undefined,
+      'Failed to load the daily-cycle status'
     ),
 }

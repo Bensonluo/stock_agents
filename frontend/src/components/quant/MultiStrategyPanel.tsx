@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import {
   MAX_CUSTOM_SYMBOLS,
   QUANT_API,
+  weightFreeAllocationMethods,
   type QuantBacktestResponse,
   type QuantCatalog,
 } from '@/lib/quant-api'
@@ -29,8 +30,11 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [selectedStrategies, setSelectedStrategies] = useState<string[]>(
     catalog.strategies.map((s) => s.id)
   )
+  // A backtest request carries no fixed sleeve weights, so "static" (which needs them
+  // and is rejected by the allocator) is not offered.
+  const allocationMethods = weightFreeAllocationMethods(catalog.allocation_methods)
   const [allocationMethod, setAllocationMethod] = useState(
-    catalog.allocation_methods.includes('risk_parity') ? 'risk_parity' : catalog.allocation_methods[0] || 'equal'
+    allocationMethods.includes('risk_parity') ? 'risk_parity' : allocationMethods[0] || 'equal'
   )
   const [rebalanceFreq, setRebalanceFreq] = useState<'daily' | 'weekly' | 'biweekly' | 'monthly'>('monthly')
   const [regimeTilts, setRegimeTilts] = useState(true)
@@ -148,7 +152,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   onChange={(e) => setAllocationMethod(e.target.value)}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
-                  {catalog.allocation_methods.map((m) => (
+                  {allocationMethods.map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>

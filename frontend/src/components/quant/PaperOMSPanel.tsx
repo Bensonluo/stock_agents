@@ -9,13 +9,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   QUANT_API,
+  weightFreeAllocationMethods,
   type OMSAccount,
   type OMSAccountDetail,
   type OMSRebalanceResponse,
+  type PaperMandate,
   type QuantCatalog,
 } from '@/lib/quant-api'
-import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtMoney, fmtPct } from './format'
+import { PaperAutomationCard } from './PaperAutomationCard'
+import { EquityBenchmarkChart } from './QuantCharts'
 
 const ACCOUNT_MARKETS: ReadonlyArray<{ value: 'us' | 'cn' | 'hk'; label: string }> = [
   { value: 'us', label: 'US' },
@@ -44,6 +47,8 @@ function pnlClass(value: number): string {
 
 export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
   const universeIds = Object.keys(catalog.universes)
+  // A live-signal rebalance carries no fixed sleeve weights, so "static" is not offered.
+  const allocationMethods = weightFreeAllocationMethods(catalog.allocation_methods)
   const [accounts, setAccounts] = useState<OMSAccount[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [detail, setDetail] = useState<OMSAccountDetail | null>(null)
@@ -60,9 +65,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
   const [rebalanceId, setRebalanceId] = useState('')
   const [universe, setUniverse] = useState(universeIds[0] ?? '')
   const [allocationMethod, setAllocationMethod] = useState(
-    catalog.allocation_methods.includes('risk_parity')
-      ? 'risk_parity'
-      : (catalog.allocation_methods[0] ?? 'equal')
+    allocationMethods.includes('risk_parity') ? 'risk_parity' : (allocationMethods[0] ?? 'equal')
   )
 
   // The idempotency key defaults to today's date, set after mount: deriving it during
@@ -181,6 +184,13 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
     }, 'Rebalance execution failed')
   }
 
+  // A mandate saved or removed from the automation card is mirrored at once, from the
+  // server's own response, so the panel does not wait on a reload to show it.
+  const applyMandate = useCallback(
+    (mandate: PaperMandate | null) => setDetail((prev) => (prev ? { ...prev, mandate } : prev)),
+    []
+  )
+
   const activeAccount = detail?.account ?? null
   const currency = activeAccount
     ? (MARKET_CURRENCY[activeAccount.market] ?? activeAccount.market.toUpperCase())
@@ -221,7 +231,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                     setError(describeError(err, 'Failed to load paper accounts'))
                   )
                 }
-                disabled={loadingAccounts}
+                disabled={loadingAccounts || busy}
               >
                 <RotateCcw className="h-3.5 w-3.5 mr-1" />
                 Refresh
@@ -234,7 +244,10 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                   type="button"
                   onClick={() => handleSelectAccount(a.account_id)}
                   aria-pressed={a.account_id === selectedId}
-                  className={`w-full text-left rounded-lg border p-3 transition-colors ${
+                  // A write in flight reloads the desk that was selected when it
+                  // started, so the selection is held until it settles.
+                  disabled={busy}
+                  className={`w-full text-left rounded-lg border p-3 transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                     a.account_id === selectedId
                       ? 'border-primary bg-primary/5'
                       : 'border-border hover:bg-muted/50'
@@ -401,7 +414,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                           onChange={(e) => setAllocationMethod(e.target.value)}
                           className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                         >
-                          {catalog.allocation_methods.map((m) => (
+                          {allocationMethods.map((m) => (
                             <option key={m} value={m}>
                               {m}
                             </option>
@@ -440,6 +453,17 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                   )}
                 </CardContent>
               </Card>
+
+              {/* Keyed per account: switching desks resets the automation state with it. */}
+              <PaperAutomationCard
+                key={activeAccount.account_id}
+                catalog={catalog}
+                detail={detail}
+                busy={busy}
+                onBusy={runBusy}
+                onChanged={() => refreshAccounts(selectedId)}
+                onMandateSaved={applyMandate}
+              />
 
               <Card>
                 <CardHeader>

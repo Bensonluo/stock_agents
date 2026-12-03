@@ -3,8 +3,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   FactorEvalResponse,
+  OMSAccount,
   OMSAccountDetail,
   OMSRebalanceResponse,
+  PaperMandate,
   QuantBacktestResponse,
   QuantCatalog,
   WalkForwardResponse,
@@ -252,6 +254,8 @@ const mockAccountDetail: OMSAccountDetail = {
       },
     ],
   },
+  // The account carries no daily-cycle mandate; the automation card renders its empty state.
+  mandate: null,
   orders: [],
   fills: [
     {
@@ -283,6 +287,26 @@ const mockAccountDetail: OMSAccountDetail = {
   ],
 }
 
+// What the automation card sends for its untouched form: every catalog sleeve and the
+// neutral defaults, once a universe is chosen.
+const mockMandate: PaperMandate = {
+  enabled: true,
+  universe: 'us_core_leaders',
+  symbols: [],
+  period: '2y',
+  strategies: ['cross_sectional', 'defensive'],
+  allocation_method: 'risk_parity',
+  rebalance_freq: 'monthly',
+  regime_tilts: true,
+  target_vol: 0.12,
+  soft_drawdown: 0.1,
+  hard_drawdown: 0.2,
+  max_single_weight: 0.25,
+  max_sector_weight: 0.4,
+  max_drawdown_kill_switch: 0.2,
+  turnover_deadband: 0.005,
+}
+
 const mockRebalanceRes: OMSRebalanceResponse = {
   rebalance_id: 'reb-live-1',
   account: mockAccountDetail.account,
@@ -312,6 +336,11 @@ const mocks = vi.hoisted(() => ({
   getAccountDetail: vi.fn(),
   setKillSwitch: vi.fn(),
   rebalanceAccount: vi.fn(),
+  setMandate: vi.fn(),
+  deleteMandate: vi.fn(),
+  markToMarketLive: vi.fn(),
+  runDailyCycle: vi.fn(),
+  getCycleStatus: vi.fn(),
 }))
 
 vi.mock('@/lib/quant-api', async (importOriginal) => {
@@ -341,6 +370,12 @@ describe('Quant Workbench panels', () => {
     mocks.getAccountDetail.mockResolvedValue(mockAccountDetail)
     mocks.setKillSwitch.mockResolvedValue({ ...mockAccountDetail.account, kill_switch_active: true })
     mocks.rebalanceAccount.mockResolvedValue(mockRebalanceRes)
+    mocks.getCycleStatus.mockResolvedValue({
+      scheduler: { enabled: false, time: '16:00', next_run_at: null },
+      last_run_at: null,
+      last_result: null,
+      running: false,
+    })
   })
 
   it('FactorLabPanel runs Alphalens evaluation and renders IC + correlation matrix', async () => {
@@ -462,5 +497,72 @@ describe('Quant Workbench panels', () => {
     render(<PaperOMSPanel catalog={mockCatalog} />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('ledger locked')
+  })
+
+  it('live-signal panels never offer the static allocator, which needs fixed weights', async () => {
+    const withStatic: QuantCatalog = {
+      ...mockCatalog,
+      allocation_methods: [...mockCatalog.allocation_methods, 'static'],
+    }
+    const { unmount } = render(<MultiStrategyPanel catalog={withStatic} />)
+    expect(screen.getByRole('option', { name: 'risk_parity' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'static' })).toBeNull()
+    unmount()
+
+    render(<PaperOMSPanel catalog={withStatic} />)
+    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    expect(screen.getAllByRole('option', { name: 'risk_parity' }).length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByRole('option', { name: 'static' })).toBeNull()
+  })
+
+  it('PaperOMSPanel saves a mandate from the automation card and reloads the account', async () => {
+    const stored = { ...mockAccountDetail, mandate: { ...mockMandate, enabled: false } }
+    mocks.setMandate.mockResolvedValue({ account_id: 'desk-us-1', mandate: stored.mandate })
+    // The account starts without a mandate; the reload after saving returns the stored one.
+    mocks.getAccountDetail.mockResolvedValueOnce(mockAccountDetail).mockResolvedValue(stored)
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    expect(screen.getByText('No mandate — the daily cycle leaves this account untouched.')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Mandate Universe'), { target: { value: 'us_core_leaders' } })
+    fireEvent.click(screen.getByLabelText('Mandate Enabled'))
+    fireEvent.click(screen.getByRole('button', { name: /Save Mandate/ }))
+
+    expect(await screen.findByText('Mandate paused — the daily cycle skips this account.')).toBeInTheDocument()
+    expect(mocks.setMandate).toHaveBeenCalledWith('desk-us-1', { ...mockMandate, enabled: false })
+    // The card hands the stored mandate back, and the panel reloads the account behind it.
+    expect(mocks.getAccountDetail).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('PaperOMSPanel keeps the account list fixed while a ledger write is in flight', async () => {
+    const otherAccount: OMSAccount = {
+      ...mockAccountDetail.account,
+      account_id: 'desk-cn-1',
+      name: 'CN Paper Desk',
+      market: 'cn',
+    }
+    mocks.listAccounts.mockResolvedValue({ accounts: [mockAccountDetail.account, otherAccount] })
+    let release!: (account: OMSAccount) => void
+    mocks.setKillSwitch.mockReturnValueOnce(
+      new Promise<OMSAccount>((resolve) => {
+        release = resolve
+      })
+    )
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    const otherDesk = screen.getByRole('button', { name: /CN Paper Desk/ })
+    expect(otherDesk).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /Activate Kill Switch/i }))
+    // The write reloads the account that was selected when it started, so switching
+    // desks (or re-reading stale data) is held until it settles.
+    expect(otherDesk).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Refresh$/ })).toBeDisabled()
+
+    release({ ...mockAccountDetail.account, kill_switch_active: true })
+    await screen.findByRole('button', { name: /Release Kill Switch/i })
+    expect(otherDesk).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Refresh$/ })).toBeEnabled()
   })
 })
