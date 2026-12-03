@@ -501,4 +501,71 @@ describe('PaperAutomationCard', () => {
       'hrp',
     ])
   })
+
+  it('surfaces applied corporate actions and feed outages in cycle reports and live marks', async () => {
+    mocks.getCycleStatus.mockResolvedValue({
+      ...idleStatus,
+      last_run_at: '2026-12-03T16:00:00',
+      last_result: {
+        ran_at: '2026-12-03T16:00:00',
+        as_of: '2026-12-03',
+        accounts: [
+          report({
+            account_id: 'desk-split',
+            corporate_actions: [
+              {
+                symbol: 'NVDA',
+                ex_date: '2026-12-03',
+                action_type: 'split',
+                value: 10,
+                share_delta: 90,
+                cash_delta: 0,
+              },
+            ],
+          }),
+          report({
+            account_id: 'desk-outage',
+            corporate_actions_unavailable: true,
+          }),
+        ],
+        summary: { total: 2, marked: 2, rebalanced: 0, skipped: 0, failed: 0 },
+      },
+    })
+    const liveMarkRes: LiveMarkResponse = {
+      account_id: 'desk-us-1',
+      as_of: '2026-12-03',
+      equity: 256000,
+      cash: 151000,
+      market_value: 105000,
+      drawdown: 0.0077,
+      daily_return: 0.004,
+      positions_count: 2,
+      turnover: 0,
+      prices: { AAPL: 210, MSFT: 505 },
+      mark_dates: { AAPL: '2026-12-03', MSFT: '2026-12-03' },
+      stale_symbols: [],
+      corporate_actions: [
+        {
+          symbol: 'AAPL',
+          ex_date: '2026-12-03',
+          action_type: 'dividend',
+          value: 0.25,
+          share_delta: 0,
+          cash_delta: 125,
+        },
+      ],
+    }
+    mocks.markToMarketLive.mockResolvedValue(liveMarkRes)
+    renderCard()
+
+    expect(
+      await screen.findByText(/Corporate action: NVDA split 10x \(\+90 shares\)/)
+    ).toBeInTheDocument()
+    expect(screen.getByText('Corporate-action feed unavailable during this cycle.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Mark to Market \(Live\)/ }))
+    expect(
+      await screen.findByText(/Corporate action: AAPL dividend 0.2500\/sh/)
+    ).toBeInTheDocument()
+  })
 })

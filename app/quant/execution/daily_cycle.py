@@ -18,16 +18,18 @@ and never stops the others.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, cast
 
 import numpy as np
 
+from app.quant.data.corporate_actions import fetch_corporate_actions
 from app.quant.data.loader import load_market_panel
 from app.quant.data.marks import DEFAULT_MARKS_PERIOD, SymbolMark, fetch_latest_marks
 from app.quant.data.panel import MarketPanel, RebalanceFreq
+from app.quant.execution.corporate_actions import AppliedCorporateAction, CorporateActionEvent
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.mandate import PaperMandate
 from app.quant.execution.models import PortfolioAccount
@@ -42,6 +44,7 @@ logger = get_logger(__name__)
 
 PanelLoader = Callable[..., Awaitable[tuple[MarketPanel, dict[str, Any]]]]
 MarksFetcher = Callable[..., Awaitable[Mapping[str, SymbolMark | None]]]
+CorporateActionsFetcher = Callable[..., Awaitable[Mapping[str, Sequence[CorporateActionEvent]]]]
 
 STATUS_MARKED = "marked"
 STATUS_REBALANCED = "rebalanced"
@@ -120,6 +123,8 @@ def _empty_report(account_id: str, as_of: str | None) -> dict[str, Any]:
         "drawdown_breach": False,
         "missing_symbols": [],
         "stale_symbols": [],
+        "corporate_actions": [],
+        "corporate_actions_unavailable": False,
         "signal_meta": {},
     }
 
@@ -337,12 +342,64 @@ async def _apply_rebalance(
     }
 
 
+def _summarize_action(record: AppliedCorporateAction) -> dict[str, Any]:
+    return {
+        "symbol": record.symbol,
+        "ex_date": record.ex_date,
+        "action_type": record.action_type,
+        "value": record.value,
+        "share_delta": record.share_delta,
+        "cash_delta": round(record.cash_delta, 4),
+    }
+
+
+async def _apply_account_corporate_actions(
+    ledger: QuantLedger,
+    account_id: str,
+    account: PortfolioAccount,
+    *,
+    as_of: str,
+    reference_prices: Mapping[str, float],
+    actions_fetcher: CorporateActionsFetcher | None,
+) -> tuple[list[AppliedCorporateAction], bool, str | None]:
+    """Fetch and apply ex-date corporate actions for open positions up to ``as_of``."""
+    if actions_fetcher is None or not account.positions:
+        return [], False, None
+    start_date = ledger.earliest_open_position_date(account_id)
+    if start_date is None or start_date > as_of:
+        return [], False, None
+    try:
+        fetched = await actions_fetcher(
+            sorted(account.positions), start_date=start_date, end_date=as_of
+        )
+    except Exception as exc:  # noqa: BLE001 - report outage, keep cycle running
+        logger.warning(
+            f"[PaperCycle] corporate-action lookup failed for account {account_id!r}: {exc}"
+        )
+        return [], True, _describe(exc)
+
+    flat_events: list[CorporateActionEvent] = [
+        event for events in (fetched or {}).values() for event in events
+    ]
+    if not flat_events:
+        return [], False, None
+    applied = await asyncio.to_thread(
+        PaperOMS(ledger=ledger).apply_corporate_actions,
+        account_id,
+        flat_events,
+        as_of=as_of,
+        reference_prices=reference_prices,
+    )
+    return applied, False, None
+
+
 async def _run_account(
     ledger: QuantLedger,
     account_id: str,
     mandate: PaperMandate,
     panel: MarketPanel,
     marks_fetcher: MarksFetcher | None,
+    actions_fetcher: CorporateActionsFetcher | None,
     today: str,
 ) -> dict[str, Any]:
     """Mark one account and trade it when its schedule or a freshly saved mandate says so."""
@@ -368,6 +425,26 @@ async def _run_account(
     }
     if account.positions and fresh == 0:
         return _fail(report, "no_fresh_marks")
+
+    applied_actions, actions_unavailable, actions_note = await _apply_account_corporate_actions(
+        ledger,
+        account_id,
+        account,
+        as_of=as_of,
+        reference_prices=close_prices,
+        actions_fetcher=actions_fetcher,
+    )
+    if applied_actions:
+        reloaded = ledger.get_account(account_id)
+        if reloaded is not None:
+            account = reloaded
+    report = {
+        **report,
+        "corporate_actions": [_summarize_action(a) for a in applied_actions[:MAX_LISTED_SYMBOLS]],
+        "corporate_actions_unavailable": actions_unavailable,
+    }
+    if actions_note is not None:
+        report = {**report, "error": actions_note}
 
     rebalance_id = auto_rebalance_id(as_of)
     trigger = _rebalance_trigger(ledger, account_id, mandate, panel)
@@ -430,6 +507,7 @@ async def _run_cycle(
     ledger: QuantLedger,
     loader: PanelLoader,
     marks_fetcher: MarksFetcher | None,
+    actions_fetcher: CorporateActionsFetcher | None,
     account_id: str | None,
     ran_at: datetime,
 ) -> dict[str, Any]:
@@ -472,7 +550,9 @@ async def _run_cycle(
             if mandate is None:
                 continue
             try:
-                reports[aid] = await _run_account(ledger, aid, mandate, panel, marks_fetcher, today)
+                reports[aid] = await _run_account(
+                    ledger, aid, mandate, panel, marks_fetcher, actions_fetcher, today
+                )
             except Exception as exc:  # noqa: BLE001 - one account never stops the rest
                 logger.exception(f"[PaperCycle] account {aid!r} failed unexpectedly")
                 reports[aid] = _fail(
@@ -509,6 +589,7 @@ async def run_paper_daily_cycle(
     ledger: QuantLedger,
     loader: PanelLoader = load_market_panel,
     marks_fetcher: MarksFetcher | None = fetch_latest_marks,
+    actions_fetcher: CorporateActionsFetcher | None = fetch_corporate_actions,
     account_id: str | None = None,
     state: PaperCycleState | None = None,
     now: datetime | None = None,
@@ -521,13 +602,15 @@ async def run_paper_daily_cycle(
     """
     ran_at = now or datetime.now()
     if state is None:
-        return await _run_cycle(ledger, loader, marks_fetcher, account_id, ran_at)
+        return await _run_cycle(ledger, loader, marks_fetcher, actions_fetcher, account_id, ran_at)
 
     if state.running:
         raise PaperCycleBusyError("A paper daily cycle is already running")
     state.running = True
     try:
-        result = await _run_cycle(ledger, loader, marks_fetcher, account_id, ran_at)
+        result = await _run_cycle(
+            ledger, loader, marks_fetcher, actions_fetcher, account_id, ran_at
+        )
         state.last_result = result
         return result
     except Exception as exc:

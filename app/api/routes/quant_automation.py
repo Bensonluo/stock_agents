@@ -20,8 +20,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.api.routes.quant import PanelLoader, get_panel_loader, get_quant_ledger
+from app.api.routes.quant import (
+    PanelLoader,
+    _serialize_account,
+    get_panel_loader,
+    get_quant_ledger,
+)
 from app.config import settings
+from app.quant.data.corporate_actions import fetch_corporate_actions
 from app.quant.data.loader import PRESET_UNIVERSES, infer_market
 from app.quant.data.marks import (
     DEFAULT_MARKS_PERIOD,
@@ -29,10 +35,13 @@ from app.quant.data.marks import (
     resolve_mark_prices,
 )
 from app.quant.data.panel import MarketKind
+from app.quant.execution.corporate_actions import CorporateActionEvent
 from app.quant.execution.daily_cycle import (
     MAX_LISTED_SYMBOLS,
+    CorporateActionsFetcher,
     MarksFetcher,
     PaperCycleBusyError,
+    _summarize_action,
     get_paper_cycle_state,
     run_paper_daily_cycle,
 )
@@ -55,6 +64,11 @@ MandateRebalanceFreq = Literal["daily", "weekly", "monthly"]
 def get_marks_fetcher() -> MarksFetcher:
     """Dependency providing the latest-close mark fetcher (overridable in tests)."""
     return fetch_latest_marks
+
+
+def get_corporate_actions_fetcher() -> CorporateActionsFetcher:
+    """Dependency providing the corporate-action fetcher (overridable in tests)."""
+    return fetch_corporate_actions
 
 
 def _tidy(items: list[Any], *, upper: bool) -> list[Any]:
@@ -196,13 +210,13 @@ async def mark_to_market_live(
     req: LiveMarkRequest | None = None,
     ledger: QuantLedger = Depends(get_quant_ledger),
     marks_fetcher: MarksFetcher = Depends(get_marks_fetcher),
+    actions_fetcher: CorporateActionsFetcher = Depends(get_corporate_actions_fetcher),
 ) -> dict[str, Any]:
     """Value every holding at its latest published close and record the NAV snapshot.
 
     The snapshot is dated by the newest mark, so it lands on the trading session the
-    prices belong to rather than on the wall clock. A holding whose mark is older is
-    still valued and listed under ``stale_symbols``; a holding with no mark at all is
-    an error rather than a silently reused price.
+    prices belong to rather than on the wall clock. Pending corporate actions up to
+    that date are applied before valuing so split/dividend ex-dates keep NAV continuous.
     """
     account = ledger.get_account(account_id)
     if account is None:
@@ -227,10 +241,34 @@ async def mark_to_market_live(
             detail=f"No market mark found for symbols: {resolved.missing[:MAX_LISTED_SYMBOLS]}",
         )
     prices = resolved.prices
+    as_of = str(resolved.as_of)
+
+    applied_actions: list[dict[str, Any]] = []
+    actions_unavailable = False
+    start_date = ledger.earliest_open_position_date(account_id)
+    if start_date is not None and start_date <= as_of:
+        try:
+            fetched = await actions_fetcher(held, start_date=start_date, end_date=as_of) or {}
+        except Exception as exc:  # noqa: BLE001 - mark still succeeds, surface flag
+            logger.warning(
+                f"[QuantAPI] corporate-action lookup failed during live mark for {account_id!r}: {exc}"
+            )
+            actions_unavailable = True
+        else:
+            flat_events = [event for events in fetched.values() for event in events]
+            if flat_events:
+                applied = PaperOMS(ledger=ledger).apply_corporate_actions(
+                    account_id,
+                    flat_events,
+                    as_of=as_of,
+                    reference_prices=prices,
+                )
+                applied_actions = [_summarize_action(a) for a in applied[:MAX_LISTED_SYMBOLS]]
+
     snapshot = PaperOMS(ledger=ledger).mark_to_market(
         account_id,
         prices,
-        as_of=resolved.as_of,
+        as_of=as_of,
         reset_t_plus_1=body.reset_t_plus_1,
     )
     mark_dates = {symbol: mark.date for symbol in held if (mark := marks.get(symbol)) is not None}
@@ -240,6 +278,73 @@ async def mark_to_market_live(
             "prices": prices,
             "mark_dates": mark_dates,
             "stale_symbols": resolved.stale,
+            "corporate_actions": applied_actions,
+            "corporate_actions_unavailable": actions_unavailable,
+        }
+    )
+
+
+class CorporateActionItemRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    symbol: str = Field(..., min_length=1, max_length=20)
+    ex_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    action_type: Literal["split", "dividend"]
+    value: float = Field(..., gt=0.0)
+    source: str = Field(default="manual", min_length=1, max_length=32)
+    description: str = Field(default="", max_length=200)
+
+
+class ApplyCorporateActionsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events: list[CorporateActionItemRequest] = Field(..., min_length=1, max_length=100)
+    as_of: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    reference_prices: dict[str, float] | None = None
+    dividend_tax_rate: float = Field(default=0.0, ge=0.0, le=0.5)
+
+
+@router.post("/oms/accounts/{account_id}/corporate-actions")
+async def apply_account_corporate_actions(
+    account_id: str,
+    req: ApplyCorporateActionsRequest,
+    ledger: QuantLedger = Depends(get_quant_ledger),
+) -> dict[str, Any]:
+    """Manually apply or backfill splits, bonus shares, and cash dividends idempotently."""
+    if ledger.get_account(account_id) is None:
+        raise HTTPException(status_code=404, detail=f"Unknown account_id: {account_id!r}")
+    try:
+        events = [
+            CorporateActionEvent(
+                symbol=item.symbol,
+                ex_date=item.ex_date,
+                action_type=item.action_type,
+                value=item.value,
+                source=item.source,
+                description=item.description,
+            )
+            for item in req.events
+        ]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    as_of = req.as_of or max(e.ex_date for e in events)
+    applied = PaperOMS(ledger=ledger).apply_corporate_actions(
+        account_id,
+        events,
+        as_of=as_of,
+        reference_prices=req.reference_prices,
+        dividend_tax_rate=req.dividend_tax_rate,
+    )
+    updated = ledger.get_account(account_id)
+    return sanitize_json(
+        {
+            "account_id": account_id,
+            "as_of": as_of,
+            "applied_count": len(applied),
+            "cash_delta_total": round(sum(a.cash_delta for a in applied), 4),
+            "applied": [a.to_dict() for a in applied],
+            "account": _serialize_account(updated) if updated is not None else None,
         }
     )
 
@@ -257,6 +362,7 @@ async def run_daily_cycle_endpoint(
     ledger: QuantLedger = Depends(get_quant_ledger),
     loader: PanelLoader = Depends(get_panel_loader),
     marks_fetcher: MarksFetcher = Depends(get_marks_fetcher),
+    actions_fetcher: CorporateActionsFetcher = Depends(get_corporate_actions_fetcher),
 ) -> dict[str, Any]:
     """Run one paper-trading daily cycle now and return its per-account report.
 
@@ -271,6 +377,7 @@ async def run_daily_cycle_endpoint(
             ledger=ledger,
             loader=loader,
             marks_fetcher=marks_fetcher,
+            actions_fetcher=actions_fetcher,
             account_id=account_id,
             state=get_paper_cycle_state(),
         )

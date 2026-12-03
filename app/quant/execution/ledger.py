@@ -17,6 +17,12 @@ import pandas as pd
 from app.backtest.costs import CN_STOCK, US_STOCK
 from app.quant.data.panel import MarketKind
 from app.quant.execution.broker import BrokerAdapter, PaperBroker
+from app.quant.execution.corporate_actions import (
+    CORPORATE_ACTIONS_SCHEMA_SQL,
+    AppliedCorporateAction,
+    CorporateActionEvent,
+    CorporateActionStore,
+)
 from app.quant.execution.mandate_store import (
     MANDATE_SCHEMA_SQL,
     MandateStore,
@@ -122,7 +128,7 @@ class RebalanceExecutionReport:
     nav_snapshot: NavSnapshot
 
 
-class QuantLedger(MandateStore):
+class QuantLedger(MandateStore, CorporateActionStore):
     """Thread-safe SQLite store for paper/live quant accounts, orders, fills, and NAV."""
 
     def __init__(self, db_path: Path | str | None = None) -> None:
@@ -147,7 +153,7 @@ class QuantLedger(MandateStore):
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
-            conn.executescript(_SCHEMA_SQL + MANDATE_SCHEMA_SQL)
+            conn.executescript(_SCHEMA_SQL + MANDATE_SCHEMA_SQL + CORPORATE_ACTIONS_SCHEMA_SQL)
             migrate_mandate_schema(conn)
 
     def create_account(
@@ -602,6 +608,23 @@ class PaperOMS:
 
     def set_kill_switch(self, account_id: str, *, active: bool) -> PortfolioAccount:
         return self.ledger.set_kill_switch(account_id, active=active)
+
+    def apply_corporate_actions(
+        self,
+        account_id: str,
+        events: list[CorporateActionEvent] | tuple[CorporateActionEvent, ...],
+        *,
+        as_of: str,
+        reference_prices: Mapping[str, float] | None = None,
+        dividend_tax_rate: float = 0.0,
+    ) -> list[AppliedCorporateAction]:
+        return self.ledger.apply_corporate_actions(
+            account_id,
+            events,
+            as_of=as_of,
+            reference_prices=reference_prices,
+            dividend_tax_rate=dividend_tax_rate,
+        )
 
     def mark_to_market(
         self,

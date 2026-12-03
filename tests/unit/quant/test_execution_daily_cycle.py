@@ -10,6 +10,7 @@ import pytest
 
 from app.quant.data.marks import SymbolMark
 from app.quant.execution import daily_cycle
+from app.quant.execution.corporate_actions import CorporateActionEvent
 from app.quant.execution.daily_cycle import (
     PaperCycleState,
     auto_rebalance_id,
@@ -94,11 +95,12 @@ def _account(
             ledger.clear_pending_build(account_id, mandate)
 
 
-async def _run(ledger, loader, marks_fetcher=_no_marks, **kwargs):
+async def _run(ledger, loader, marks_fetcher=_no_marks, actions_fetcher=None, **kwargs):
     return await run_paper_daily_cycle(
         ledger=ledger,
         loader=loader,
         marks_fetcher=marks_fetcher,
+        actions_fetcher=actions_fetcher,
         **kwargs,
     )
 
@@ -668,3 +670,99 @@ class TestCycleState:
             await _run(_BrokenLedger(), _loader(panel), state=state, now=_at(panel))
         assert state.running is False
         assert state.last_result["error"] == "db locked"
+
+
+class TestCycleCorporateActions:
+    """Corporate actions reach the book before the rebalance plans and prices it."""
+
+    @pytest.mark.asyncio
+    async def test_split_is_applied_before_the_rebalance_prices_a_split_day_book(
+        self, tmp_path, make_panel
+    ):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1", built=True)
+        _seed_oms(ledger).rebalance_to_weights(
+            "a-1", {"AAPL": 0.5}, {"AAPL": 100.0}, rebalance_id="seed", as_of="2026-11-30"
+        )
+        held = ledger.get_account("a-1").positions["AAPL"]
+        assert held.shares >= 100
+
+        async def _actions(symbols, **kwargs):
+            assert list(symbols) == ["AAPL"]
+            return {"AAPL": [CorporateActionEvent("AAPL", QUIET_DAY, "split", 2.0)]}
+
+        report = (
+            await _run(
+                ledger,
+                _loader(make_panel(end=QUIET_DAY)),
+                actions_fetcher=_actions,
+                now=_at(make_panel(end=QUIET_DAY)),
+            )
+        )["accounts"][0]
+
+        assert report["status"] == "marked"
+        assert report["corporate_actions"] == [
+            {
+                "symbol": "AAPL",
+                "ex_date": QUIET_DAY,
+                "action_type": "split",
+                "value": 2.0,
+                "share_delta": held.shares,
+                "cash_delta": 0.0,
+            }
+        ]
+        assert report["corporate_actions_unavailable"] is False
+        after = ledger.get_account("a-1").positions["AAPL"]
+        assert after.shares == 2 * held.shares
+        assert after.avg_cost == pytest.approx(held.avg_cost / 2.0)
+
+    @pytest.mark.asyncio
+    async def test_a_failed_action_lookup_is_reported_and_never_blocks_the_cycle(
+        self, tmp_path, make_panel
+    ):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1", built=True)
+        _seed_oms(ledger).rebalance_to_weights(
+            "a-1", {"AAPL": 0.5}, {"AAPL": 100.0}, rebalance_id="seed", as_of="2026-11-30"
+        )
+
+        async def _down(symbols, **kwargs):
+            raise RuntimeError("corporate-action source down")
+
+        report = (
+            await _run(
+                ledger,
+                _loader(make_panel(end=QUIET_DAY)),
+                actions_fetcher=_down,
+                now=_at(make_panel(end=QUIET_DAY)),
+            )
+        )["accounts"][0]
+
+        assert report["status"] == "marked"
+        assert report["corporate_actions"] == []
+        assert report["corporate_actions_unavailable"] is True
+        assert "corporate-action source down" in report["error"]
+        assert ledger.list_corporate_actions("a-1") == []
+
+    @pytest.mark.asyncio
+    async def test_no_lookup_happens_for_an_account_without_holdings(self, tmp_path, make_panel):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(ledger, "a-1", built=True)
+        calls: list[list[str]] = []
+
+        async def _actions(symbols, **kwargs):
+            calls.append(list(symbols))
+            return {}
+
+        report = (
+            await _run(
+                ledger,
+                _loader(make_panel(end=QUIET_DAY)),
+                actions_fetcher=_actions,
+                now=_at(make_panel(end=QUIET_DAY)),
+            )
+        )["accounts"][0]
+
+        assert report["corporate_actions"] == []
+        assert report["corporate_actions_unavailable"] is False
+        assert calls == []

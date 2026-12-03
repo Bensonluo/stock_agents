@@ -1,7 +1,21 @@
 import { Badge } from '@/components/ui/badge'
-import type { PaperCycleAccountReport, PaperCycleResult, PaperCycleStatusKind } from '@/lib/quant-api'
+import type {
+  AppliedCorporateActionSummary,
+  PaperCycleAccountReport,
+  PaperCycleResult,
+  PaperCycleStatusKind,
+} from '@/lib/quant-api'
 import { cycleSummaryLine, describeCycleReason } from './automation-format'
 import { fmtMoney, fmtPct } from './format'
+
+export function describeCorporateAction(action: AppliedCorporateActionSummary): string {
+  if (action.action_type === 'split') {
+    const shareSign = action.share_delta >= 0 ? '+' : ''
+    const cil = action.cash_delta > 0 ? `, +${fmtMoney(action.cash_delta)} cash-in-lieu` : ''
+    return `Corporate action: ${action.symbol} split ${action.value}x (${shareSign}${action.share_delta} shares${cil})`
+  }
+  return `Corporate action: ${action.symbol} dividend ${action.value.toFixed(4)}/sh (+${fmtMoney(action.cash_delta)} cash)`
+}
 
 // A report with many accounts is cut rather than scrolled through; the summary line
 // above the table always covers every account, so nothing is hidden from the counts.
@@ -51,6 +65,12 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   }
   if (report.blocked_symbols.length > 0) {
     notes.push(`Left untraded, no execution price: ${report.blocked_symbols.join(', ')}`)
+  }
+  for (const action of report.corporate_actions ?? []) {
+    notes.push(describeCorporateAction(action))
+  }
+  if (report.corporate_actions_unavailable) {
+    notes.push('Corporate-action feed unavailable during this cycle.')
   }
   if (report.drawdown_breach) notes.push('Drawdown reached the mandate kill-switch level.')
   return notes

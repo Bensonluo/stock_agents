@@ -8,12 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.routes.quant import get_panel_loader, get_quant_ledger
-from app.api.routes.quant_automation import get_marks_fetcher
+from app.api.routes.quant_automation import (
+    get_corporate_actions_fetcher,
+    get_marks_fetcher,
+)
 from app.config import settings
 from app.main import app
 from app.quant.data.marks import SymbolMark
 from app.quant.data.panel import MarketPanel
 from app.quant.execution import daily_cycle
+from app.quant.execution.corporate_actions import CorporateActionEvent
 from app.quant.execution.daily_cycle import PaperCycleState
 from app.quant.execution.ledger import QuantLedger
 
@@ -65,14 +69,19 @@ def quant_client(tmp_path):
             "benchmark": "^GSPC",
         }
 
+    async def _no_actions(symbols, **kwargs):
+        return {sym: [] for sym in symbols}
+
     app.dependency_overrides[get_quant_ledger] = lambda: ledger
     app.dependency_overrides[get_panel_loader] = lambda: _fake_loader
+    app.dependency_overrides[get_corporate_actions_fetcher] = lambda: _no_actions
     try:
         with TestClient(app) as client:
             yield client
     finally:
         app.dependency_overrides.pop(get_quant_ledger, None)
         app.dependency_overrides.pop(get_panel_loader, None)
+        app.dependency_overrides.pop(get_corporate_actions_fetcher, None)
 
 
 class TestQuantResearchEndpoints:
@@ -502,3 +511,110 @@ class TestQuantPaperAutomationEndpoints:
             "time": "25:99",
             "next_run_at": None,
         }
+
+    def test_manual_corporate_actions_and_live_mark_integration(self, quant_client):
+        self._create_account(quant_client)
+        rebal = quant_client.post(
+            f"{self.ACCOUNT_URL}/rebalance",
+            json={
+                "rebalance_id": "seed-ca",
+                "as_of": "2026-11-30",
+                "target_weights": {"NVDA": 0.25},
+                "prices": {"NVDA": 1000.0},
+            },
+        )
+        assert rebal.status_code == 200
+        nvda_pos = next(p for p in rebal.json()["account"]["positions"] if p["symbol"] == "NVDA")
+        shares_before = nvda_pos["shares"]
+
+        # Reject invalid split value (1.0) with 422 and unknown account with 404.
+        bad = quant_client.post(
+            f"{self.ACCOUNT_URL}/corporate-actions",
+            json={
+                "events": [
+                    {
+                        "symbol": "NVDA",
+                        "ex_date": "2026-12-01",
+                        "action_type": "split",
+                        "value": 1.0,
+                    }
+                ]
+            },
+        )
+        assert bad.status_code == 422
+        missing = quant_client.post(
+            "/api/quant/oms/accounts/ghost/corporate-actions",
+            json={
+                "events": [
+                    {
+                        "symbol": "NVDA",
+                        "ex_date": "2026-12-01",
+                        "action_type": "dividend",
+                        "value": 1.0,
+                    }
+                ]
+            },
+        )
+        assert missing.status_code == 404
+
+        # Apply manual 10-for-1 split idempotently.
+        res = quant_client.post(
+            f"{self.ACCOUNT_URL}/corporate-actions",
+            json={
+                "as_of": "2026-12-01",
+                "reference_prices": {"NVDA": 101.0},
+                "events": [
+                    {
+                        "symbol": "NVDA",
+                        "ex_date": "2026-12-01",
+                        "action_type": "split",
+                        "value": 10.0,
+                        "description": "10-for-1 split",
+                    }
+                ],
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["applied_count"] == 1
+        after_nvda = next(p for p in body["account"]["positions"] if p["symbol"] == "NVDA")
+        assert after_nvda["shares"] == shares_before * 10
+
+        # Live mark automatically applies pending dividends on ex-date before valuation.
+        async def _marks(symbols, **kwargs):
+            return {"NVDA": SymbolMark("NVDA", "2026-12-02", 100.5)}
+
+        async def _actions(symbols, **kwargs):
+            return {
+                "NVDA": [
+                    CorporateActionEvent(
+                        symbol="NVDA",
+                        ex_date="2026-12-02",
+                        action_type="dividend",
+                        value=0.50,
+                        source="yfinance",
+                    )
+                ]
+            }
+
+        prev_actions = app.dependency_overrides.get(get_corporate_actions_fetcher)
+        app.dependency_overrides[get_marks_fetcher] = lambda: _marks
+        app.dependency_overrides[get_corporate_actions_fetcher] = lambda: _actions
+        try:
+            marked = quant_client.post(f"{self.ACCOUNT_URL}/mark-to-market/live")
+            assert marked.status_code == 200
+            mb = marked.json()
+            assert len(mb["corporate_actions"]) == 1
+            assert mb["corporate_actions"][0]["action_type"] == "dividend"
+            assert mb["corporate_actions"][0]["cash_delta"] == pytest.approx(
+                shares_before * 10 * 0.50
+            )
+            assert mb["corporate_actions_unavailable"] is False
+        finally:
+            app.dependency_overrides.pop(get_marks_fetcher, None)
+            if prev_actions is not None:
+                app.dependency_overrides[get_corporate_actions_fetcher] = prev_actions
+
+        detail = quant_client.get(self.ACCOUNT_URL).json()
+        assert len(detail["corporate_actions"]) == 2
+        assert {row["action_type"] for row in detail["corporate_actions"]} == {"split", "dividend"}

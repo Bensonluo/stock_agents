@@ -20,7 +20,7 @@ import {
   schedulerLine,
   type MandateFormState,
 } from './automation-format'
-import { CycleReport } from './CycleReport'
+import { CycleReport, describeCorporateAction } from './CycleReport'
 import { fmtMoney, fmtPct } from './format'
 import { MandateEditor } from './MandateEditor'
 
@@ -218,6 +218,20 @@ export function PaperAutomationCard({
                     </li>
                   ))}
                 </ul>
+              )}
+              {(liveMark.corporate_actions?.length ?? 0) > 0 && (
+                <ul className="text-xs text-muted-foreground">
+                  {liveMark.corporate_actions?.map((action) => (
+                    <li key={`${action.symbol}:${action.ex_date}:${action.action_type}`}>
+                      {describeCorporateAction(action)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {liveMark.corporate_actions_unavailable && (
+                <p className="text-xs text-muted-foreground">
+                  Corporate-action lookup unavailable during live mark.
+                </p>
               )}
             </div>
           )}

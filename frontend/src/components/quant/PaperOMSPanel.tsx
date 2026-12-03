@@ -30,6 +30,7 @@ const MARKET_CURRENCY: Record<string, string> = { us: 'USD', cn: 'CNY', hk: 'HKD
 
 const NAV_TABLE_ROWS = 20
 const FILLS_TABLE_ROWS = 20
+const ACTIONS_TABLE_ROWS = 20
 const TARGET_WEIGHT_CHIPS = 12
 
 function describeError(err: unknown, fallback: string): string {
@@ -199,6 +200,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
     detail?.nav_history.map((snap) => ({ date: snap.as_of, equity: snap.equity })) ?? []
   const navRows = (detail?.nav_history ?? []).slice(-NAV_TABLE_ROWS).reverse()
   const fillRows = (detail?.fills ?? []).slice(0, FILLS_TABLE_ROWS)
+  const actionRows = (detail?.corporate_actions ?? []).slice(0, ACTIONS_TABLE_ROWS)
   const targetChips = Object.entries(lastReport?.target_weights ?? {})
     .sort((a, b) => b[1] - a[1])
     .slice(0, TARGET_WEIGHT_CHIPS)
@@ -580,6 +582,53 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                                   {f.realized_pnl >= 0 ? '+' : ''}
                                   {fmtMoney(f.realized_pnl)}
                                 </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {actionRows.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Corporate actions (showing {actionRows.length} of{' '}
+                        {detail.corporate_actions?.length ?? actionRows.length})
+                      </h4>
+                      <div className="overflow-x-auto rounded-lg border border-border">
+                        <table className="w-full text-xs">
+                          <thead className="bg-muted/50">
+                            <tr>
+                              <th className="px-3 py-2 text-left font-medium">Ex-Date</th>
+                              <th className="px-3 py-2 text-left font-medium">Symbol</th>
+                              <th className="px-2.5 py-2 text-left font-medium">Type</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Terms</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Share Delta</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Cash Delta</th>
+                              <th className="px-2.5 py-2 text-left font-medium">Source</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {actionRows.map((a) => (
+                              <tr key={a.action_id} className="border-t border-border">
+                                <td className="px-3 py-2 font-mono text-muted-foreground">{a.ex_date}</td>
+                                <td className="px-3 py-2 font-medium font-mono">{a.symbol}</td>
+                                <td className="px-2.5 py-2 uppercase font-mono">
+                                  <Badge variant={a.action_type === 'split' ? 'secondary' : 'outline'}>
+                                    {a.action_type}
+                                  </Badge>
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono">
+                                  {a.action_type === 'split' ? `${a.value}x` : `${a.value.toFixed(4)}/sh`}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono">
+                                  {a.share_delta >= 0 ? `+${a.share_delta}` : a.share_delta}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono">
+                                  {a.cash_delta > 0 ? `+${fmtMoney(a.cash_delta)}` : '0.00'}
+                                </td>
+                                <td className="px-2.5 py-2 font-mono text-muted-foreground">{a.source}</td>
                               </tr>
                             ))}
                           </tbody>

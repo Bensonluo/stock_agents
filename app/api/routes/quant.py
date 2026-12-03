@@ -364,6 +364,7 @@ async def get_oms_account_detail(
             "orders": ledger.list_orders(account_id, limit=200),
             "fills": ledger.list_fills(account_id, limit=200),
             "nav_history": ledger.list_nav_history(account_id),
+            "corporate_actions": ledger.list_corporate_actions(account_id, limit=100),
         }
     )
 

@@ -285,6 +285,26 @@ const mockAccountDetail: OMSAccountDetail = {
       turnover: 0.4,
     },
   ],
+  corporate_actions: [
+    {
+      action_id: 'ca-1',
+      account_id: 'desk-us-1',
+      symbol: 'AAPL',
+      ex_date: '2026-12-02',
+      action_type: 'dividend',
+      value: 0.25,
+      entitled_shares: 500,
+      shares_before: 500,
+      shares_after: 500,
+      share_delta: 0,
+      avg_cost_before: 200,
+      avg_cost_after: 200,
+      cash_delta: 125,
+      source: 'yfinance',
+      description: 'Cash dividend 0.2500',
+      applied_at: '2026-12-02T16:00:00Z',
+    },
+  ],
 }
 
 // What the automation card sends for its untouched form: every catalog sleeve and the
@@ -430,6 +450,8 @@ describe('Quant Workbench panels', () => {
     const activate = await screen.findByRole('button', { name: /Activate Kill Switch/i })
     // The desk name is rendered twice by design: once per account-list row and once as the detail heading.
     expect(screen.getAllByText('US Multi-Strat Desk').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText(/Corporate actions \(showing 1 of 1\)/)).toBeInTheDocument()
+    expect(screen.getByText('0.2500/sh')).toBeInTheDocument()
 
     fireEvent.click(activate)
     expect(await screen.findByRole('button', { name: /Release Kill Switch/i })).toBeInTheDocument()

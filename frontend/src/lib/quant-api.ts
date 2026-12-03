@@ -318,6 +318,54 @@ export interface OMSAccountDetail {
   orders: Array<Record<string, unknown>>
   fills: OMSFill[]
   nav_history: OMSNavSnapshot[]
+  corporate_actions?: OMSCorporateActionRecord[]
+}
+
+export type CorporateActionType = 'split' | 'dividend'
+
+export interface AppliedCorporateActionSummary {
+  symbol: string
+  ex_date: string
+  action_type: CorporateActionType
+  value: number
+  share_delta: number
+  cash_delta: number
+}
+
+export interface OMSCorporateActionRecord extends AppliedCorporateActionSummary {
+  action_id: string
+  account_id: string
+  entitled_shares: number
+  shares_before: number
+  shares_after: number
+  avg_cost_before: number
+  avg_cost_after: number
+  source: string
+  description: string
+  applied_at: string
+}
+
+export interface ApplyCorporateActionsRequest {
+  events: Array<{
+    symbol: string
+    ex_date: string
+    action_type: CorporateActionType
+    value: number
+    source?: string
+    description?: string
+  }>
+  as_of?: string
+  reference_prices?: Record<string, number>
+  dividend_tax_rate?: number
+}
+
+export interface ApplyCorporateActionsResponse {
+  account_id: string
+  as_of: string
+  applied_count: number
+  cash_delta_total: number
+  applied: OMSCorporateActionRecord[]
+  account: OMSAccount | null
 }
 
 export interface LiveMarkResponse extends OMSNavSnapshot {
@@ -325,6 +373,8 @@ export interface LiveMarkResponse extends OMSNavSnapshot {
   mark_dates: Record<string, string>
   // Holdings valued from an older close than `as_of`.
   stale_symbols: string[]
+  corporate_actions?: AppliedCorporateActionSummary[]
+  corporate_actions_unavailable?: boolean
 }
 
 export type PaperCycleStatusKind = 'marked' | 'rebalanced' | 'skipped' | 'failed'
@@ -358,6 +408,8 @@ export interface PaperCycleAccountReport {
   drawdown_breach: boolean
   missing_symbols: string[]
   stale_symbols: string[]
+  corporate_actions?: AppliedCorporateActionSummary[]
+  corporate_actions_unavailable?: boolean
   signal_meta: Record<string, unknown>
 }
 
@@ -593,5 +645,16 @@ export const QUANT_API = {
       '/api/quant/oms/daily-cycle/status',
       undefined,
       'Failed to load the daily-cycle status'
+    ),
+
+  applyCorporateActions: (accountId: string, payload: ApplyCorporateActionsRequest) =>
+    requestJson<ApplyCorporateActionsResponse>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}/corporate-actions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Failed to apply corporate actions'
     ),
 }
