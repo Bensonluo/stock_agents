@@ -75,6 +75,13 @@ class Settings(BaseSettings):
     # 16:00 ≈ after the A-share close, with the overnight US session decided.
     daily_run_time: str = "16:00"
 
+    # Paper-trading daily cycle (opt-in scheduler; off by default). One cycle per
+    # calendar day at QUANT_PAPER_DAILY_TIME (server local time) that marks every
+    # account carrying an enabled trading mandate and, on the mandate's rebalance
+    # schedule, trades it toward a freshly computed signal.
+    quant_paper_daily_enabled: bool = False
+    quant_paper_daily_time: str = "16:00"
+
     # Monitoring
     enable_metrics: bool = True
     metrics_port: int = 9090

@@ -9,6 +9,9 @@ Mounted at ``/api/quant`` in ``app/main.py``. Exposes:
 - ``POST /oms/accounts/{account_id}/kill-switch``
 - ``POST /oms/accounts/{account_id}/rebalance``
 - ``POST /oms/accounts/{account_id}/mark-to-market``
+
+The automation endpoints built on top of the OMS — account mandates, live
+mark-to-market, and the daily cycle — live in ``quant_automation.py``.
 """
 
 from __future__ import annotations
@@ -352,9 +355,12 @@ async def get_oms_account_detail(
     acct = ledger.get_account(account_id)
     if acct is None:
         raise HTTPException(status_code=404, detail=f"Unknown account_id: {account_id!r}")
+    mandate = ledger.get_mandate(account_id)
     return sanitize_json(
         {
             "account": _serialize_account(acct),
+            # The daily-cycle instruction set (``quant_automation.py``); None when unset.
+            "mandate": mandate.to_dict() if mandate is not None else None,
             "orders": ledger.list_orders(account_id, limit=200),
             "fills": ledger.list_fills(account_id, limit=200),
             "nav_history": ledger.list_nav_history(account_id),

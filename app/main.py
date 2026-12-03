@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import agent, analysis, backtest, health, monitoring, quant
+from app.api.routes import agent, analysis, backtest, health, monitoring, quant, quant_automation
 from app.api.routes import history as history_router
 from app.api.routes import monitor as monitor_router
 from app.api.routes import websocket as ws_router
@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI):
 
     # Opt-in daily watchlist scheduler (app/services/daily_run.py) — default
     # off, so lifespan behavior is unchanged until DAILY_RUN_ENABLED=true.
-    daily_task: asyncio.Task | None = None
+    scheduler_tasks: list[asyncio.Task] = []
     if settings.daily_run_enabled:
         from app.services.daily_run import _next_run_at, daily_run_loop
 
@@ -56,19 +56,42 @@ async def lifespan(app: FastAPI):
                 "daily watchlist run disabled"
             )
         else:
-            daily_task = asyncio.create_task(daily_run_loop(), name="daily-watchlist-run")
+            scheduler_tasks.append(
+                asyncio.create_task(daily_run_loop(), name="daily-watchlist-run")
+            )
             logger.info(f"Daily watchlist run enabled: next at {next_at.isoformat()}")
+
+    # Opt-in paper-trading daily cycle scheduler
+    # (app/quant/execution/daily_loop.py) — also off by default.
+    if settings.quant_paper_daily_enabled:
+        from app.quant.execution.daily_loop import next_paper_cycle_at, paper_daily_loop
+
+        try:
+            next_at = next_paper_cycle_at(datetime.now())
+        except ValueError as exc:
+            logger.error(
+                f"Invalid QUANT_PAPER_DAILY_TIME={settings.quant_paper_daily_time!r} "
+                f"({exc}); paper-trading daily cycle disabled"
+            )
+        else:
+            scheduler_tasks.append(
+                asyncio.create_task(
+                    paper_daily_loop(ledger=quant.get_quant_ledger()),
+                    name="quant-paper-daily-cycle",
+                )
+            )
+            logger.info(f"Paper-trading daily cycle enabled: next at {next_at.isoformat()}")
 
     yield
 
-    if daily_task is not None:
-        daily_task.cancel()
+    for task in scheduler_tasks:
+        task.cancel()
         try:
-            await daily_task
+            await task
         except asyncio.CancelledError:
-            logger.info("Daily watchlist run scheduler stopped")
+            logger.info(f"Background scheduler stopped: {task.get_name()}")
         except Exception as exc:
-            logger.error(f"Daily watchlist run scheduler exited early: {exc}")
+            logger.error(f"Background scheduler {task.get_name()} exited early: {exc}")
 
     logger.info("Shutting down application")
 
@@ -125,6 +148,7 @@ app.include_router(history_router.router, prefix="/api/history", tags=["History"
 app.include_router(monitor_router.router, prefix="/api/monitor", tags=["Monitor"])
 app.include_router(monitoring.router, prefix="/api/monitoring", tags=["Monitoring"])
 app.include_router(quant.router, prefix="/api/quant", tags=["Quant"])
+app.include_router(quant_automation.router, prefix="/api/quant", tags=["Quant"])
 app.include_router(ws_router.router, prefix="/api", tags=["WebSocket"])
 
 

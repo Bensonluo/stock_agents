@@ -14,15 +14,20 @@ from app.quant.portfolio.risk_overlay import apply_turnover_deadband
 
 @dataclass(frozen=True)
 class RebalanceConfig:
-    """Operational rules controlling rebalance order generation."""
+    """Operational rules controlling rebalance order generation.
 
-    lot_size: int = 1
+    ``lot_size=None`` (the default) resolves to the account market's board lot — 100
+    shares for CN A-shares, 1 elsewhere — so supplying a config for one knob never
+    silently drops the lot rule.
+    """
+
+    lot_size: int | None = None
     min_trade_notional: float = 500.0
     turnover_deadband: float = 0.005
     cash_buffer_pct: float = 0.01
 
     def __post_init__(self) -> None:
-        if self.lot_size <= 0:
+        if self.lot_size is not None and self.lot_size <= 0:
             raise ValueError(f"lot_size must be positive, got {self.lot_size}")
         if self.min_trade_notional < 0:
             raise ValueError("min_trade_notional must be non-negative")
@@ -50,7 +55,8 @@ def plan_rebalance_orders(
     Assigns stable idempotency keys ``{rebalance_id}:{side}:{symbol}`` so
     re-running the same rebalance never double-submits orders.
     """
-    cfg = config or RebalanceConfig(lot_size=100 if account.market == "cn" else 1)
+    cfg = config or RebalanceConfig()
+    lot_size = cfg.lot_size if cfg.lot_size is not None else (100 if account.market == "cn" else 1)
     equity = account.equity_at_prices(prices)
     if equity <= 0.0:
         return []
@@ -92,7 +98,7 @@ def plan_rebalance_orders(
             continue
         cur_shares = account.positions[sym].shares if sym in account.positions else 0
         tw = float(aligned_target.get(sym, 0.0))
-        desired_shares = _floor_lots((tw * equity) / px, cfg.lot_size) if tw > 1e-9 else 0
+        desired_shares = _floor_lots((tw * equity) / px, lot_size) if tw > 1e-9 else 0
 
         delta = desired_shares - cur_shares
         if delta == 0:
@@ -101,10 +107,10 @@ def plan_rebalance_orders(
         side = "buy" if delta > 0 else "sell"
         qty = abs(delta)
         if side == "buy":
-            qty = _floor_lots(qty, cfg.lot_size)
+            qty = _floor_lots(qty, lot_size)
         elif desired_shares > 0:
             # Partial trims stay lot-aligned; full liquidations may clear odd lots
-            qty = _floor_lots(qty, cfg.lot_size)
+            qty = _floor_lots(qty, lot_size)
         if qty <= 0:
             continue
 

@@ -8,8 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.routes.quant import get_panel_loader, get_quant_ledger
+from app.api.routes.quant_automation import get_marks_fetcher
+from app.config import settings
 from app.main import app
+from app.quant.data.marks import SymbolMark
 from app.quant.data.panel import MarketPanel
+from app.quant.execution import daily_cycle
+from app.quant.execution.daily_cycle import PaperCycleState
 from app.quant.execution.ledger import QuantLedger
 
 
@@ -259,3 +264,234 @@ class TestQuantOMSEndpoints:
             json={"universe": "us_core_leaders", "strategies": ["not_a_strategy"]},
         )
         assert r_bad.status_code == 400
+
+
+@pytest.fixture()
+def cycle_state(monkeypatch):
+    """Fresh process-wide cycle state per test so run records never leak between tests."""
+    state = PaperCycleState()
+    monkeypatch.setattr(daily_cycle, "_CYCLE_STATE", state)
+    return state
+
+
+class TestQuantPaperAutomationEndpoints:
+    """Account mandates, live mark-to-market, and the operator-triggered daily cycle."""
+
+    ACCOUNT_URL = "/api/quant/oms/accounts/auto-1"
+    VALID_MANDATE = {"universe": "us_core_leaders"}
+
+    def _create_account(self, client, account_id="auto-1", market="us"):
+        resp = client.post(
+            "/api/quant/oms/accounts",
+            json={
+                "account_id": account_id,
+                "name": f"Desk {account_id}",
+                "initial_cash": 200_000,
+                "market": market,
+            },
+        )
+        assert resp.status_code == 200
+
+    def test_mandate_round_trip_and_account_detail(self, quant_client, cycle_state):
+        self._create_account(quant_client)
+        url = f"{self.ACCOUNT_URL}/mandate"
+        payload = {
+            "universe": "us_core_leaders",
+            "strategies": ["Cross_Sectional", "defensive"],
+            "rebalance_freq": "weekly",
+            "turnover_deadband": 0.01,
+        }
+
+        put = quant_client.put(url, json=payload)
+        assert put.status_code == 200
+        mandate = put.json()["mandate"]
+        assert mandate["universe"] == "us_core_leaders"
+        assert mandate["strategies"] == ["cross_sectional", "defensive"]
+        assert mandate["rebalance_freq"] == "weekly"
+        assert mandate["turnover_deadband"] == 0.01
+        assert mandate["allocation_method"] == "risk_parity"
+        assert mandate["enabled"] is True
+
+        assert quant_client.get(self.ACCOUNT_URL).json()["mandate"] == mandate
+
+        # Replacing pauses the mandate instead of adding a second one.
+        paused = quant_client.put(url, json={**payload, "enabled": False})
+        assert paused.status_code == 200
+        assert paused.json()["mandate"]["enabled"] is False
+
+        removed = quant_client.delete(url)
+        assert removed.status_code == 200
+        assert removed.json() == {"account_id": "auto-1", "mandate": None, "deleted": True}
+        assert quant_client.delete(url).json()["deleted"] is False
+        assert quant_client.get(self.ACCOUNT_URL).json()["mandate"] is None
+
+    def test_mandate_rejects_invalid_configurations(self, quant_client):
+        self._create_account(quant_client)
+        url = f"{self.ACCOUNT_URL}/mandate"
+        rejected = [
+            {"universe": None},  # neither a universe nor symbols
+            {"symbols": ["AAPL"]},  # both at once
+            {"universe": "not_a_universe"},
+            {"strategies": ["not_a_strategy"]},
+            {"allocation_method": "static"},  # needs weights the cycle cannot supply
+            {"rebalance_freq": "biweekly"},
+            {"soft_drawdown": None},  # only one of the drawdown pair
+            {"soft_drawdown": 0.20, "hard_drawdown": 0.10},  # hard must exceed soft
+            {"max_single_weight": 0.0},
+            {"unexpected": True},
+        ]
+        for override in rejected:
+            resp = quant_client.put(url, json={**self.VALID_MANDATE, **override})
+            assert resp.status_code == 422, override
+        assert quant_client.get(self.ACCOUNT_URL).json()["mandate"] is None
+
+    def test_mandate_must_match_the_account_market(self, quant_client):
+        self._create_account(quant_client)
+        url = f"{self.ACCOUNT_URL}/mandate"
+
+        preset = quant_client.put(url, json={"universe": "cn_csi300_leaders"})
+        assert preset.status_code == 400
+        assert "cn" in preset.json()["detail"]
+        # A list mixing markets fits no single-market account either.
+        assert quant_client.put(url, json={"symbols": ["AAPL", "600519"]}).status_code == 400
+
+        # A preset and a custom list are both accepted when their market lines up.
+        assert quant_client.put(url, json=self.VALID_MANDATE).status_code == 200
+        custom = quant_client.put(url, json={"symbols": ["aapl", "MSFT"]})
+        assert custom.status_code == 200
+        assert custom.json()["mandate"]["symbols"] == ["AAPL", "MSFT"]
+
+    def test_unknown_account_is_reported_for_mandate_and_cycle(self, quant_client, cycle_state):
+        assert (
+            quant_client.put(
+                "/api/quant/oms/accounts/ghost/mandate", json=self.VALID_MANDATE
+            ).status_code
+            == 404
+        )
+        assert quant_client.delete("/api/quant/oms/accounts/ghost/mandate").status_code == 404
+        assert (
+            quant_client.post("/api/quant/oms/accounts/ghost/mark-to-market/live").status_code
+            == 404
+        )
+        assert (
+            quant_client.post(
+                "/api/quant/oms/daily-cycle", json={"account_id": "ghost"}
+            ).status_code
+            == 404
+        )
+
+    def test_live_mark_to_market_prices_holdings_from_fetched_marks(self, quant_client):
+        self._create_account(quant_client)
+        seeded = quant_client.post(
+            f"{self.ACCOUNT_URL}/rebalance",
+            json={
+                "rebalance_id": "seed",
+                "as_of": "2026-12-01",
+                "target_weights": {"AAPL": 0.2, "MSFT": 0.2, "NVDA": 0.2},
+                "prices": {"AAPL": 100.0, "MSFT": 100.0, "NVDA": 100.0},
+            },
+        )
+        assert len(seeded.json()["fills"]) == 3
+        marks = {
+            "AAPL": SymbolMark("AAPL", "2026-12-02", 110.0),
+            "MSFT": SymbolMark("MSFT", "2026-12-02", 95.0),
+            # One session behind: still valued, and reported so the operator sees it.
+            "NVDA": SymbolMark("NVDA", "2026-12-01", 88.0),
+        }
+        calls: list[tuple[list[str], dict]] = []
+
+        async def _fetch(symbols, **kwargs):
+            calls.append((sorted(symbols), dict(kwargs)))
+            return {symbol: marks.get(symbol) for symbol in symbols}
+
+        app.dependency_overrides[get_marks_fetcher] = lambda: _fetch
+
+        resp = quant_client.post(f"{self.ACCOUNT_URL}/mark-to-market/live", json={"period": "3mo"})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["as_of"] == "2026-12-02"
+        assert body["prices"] == {"AAPL": 110.0, "MSFT": 95.0, "NVDA": 88.0}
+        assert body["stale_symbols"] == ["NVDA"]
+        assert calls == [(["AAPL", "MSFT", "NVDA"], {"period": "3mo"})]
+        positions = quant_client.get(self.ACCOUNT_URL).json()["account"]["positions"]
+        expected = sum(p["shares"] * marks[p["symbol"]].close for p in positions)
+        assert body["market_value"] == pytest.approx(expected)
+        nav_dates = [
+            row["as_of"] for row in quant_client.get(self.ACCOUNT_URL).json()["nav_history"]
+        ]
+        assert nav_dates == ["2026-12-01", "2026-12-02"]
+
+        # A holding without any mark is an error rather than a silently stale price.
+        marks["NVDA"] = None
+        missing = quant_client.post(f"{self.ACCOUNT_URL}/mark-to-market/live")
+        assert missing.status_code == 400
+        assert "NVDA" in missing.json()["detail"]
+        nav_dates = [
+            row["as_of"] for row in quant_client.get(self.ACCOUNT_URL).json()["nav_history"]
+        ]
+        assert nav_dates == ["2026-12-01", "2026-12-02"]
+
+    def test_daily_cycle_runs_on_demand_and_reports_its_status(self, quant_client, cycle_state):
+        self._create_account(quant_client)
+        assert (
+            quant_client.put(f"{self.ACCOUNT_URL}/mandate", json=self.VALID_MANDATE).status_code
+            == 200
+        )
+        status_url = "/api/quant/oms/daily-cycle/status"
+
+        idle = quant_client.get(status_url).json()
+        assert idle["running"] is False
+        assert idle["last_run_at"] is None and idle["last_result"] is None
+        assert idle["scheduler"]["enabled"] is settings.quant_paper_daily_enabled
+        assert idle["scheduler"]["time"] == settings.quant_paper_daily_time
+        assert idle["scheduler"]["next_run_at"].endswith(f"T{settings.quant_paper_daily_time}:00")
+
+        run = quant_client.post("/api/quant/oms/daily-cycle")  # no body: every mandated account
+        assert run.status_code == 200
+        body = run.json()
+        assert body["summary"] == {
+            "total": 1,
+            "marked": 1,
+            "rebalanced": 0,
+            "skipped": 0,
+            "failed": 0,
+        }
+        assert body["as_of"] == "2025-01-27"  # the loader panel's last bar
+        [report] = body["accounts"]
+        assert report["account_id"] == "auto-1"
+        assert report["status"] == "marked"
+        assert report["nav"]["as_of"] == "2025-01-27"
+        assert report["nav"]["equity"] == pytest.approx(200_000.0)
+
+        after = quant_client.get(status_url).json()
+        assert after["last_run_at"] == body["ran_at"]
+        assert after["last_result"] == body
+        assert after["running"] is False
+
+        # A second cycle while one is in flight is refused instead of trading twice.
+        cycle_state.running = True
+        assert quant_client.post("/api/quant/oms/daily-cycle").status_code == 409
+
+    def test_only_an_overlapping_cycle_is_reported_as_a_conflict(self, quant_client, monkeypatch):
+        # Any other failure of the cycle is a server error, not a "try again later":
+        # a 409 would tell the operator to re-run a cycle that would fail the same way.
+        async def _locked(*args, **kwargs):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr("app.api.routes.quant_automation.run_paper_daily_cycle", _locked)
+        forgiving = TestClient(app, raise_server_exceptions=False)
+
+        response = forgiving.post("/api/quant/oms/daily-cycle")
+
+        assert response.status_code == 500
+
+    def test_status_reports_no_next_run_for_a_malformed_time(self, quant_client, monkeypatch):
+        monkeypatch.setattr(settings, "quant_paper_daily_time", "25:99")
+
+        scheduler = quant_client.get("/api/quant/oms/daily-cycle/status").json()["scheduler"]
+
+        assert scheduler == {
+            "enabled": settings.quant_paper_daily_enabled,
+            "time": "25:99",
+            "next_run_at": None,
+        }

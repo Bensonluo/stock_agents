@@ -17,6 +17,7 @@ import pandas as pd
 from app.backtest.costs import CN_STOCK, US_STOCK
 from app.quant.data.panel import MarketKind
 from app.quant.execution.broker import BrokerAdapter, PaperBroker
+from app.quant.execution.mandate_store import MANDATE_SCHEMA_SQL, MandateStore
 from app.quant.execution.models import (
     FillRecord,
     NavSnapshot,
@@ -117,7 +118,7 @@ class RebalanceExecutionReport:
     nav_snapshot: NavSnapshot
 
 
-class QuantLedger:
+class QuantLedger(MandateStore):
     """Thread-safe SQLite store for paper/live quant accounts, orders, fills, and NAV."""
 
     def __init__(self, db_path: Path | str | None = None) -> None:
@@ -142,7 +143,7 @@ class QuantLedger:
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
-            conn.executescript(_SCHEMA_SQL)
+            conn.executescript(_SCHEMA_SQL + MANDATE_SCHEMA_SQL)
 
     def create_account(
         self,
@@ -385,9 +386,14 @@ class QuantLedger:
         prices: Mapping[str, float],
         *,
         as_of: str,
-        turnover: float = 0.0,
+        turnover: float | None = None,
         reset_t_plus_1: bool = False,
     ) -> NavSnapshot:
+        """Write (or upsert) the NAV snapshot for trading date ``as_of``.
+
+        ``turnover=None`` keeps whatever turnover is already stored for ``as_of``,
+        so re-marking a date never erases the record of that day's rebalance.
+        """
         now = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             acct_row = conn.execute(
@@ -397,10 +403,22 @@ class QuantLedger:
             if acct_row is None:
                 raise KeyError(f"Unknown account_id: {account_id!r}")
 
+            if turnover is None:
+                prior = conn.execute(
+                    "SELECT turnover FROM quant_nav_history WHERE account_id = ? AND as_of = ?",
+                    (account_id, as_of),
+                ).fetchone()
+                turnover = float(prior["turnover"]) if prior is not None else 0.0
+
             pos_rows = conn.execute(
                 "SELECT symbol, shares, avg_cost, last_price FROM quant_positions WHERE account_id = ?",
                 (account_id,),
             ).fetchall()
+
+            # CN T+1 is a trading-date rule: only locks from buys made *before* ``as_of``
+            # are released, so a same-day mark after a rebalance never frees same-day buys.
+            if reset_t_plus_1:
+                self._release_prior_day_locks(conn, account_id, as_of, now)
 
             market_val = 0.0
             for p in pos_rows:
@@ -411,18 +429,11 @@ class QuantLedger:
                 )
                 px = float(prices.get(sym, fallback))
                 market_val += sh * px
-                if reset_t_plus_1:
-                    conn.execute(
-                        "UPDATE quant_positions SET last_price = ?, bought_today = 0, updated_at = ? "
-                        "WHERE account_id = ? AND symbol = ?",
-                        (px, now, account_id, sym),
-                    )
-                else:
-                    conn.execute(
-                        "UPDATE quant_positions SET last_price = ?, updated_at = ? "
-                        "WHERE account_id = ? AND symbol = ?",
-                        (px, now, account_id, sym),
-                    )
+                conn.execute(
+                    "UPDATE quant_positions SET last_price = ?, updated_at = ? "
+                    "WHERE account_id = ? AND symbol = ?",
+                    (px, now, account_id, sym),
+                )
 
             cash = float(acct_row["cash"])
             equity = cash + market_val
@@ -481,6 +492,62 @@ class QuantLedger:
             positions_count=len(pos_rows),
             turnover=round(turnover, 6),
         )
+
+    @staticmethod
+    def _release_prior_day_locks(
+        conn: sqlite3.Connection, account_id: str, as_of: str, now: str
+    ) -> int:
+        """Clear ``bought_today`` for positions whose latest buy predates ``as_of``.
+
+        Returns the number of positions released. ``filled_at`` is the trading date for
+        paper fills and an ISO timestamp otherwise, so comparing the first ten
+        characters handles both forms.
+        """
+        locked = conn.execute(
+            "SELECT symbol FROM quant_positions WHERE account_id = ? AND bought_today > 0",
+            (account_id,),
+        ).fetchall()
+        released = 0
+        for row in locked:
+            sym = str(row["symbol"])
+            last_buy = conn.execute(
+                "SELECT MAX(filled_at) FROM quant_fills "
+                "WHERE account_id = ? AND symbol = ? AND side = 'buy'",
+                (account_id, sym),
+            ).fetchone()
+            last_buy_date = str(last_buy[0])[:10] if last_buy is not None and last_buy[0] else ""
+            if last_buy_date < as_of:
+                conn.execute(
+                    "UPDATE quant_positions SET bought_today = 0, updated_at = ? "
+                    "WHERE account_id = ? AND symbol = ?",
+                    (now, account_id, sym),
+                )
+                released += 1
+        return released
+
+    def roll_t_plus_1(self, account_id: str, as_of: str) -> int:
+        """Release CN T+1 sell locks for shares bought on trading days before ``as_of``."""
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            return self._release_prior_day_locks(conn, account_id, as_of, now)
+
+    def has_rebalance(self, account_id: str, rebalance_id: str) -> bool:
+        """True when any order (filled or rejected) was already recorded for this rebalance id."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM quant_orders WHERE account_id = ? AND rebalance_id = ? LIMIT 1",
+                (account_id, rebalance_id),
+            ).fetchone()
+        return row is not None
+
+    def get_nav_row(self, account_id: str, as_of: str) -> dict[str, Any] | None:
+        """Return the stored NAV snapshot for one trading date, if any."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM quant_nav_history WHERE account_id = ? AND as_of = ?",
+                (account_id, as_of),
+            ).fetchone()
+        return dict(row) if row is not None else None
 
     def list_orders(self, account_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -558,6 +625,13 @@ class PaperOMS:
         account = self.ledger.get_account(account_id)
         if account is None:
             raise KeyError(f"Unknown account_id: {account_id!r}")
+
+        # A new trading day releases CN T+1 locks from earlier days, so the first ledger
+        # action of the day may be the rebalance itself.
+        if self.ledger.roll_t_plus_1(account_id, as_of) > 0:
+            account = self.ledger.get_account(account_id)
+            if account is None:
+                raise KeyError(f"Unknown account_id: {account_id!r}")
 
         pre_equity = account.equity_at_prices(prices)
         planned = plan_rebalance_orders(

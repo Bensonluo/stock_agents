@@ -1,0 +1,266 @@
+"""Tests for paper-account mandates and trading-rule fidelity in the SQLite ledger."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pandas as pd
+import pytest
+
+from app.backtest.costs import ZERO
+from app.quant.execution.broker import PaperBroker
+from app.quant.execution.ledger import PaperOMS, QuantLedger
+from app.quant.execution.mandate import PaperMandate
+from app.quant.execution.rebalancer import RebalanceConfig
+from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
+
+
+def _cn_oms(ledger: QuantLedger, **rebalance_kwargs) -> PaperOMS:
+    """CN paper OMS with zero friction; an explicit config is passed only when asked for."""
+    config = RebalanceConfig(**rebalance_kwargs) if rebalance_kwargs else None
+    return PaperOMS(
+        ledger=ledger,
+        broker=PaperBroker(cost_model=ZERO),
+        risk_gate=PreTradeRiskGate(
+            PreTradeRiskLimits(max_single_weight=0.50, max_single_order_pct=0.50)
+        ),
+        rebalance_config=config,
+    )
+
+
+def _cn_account(db_path) -> QuantLedger:
+    ledger = QuantLedger(db_path=db_path)
+    ledger.create_account("cn-1", "CN Paper", initial_cash=200_000.0, market="cn")
+    return ledger
+
+
+class TestBoardLotFidelity:
+    def test_cn_account_rounds_orders_to_board_lots_when_config_is_supplied(self, tmp_path):
+        """An explicit ``RebalanceConfig`` must not silently drop the A-share 100-share lot rule."""
+        ledger = _cn_account(tmp_path / "lots.db")
+        oms = _cn_oms(ledger, turnover_deadband=0.0)
+
+        # 30% of 200k at 400.0 -> 150.0 shares: lot-rounded to 100, not 150.
+        report = oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.30}),
+            {"600519": 400.0},
+            rebalance_id="lots-1",
+            as_of="2026-12-02",
+        )
+
+        assert len(report.fills) == 1
+        assert report.fills[0].shares == 100
+
+    def test_us_account_keeps_single_share_rounding_with_config(self, tmp_path):
+        ledger = QuantLedger(db_path=tmp_path / "us.db")
+        ledger.create_account("us-1", "US Paper", initial_cash=200_000.0, market="us")
+        oms = PaperOMS(
+            ledger=ledger,
+            broker=PaperBroker(cost_model=ZERO),
+            risk_gate=PreTradeRiskGate(
+                PreTradeRiskLimits(max_single_weight=0.50, max_single_order_pct=0.50)
+            ),
+            rebalance_config=RebalanceConfig(turnover_deadband=0.0),
+        )
+
+        report = oms.rebalance_to_weights(
+            "us-1",
+            pd.Series({"AAPL": 0.30}),
+            {"AAPL": 400.0},
+            rebalance_id="us-lots-1",
+            as_of="2026-12-02",
+        )
+
+        assert len(report.fills) == 1
+        assert report.fills[0].shares == 150
+
+
+class TestTPlusOneDayAwareness:
+    def test_same_day_mark_to_market_keeps_cn_t_plus_1_lock(self, tmp_path):
+        ledger = _cn_account(tmp_path / "t1.db")
+        oms = _cn_oms(ledger)
+        oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.40}),
+            {"600519": 100.0},
+            rebalance_id="buy-1",
+            as_of="2026-12-02",
+        )
+
+        # Later the same trading day: an end-of-day mark must not release same-day buys.
+        oms.mark_to_market("cn-1", {"600519": 101.0}, as_of="2026-12-02")
+        assert ledger.get_account("cn-1").positions["600519"].bought_today == 800
+
+        blocked = oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.0}),
+            {"600519": 101.0},
+            rebalance_id="sell-same-day",
+            as_of="2026-12-02",
+        )
+        assert blocked.fills == []
+        assert any("t_plus_1_lock" in v for v in blocked.rejected[0].violations)
+
+        # The next trading day's mark releases the lock.
+        oms.mark_to_market("cn-1", {"600519": 102.0}, as_of="2026-12-03")
+        assert ledger.get_account("cn-1").positions["600519"].bought_today == 0
+        released = oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.0}),
+            {"600519": 102.0},
+            rebalance_id="sell-next-day",
+            as_of="2026-12-03",
+        )
+        assert len(released.fills) == 1
+        assert released.fills[0].side == "sell"
+
+    def test_next_day_rebalance_releases_lock_without_prior_mark(self, tmp_path):
+        ledger = _cn_account(tmp_path / "t1b.db")
+        oms = _cn_oms(ledger)
+        oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.40}),
+            {"600519": 100.0},
+            rebalance_id="buy-1",
+            as_of="2026-12-02",
+        )
+
+        # First ledger action of the new trading day is the rebalance itself.
+        report = oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.0}),
+            {"600519": 102.0},
+            rebalance_id="sell-next-day",
+            as_of="2026-12-03",
+        )
+
+        assert len(report.fills) == 1
+        assert report.rejected == []
+
+    def test_new_day_buys_stay_locked_after_roll(self, tmp_path):
+        ledger = _cn_account(tmp_path / "t1c.db")
+        oms = _cn_oms(ledger)
+        oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.40}),
+            {"600519": 100.0},
+            rebalance_id="buy-1",
+            as_of="2026-12-02",
+        )
+
+        # Day 2: top up to the gate's single-name cap, then try to liquidate everything.
+        # Only the day-2 tranche stays locked; the rolled day-1 tranche is sellable.
+        oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.50}),
+            {"600519": 100.0},
+            rebalance_id="buy-2",
+            as_of="2026-12-03",
+        )
+        assert ledger.get_account("cn-1").positions["600519"].bought_today == 200
+
+        blocked = oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.0}),
+            {"600519": 100.0},
+            rebalance_id="sell-2",
+            as_of="2026-12-03",
+        )
+        assert blocked.fills == []
+        assert any("t_plus_1_lock" in v for v in blocked.rejected[0].violations)
+
+    def test_reset_flag_off_never_releases_lock(self, tmp_path):
+        ledger = _cn_account(tmp_path / "t1d.db")
+        oms = _cn_oms(ledger)
+        oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.40}),
+            {"600519": 100.0},
+            rebalance_id="buy-1",
+            as_of="2026-12-02",
+        )
+
+        oms.mark_to_market("cn-1", {"600519": 102.0}, as_of="2026-12-03", reset_t_plus_1=False)
+
+        assert ledger.get_account("cn-1").positions["600519"].bought_today == 800
+
+
+class TestNavHistoryTurnover:
+    def test_same_day_remark_keeps_the_recorded_turnover(self, tmp_path):
+        ledger = _cn_account(tmp_path / "turnover.db")
+        oms = _cn_oms(ledger)
+        report = oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.40}),
+            {"600519": 100.0},
+            rebalance_id="buy-1",
+            as_of="2026-12-02",
+        )
+        assert report.nav_snapshot.turnover == pytest.approx(0.20)
+
+        # An end-of-day re-mark must not erase how much the day's rebalance traded.
+        snap = oms.mark_to_market("cn-1", {"600519": 101.0}, as_of="2026-12-02")
+
+        assert snap.turnover == pytest.approx(0.20)
+        assert ledger.get_nav_row("cn-1", "2026-12-02")["turnover"] == pytest.approx(0.20)
+        assert oms.mark_to_market("cn-1", {"600519": 101.0}, as_of="2026-12-03").turnover == 0.0
+
+
+class TestPaperMandatePersistence:
+    def test_mandate_round_trip_update_and_delete(self, tmp_path):
+        db_path = tmp_path / "mandate.db"
+        ledger = QuantLedger(db_path=db_path)
+        ledger.create_account("m-1", "Mandated Desk", initial_cash=100_000.0)
+        assert ledger.get_mandate("m-1") is None
+
+        mandate = PaperMandate(
+            universe="us_core_leaders",
+            strategies=("defensive", "dual_momentum"),
+            rebalance_freq="weekly",
+        )
+        assert ledger.set_mandate("m-1", mandate) == mandate
+
+        # Survives a full process restart on the same SQLite file.
+        reopened = QuantLedger(db_path=db_path)
+        assert reopened.get_mandate("m-1") == mandate
+
+        reopened.set_mandate("m-1", replace(mandate, enabled=False))
+        assert reopened.get_mandate("m-1").enabled is False
+
+        assert reopened.delete_mandate("m-1") is True
+        assert reopened.get_mandate("m-1") is None
+        assert reopened.delete_mandate("m-1") is False
+
+    def test_custom_symbol_mandate_round_trips_through_json(self, tmp_path):
+        ledger = QuantLedger(db_path=tmp_path / "symbols.db")
+        ledger.create_account("m-2", "Symbols Desk", initial_cash=100_000.0)
+        mandate = PaperMandate(symbols=("AAPL", "MSFT"), strategies=("defensive",))
+
+        ledger.set_mandate("m-2", mandate)
+
+        assert ledger.get_mandate("m-2") == mandate
+
+    def test_set_mandate_rejects_unknown_account(self, tmp_path):
+        ledger = QuantLedger(db_path=tmp_path / "unknown.db")
+        with pytest.raises(KeyError):
+            ledger.set_mandate("ghost", PaperMandate(universe="us_core_leaders"))
+
+    def test_has_rebalance_and_nav_row_reflect_ledger_history(self, tmp_path):
+        ledger = _cn_account(tmp_path / "hist.db")
+        oms = _cn_oms(ledger)
+        assert ledger.has_rebalance("cn-1", "buy-1") is False
+
+        oms.rebalance_to_weights(
+            "cn-1",
+            pd.Series({"600519": 0.40}),
+            {"600519": 100.0},
+            rebalance_id="buy-1",
+            as_of="2026-12-02",
+        )
+
+        assert ledger.has_rebalance("cn-1", "buy-1") is True
+        row = ledger.get_nav_row("cn-1", "2026-12-02")
+        assert row is not None
+        assert row["turnover"] == pytest.approx(0.20, abs=1e-6)
+        assert ledger.get_nav_row("cn-1", "2026-12-03") is None

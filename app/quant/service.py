@@ -392,6 +392,8 @@ def compute_live_target_weights(
     regime_tilts: bool = True,
     target_vol: float | None = 0.12,
     rebalance_freq: RebalanceFreq = "monthly",
+    max_single_weight: float = 0.25,
+    max_sector_weight: float | None = 0.40,
 ) -> tuple[dict[str, float], dict[str, float], dict[str, float], dict[str, float], dict[str, Any]]:
     """Generate latest point-in-time target weights and market inputs for PaperOMS."""
     allocator = build_allocator(
@@ -399,6 +401,8 @@ def compute_live_target_weights(
         allocation_method=allocation_method,
         regime_tilts=regime_tilts,
         target_vol=target_vol,
+        max_single_weight=max_single_weight,
+        max_sector_weight=max_sector_weight,
     )
     sched = run_multi_strategy_schedule(allocator, panel, rebalance_freq=rebalance_freq)
     latest_weights_series = sched.combined_weights.iloc[-1].fillna(0.0)
