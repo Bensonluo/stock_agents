@@ -1,0 +1,436 @@
+import { apiErrorMessage } from './api-error'
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+
+// Mirrors `UniverseSelection.symbols` (max_length=50) on the backend: every request
+// model forbids unknown fields, so payloads must stay inside the published contract.
+export const MAX_CUSTOM_SYMBOLS = 50
+
+export interface QuantFactorSpec {
+  name: string
+  family: string
+  min_bars: number
+  description: string
+}
+
+export interface QuantStrategySpec {
+  id: string
+  name: string
+  family: string
+  description: string
+}
+
+export interface QuantUniverseSpec {
+  id: string
+  name: string
+  market: string
+  description: string
+  benchmark: string
+  symbols: string[]
+  sectors: Record<string, string>
+}
+
+export interface QuantCatalog {
+  factors: QuantFactorSpec[]
+  strategies: QuantStrategySpec[]
+  allocation_methods: string[]
+  universes: Record<string, QuantUniverseSpec>
+}
+
+export interface QuantDataMeta {
+  universe?: string | null
+  market: string
+  period?: string
+  bars: number
+  start?: string
+  end?: string
+  loaded_symbols: string[]
+  failed_symbols: string[]
+  benchmark?: string | null
+  data_sha256?: string
+}
+
+export interface FactorICSummary {
+  runs: number
+  ic_mean: number | null
+  ic_std: number | null
+  ic_positive_rate: number | null
+  icir: number | null
+  t_stat: number | null
+  t_stat_nw?: number | null
+}
+
+export interface FactorHorizonMetrics {
+  ic: FactorICSummary | null
+  quantiles: {
+    n_quantiles: number
+    periods: number
+    mean_returns: Record<string, number | null>
+    long_short_mean: number | null
+    long_short_t_stat: number | null
+    monotonicity: number | null
+  }
+}
+
+export interface FactorTearsheet {
+  factor_name: string
+  execution: string
+  rebalance_freq: string | null
+  evaluated_dates: number
+  mean_coverage: number
+  turnover: {
+    rank_autocorr_1d: number | null
+    rank_autocorr_5d: number | null
+    top_quantile_turnover_1d: number | null
+  }
+  horizons: Record<string, FactorHorizonMetrics>
+}
+
+export interface FactorEvalRequest {
+  universe?: string
+  symbols?: string[]
+  period?: '6mo' | '1y' | '2y' | '5y'
+  factors?: string[]
+  horizons?: number[]
+  n_quantiles?: number
+  neutralize_sectors?: boolean
+  rebalance_freq?: 'daily' | 'weekly' | 'biweekly' | 'monthly' | null
+}
+
+export interface FactorEvalResponse {
+  data_meta: QuantDataMeta
+  tearsheets: Record<string, FactorTearsheet>
+  correlation_matrix: Record<string, Record<string, number | null>>
+}
+
+export interface QuantBacktestRequest {
+  universe?: string
+  symbols?: string[]
+  period?: '6mo' | '1y' | '2y' | '5y'
+  strategies: string[]
+  allocation_method?: string
+  rebalance_freq?: 'daily' | 'weekly' | 'biweekly' | 'monthly'
+  regime_tilts?: boolean
+  target_vol?: number | null
+  initial_cash?: number
+  impact_coeff?: number
+  turnover_deadband?: number
+  soft_drawdown?: number | null
+  hard_drawdown?: number | null
+  max_single_weight?: number
+  max_sector_weight?: number | null
+}
+
+export interface EquityPoint {
+  date: string
+  equity: number
+  cash: number
+  return: number
+  drawdown: number
+  turnover: number
+  benchmark?: number
+}
+
+export interface SleeveSummary {
+  avg_weight: number
+  annualized_return: number | null
+  annualized_volatility: number | null
+  sharpe: number | null
+  cumulative_return_contribution: number | null
+}
+
+export interface QuantBacktestResponse {
+  data_meta: QuantDataMeta
+  equity_curve: EquityPoint[]
+  metrics: Record<string, number | null>
+  cost_attribution: {
+    total_trades_sides: number
+    total_traded_notional: number
+    total_commission_and_tax: number
+    total_slippage_cost: number
+    total_impact_cost: number
+    total_friction: number
+    friction_bps_of_initial_equity: number
+    avg_friction_bps_per_side: number
+  }
+  sleeve_attribution: {
+    sleeves: Record<string, SleeveSummary>
+    diversification_ratio: number | null
+    portfolio_annualized_volatility: number | null
+    correlation_matrix: Record<string, Record<string, number | null>>
+  } | null
+  sleeve_weights_history: Array<Record<string, string | number>>
+  latest_weights: Record<string, number>
+  trades: Array<{
+    date: string
+    symbol: string
+    action: string
+    shares: number
+    price: number
+    gross_value: number
+    commission_and_tax: number
+    slippage_cost: number
+    impact_cost: number
+  }>
+  trades_total: number
+  blocked_orders: Array<Record<string, string | number>>
+  blocked_orders_total: number
+  manifest: Record<string, unknown>
+}
+
+export interface WalkForwardRequest {
+  universe?: string
+  symbols?: string[]
+  period?: '6mo' | '1y' | '2y' | '5y'
+  candidates: string[]
+  train_bars?: number
+  test_bars?: number
+  purge_bars?: number
+  embargo_bars?: number
+  expanding?: boolean
+  rebalance_freq?: 'daily' | 'weekly' | 'biweekly' | 'monthly'
+}
+
+export interface WalkForwardFold {
+  fold: number
+  train_start: string
+  train_end: string
+  test_start: string
+  test_end: string
+  purge_bars: number
+  selected_candidate: string
+  train_sharpe: number | null
+  test_sharpe: number | null
+  test_return: number | null
+  candidate_train_sharpes?: Record<string, number | null>
+}
+
+export interface DeflatedSharpeResult {
+  status: string
+  dsr: number
+  sharpe_annualized: number
+  sr0_annualized: number
+  n_trials: number
+  trial_sharpe_std_annualized: number
+  oos_bars: number
+  skew: number
+  kurtosis: number
+}
+
+export interface WalkForwardResponse {
+  data_meta: QuantDataMeta
+  folds: WalkForwardFold[]
+  oos_equity: Array<{ date: string; equity: number; return: number }>
+  oos_metrics: Record<string, number | null>
+  configs_tested: number
+  trial_sharpes: number[]
+  deflated_sharpe: DeflatedSharpeResult | null
+  is_vs_oos_degradation: number | null
+}
+
+export interface OMSPosition {
+  symbol: string
+  shares: number
+  avg_cost: number
+  bought_today: number
+  last_price: number
+  market_value: number
+  unrealized_pnl: number
+}
+
+export interface OMSAccount {
+  account_id: string
+  name: string
+  market: string
+  initial_cash: number
+  cash: number
+  equity: number
+  peak_equity: number
+  drawdown: number
+  kill_switch_active: boolean
+  positions: OMSPosition[]
+}
+
+export interface OMSFill {
+  // Ledger rows (account detail) carry the full record; the rebalance response
+  // projects a subset, so everything but the order id is optional on the wire.
+  client_order_id: string
+  fill_id?: string
+  rebalance_id?: string
+  symbol: string
+  side: string
+  shares: number
+  fill_price: number
+  gross_value: number
+  commission_and_tax: number
+  slippage_cost: number
+  impact_cost: number
+  realized_pnl: number
+  filled_at?: string
+}
+
+export interface OMSNavSnapshot {
+  account_id: string
+  as_of: string
+  equity: number
+  cash: number
+  market_value: number
+  drawdown: number
+  daily_return: number | null
+  positions_count: number
+  turnover: number
+}
+
+export interface OMSAccountDetail {
+  account: OMSAccount
+  orders: Array<Record<string, unknown>>
+  fills: OMSFill[]
+  nav_history: OMSNavSnapshot[]
+}
+
+export interface OMSRebalanceRequest {
+  rebalance_id: string
+  as_of?: string
+  universe?: string
+  symbols?: string[]
+  period?: '6mo' | '1y' | '2y' | '5y'
+  strategies?: string[]
+  allocation_method?: string
+  regime_tilts?: boolean
+  target_vol?: number | null
+  target_weights?: Record<string, number>
+  prices?: Record<string, number>
+}
+
+export interface OMSRebalanceResponse {
+  rebalance_id: string
+  account: OMSAccount | null
+  target_weights: Record<string, number>
+  planned_orders: Array<Record<string, unknown>>
+  fills: OMSFill[]
+  rejected: Array<{
+    client_order_id: string
+    symbol: string
+    side: string
+    shares: number
+    violations: string[]
+  }>
+  nav_snapshot: OMSNavSnapshot
+  signal_meta: Record<string, unknown> | null
+}
+
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  fallback = 'Quant request failed'
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, init)
+  if (!response.ok) {
+    throw new Error(await apiErrorMessage(response, fallback))
+  }
+  return (await response.json()) as T
+}
+
+export const QUANT_API = {
+  getCatalog: () =>
+    requestJson<QuantCatalog>('/api/quant/catalog', undefined, 'Failed to load quant catalog'),
+
+  evaluateFactors: (payload: FactorEvalRequest) =>
+    requestJson<FactorEvalResponse>(
+      '/api/quant/factors/evaluate',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Factor evaluation failed'
+    ),
+
+  runBacktest: (payload: QuantBacktestRequest) =>
+    requestJson<QuantBacktestResponse>(
+      '/api/quant/backtest',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Multi-strategy backtest failed'
+    ),
+
+  runWalkForward: (payload: WalkForwardRequest) =>
+    requestJson<WalkForwardResponse>(
+      '/api/quant/walkforward',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Purged walk-forward validation failed'
+    ),
+
+  listAccounts: () =>
+    requestJson<{ accounts: OMSAccount[] }>(
+      '/api/quant/oms/accounts',
+      undefined,
+      'Failed to list OMS accounts'
+    ),
+
+  createAccount: (payload: {
+    account_id: string
+    name: string
+    initial_cash: number
+    market: string
+  }) =>
+    requestJson<OMSAccount>(
+      '/api/quant/oms/accounts',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Failed to create paper account'
+    ),
+
+  getAccountDetail: (accountId: string) =>
+    requestJson<OMSAccountDetail>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}`,
+      undefined,
+      'Failed to fetch account details'
+    ),
+
+  setKillSwitch: (accountId: string, active: boolean) =>
+    requestJson<OMSAccount>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}/kill-switch`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active }),
+      },
+      'Failed to update kill switch'
+    ),
+
+  rebalanceAccount: (accountId: string, payload: OMSRebalanceRequest) =>
+    requestJson<OMSRebalanceResponse>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}/rebalance`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Rebalance execution failed'
+    ),
+
+  markToMarket: (
+    accountId: string,
+    payload: { as_of?: string; prices: Record<string, number>; reset_t_plus_1?: boolean }
+  ) =>
+    requestJson<OMSNavSnapshot>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}/mark-to-market`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Mark-to-market failed'
+    ),
+}

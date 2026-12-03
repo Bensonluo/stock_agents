@@ -1,0 +1,466 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type {
+  FactorEvalResponse,
+  OMSAccountDetail,
+  OMSRebalanceResponse,
+  QuantBacktestResponse,
+  QuantCatalog,
+  WalkForwardResponse,
+} from '@/lib/quant-api'
+import { MAX_CUSTOM_SYMBOLS } from '@/lib/quant-api'
+
+const mockCatalog: QuantCatalog = {
+  factors: [
+    {
+      name: 'momentum_6_1',
+      family: 'momentum',
+      min_bars: 126,
+      description: '6-1 month cross-sectional momentum',
+    },
+    {
+      name: 'low_volatility_60d',
+      family: 'volatility',
+      min_bars: 60,
+      description: 'Negated 60-day realized volatility',
+    },
+  ],
+  strategies: [
+    {
+      id: 'cross_sectional',
+      name: 'Cross-Sectional Multi-Factor',
+      family: 'cross_sectional',
+      description: 'Multi-factor alpha sleeve',
+    },
+    {
+      id: 'defensive',
+      name: 'Defensive Risk Parity / HRP',
+      family: 'defensive',
+      description: 'Low-volatility defensive sleeve',
+    },
+  ],
+  allocation_methods: ['risk_parity', 'hrp', 'inv_vol', 'equal'],
+  universes: {
+    us_core_leaders: {
+      id: 'us_core_leaders',
+      name: 'US Large-Cap Cross-Sector Leaders',
+      market: 'us',
+      description: '12 liquid US equities',
+      benchmark: '^GSPC',
+      symbols: ['AAPL', 'MSFT', 'NVDA', 'JPM'],
+      sectors: { AAPL: 'Technology', MSFT: 'Technology', NVDA: 'Technology', JPM: 'Financials' },
+    },
+  },
+}
+
+const mockFactorRes: FactorEvalResponse = {
+  data_meta: {
+    universe: 'us_core_leaders',
+    market: 'us',
+    bars: 252,
+    loaded_symbols: ['AAPL', 'MSFT', 'NVDA', 'JPM'],
+    failed_symbols: [],
+  },
+  tearsheets: {
+    momentum_6_1: {
+      factor_name: 'momentum_6_1',
+      execution: 'next_open',
+      rebalance_freq: null,
+      evaluated_dates: 200,
+      mean_coverage: 0.95,
+      turnover: {
+        rank_autocorr_1d: 0.94,
+        rank_autocorr_5d: 0.85,
+        top_quantile_turnover_1d: 0.08,
+      },
+      horizons: {
+        '20': {
+          ic: {
+            runs: 180,
+            ic_mean: 0.062,
+            ic_std: 0.107,
+            icir: 0.58,
+            t_stat: 7.78,
+            t_stat_nw: 2.75,
+            ic_positive_rate: 0.61,
+          },
+          quantiles: {
+            n_quantiles: 4,
+            periods: 180,
+            long_short_mean: 0.0185,
+            long_short_t_stat: 2.4,
+            monotonicity: 0.8,
+            mean_returns: { Q1: -0.005, Q2: 0.002, Q3: 0.007, Q4: 0.0135 },
+          },
+        },
+      },
+    },
+  },
+  correlation_matrix: {
+    momentum_6_1: { momentum_6_1: 1.0, low_volatility_60d: -0.15 },
+    low_volatility_60d: { momentum_6_1: -0.15, low_volatility_60d: 1.0 },
+  },
+}
+
+const mockBacktestRes: QuantBacktestResponse = {
+  data_meta: {
+    universe: 'us_core_leaders',
+    market: 'us',
+    bars: 3,
+    loaded_symbols: ['AAPL', 'MSFT'],
+    failed_symbols: [],
+  },
+  equity_curve: [
+    { date: '2025-01-02', equity: 1000000, cash: 200000, return: 0, drawdown: 0, turnover: 0.4, benchmark: 1000000 },
+    { date: '2025-01-03', equity: 1015000, cash: 200000, return: 0.015, drawdown: 0, turnover: 0, benchmark: 1005000 },
+    { date: '2025-01-06', equity: 1028000, cash: 200000, return: 0.0128, drawdown: 0, turnover: 0, benchmark: 1010000 },
+  ],
+  metrics: {
+    total_return: 0.142,
+    cagr: 0.138,
+    sharpe: 1.62,
+    sortino: 2.31,
+    max_drawdown: -0.064,
+    calmar: 2.15,
+    annualized_volatility: 0.085,
+  },
+  cost_attribution: {
+    total_trades_sides: 24,
+    total_traded_notional: 2400000,
+    total_commission_and_tax: 820,
+    total_slippage_cost: 610,
+    total_impact_cost: 340,
+    total_friction: 1770,
+    friction_bps_of_initial_equity: 17.7,
+    avg_friction_bps_per_side: 7.38,
+  },
+  sleeve_attribution: {
+    sleeves: {
+      cross_sectional: {
+        avg_weight: 0.52,
+        annualized_return: 0.16,
+        annualized_volatility: 0.12,
+        sharpe: 1.33,
+        cumulative_return_contribution: 0.081,
+      },
+      defensive: {
+        avg_weight: 0.48,
+        annualized_return: 0.11,
+        annualized_volatility: 0.07,
+        sharpe: 1.57,
+        cumulative_return_contribution: 0.055,
+      },
+    },
+    diversification_ratio: 1.24,
+    portfolio_annualized_volatility: 0.085,
+    correlation_matrix: {
+      cross_sectional: { cross_sectional: 1.0, defensive: 0.35 },
+      defensive: { cross_sectional: 0.35, defensive: 1.0 },
+    },
+  },
+  sleeve_weights_history: [
+    { date: '2025-01-02', cross_sectional: 0.52, defensive: 0.48 },
+  ],
+  latest_weights: { AAPL: 0.22, MSFT: 0.19 },
+  trades: [
+    {
+      date: '2025-01-02',
+      symbol: 'AAPL',
+      action: 'buy',
+      shares: 1000,
+      price: 190.2,
+      gross_value: 190200,
+      commission_and_tax: 40,
+      slippage_cost: 95,
+      impact_cost: 30,
+    },
+  ],
+  trades_total: 24,
+  blocked_orders: [],
+  blocked_orders_total: 0,
+  manifest: {
+    strategy: 'multi_strategy:risk_parity',
+    data_sha256: 'abc123def456',
+    code_commit: '916c7b0',
+  },
+}
+
+const mockWalkForwardRes: WalkForwardResponse = {
+  data_meta: {
+    universe: 'us_core_leaders',
+    market: 'us',
+    bars: 280,
+    loaded_symbols: ['AAPL', 'MSFT'],
+    failed_symbols: [],
+  },
+  folds: [
+    {
+      fold: 0,
+      train_start: '2024-01-02',
+      train_end: '2024-08-15',
+      test_start: '2024-08-22',
+      test_end: '2024-11-15',
+      purge_bars: 5,
+      selected_candidate: 'defensive',
+      train_sharpe: 1.45,
+      test_sharpe: 1.18,
+      test_return: 0.042,
+    },
+  ],
+  oos_equity: [
+    { date: '2024-08-22', equity: 1000000, return: 0 },
+    { date: '2024-11-15', equity: 1042000, return: 0.042 },
+  ],
+  oos_metrics: { total_return: 0.042, sharpe: 1.18, max_drawdown: -0.031 },
+  configs_tested: 2,
+  trial_sharpes: [1.45, 0.92],
+  deflated_sharpe: {
+    status: 'ok',
+    dsr: 0.89,
+    sharpe_annualized: 1.18,
+    sr0_annualized: 0.42,
+    n_trials: 2,
+    trial_sharpe_std_annualized: 0.37,
+    oos_bars: 60,
+    skew: -0.1,
+    kurtosis: 3.1,
+  },
+  is_vs_oos_degradation: 0.27,
+}
+
+const mockAccountDetail: OMSAccountDetail = {
+  account: {
+    account_id: 'desk-us-1',
+    name: 'US Multi-Strat Desk',
+    market: 'us',
+    initial_cash: 250000,
+    cash: 150000,
+    equity: 255000,
+    peak_equity: 258000,
+    drawdown: 0.0116,
+    kill_switch_active: false,
+    positions: [
+      {
+        symbol: 'AAPL',
+        shares: 500,
+        avg_cost: 200,
+        bought_today: 0,
+        last_price: 210,
+        market_value: 105000,
+        unrealized_pnl: 5000,
+      },
+    ],
+  },
+  orders: [],
+  fills: [
+    {
+      client_order_id: 'reb-1:buy:AAPL',
+      symbol: 'AAPL',
+      side: 'buy',
+      shares: 500,
+      fill_price: 200,
+      gross_value: 100000,
+      commission_and_tax: 25,
+      slippage_cost: 50,
+      impact_cost: 12,
+      realized_pnl: 0,
+      filled_at: '2026-12-03',
+    },
+  ],
+  nav_history: [
+    {
+      account_id: 'desk-us-1',
+      as_of: '2026-12-03',
+      equity: 255000,
+      cash: 150000,
+      market_value: 105000,
+      drawdown: 0.0116,
+      daily_return: 0.02,
+      positions_count: 1,
+      turnover: 0.4,
+    },
+  ],
+}
+
+const mockRebalanceRes: OMSRebalanceResponse = {
+  rebalance_id: 'reb-live-1',
+  account: mockAccountDetail.account,
+  target_weights: { AAPL: 0.25 },
+  planned_orders: [],
+  fills: mockAccountDetail.fills,
+  rejected: [
+    {
+      client_order_id: 'reb-live-1:buy:NVDA',
+      symbol: 'NVDA',
+      side: 'buy',
+      shares: 100,
+      violations: ['max_sector_weight:Technology=0.4500>0.4000'],
+    },
+  ],
+  nav_snapshot: mockAccountDetail.nav_history[0],
+  signal_meta: null,
+}
+
+const mocks = vi.hoisted(() => ({
+  getCatalog: vi.fn(),
+  evaluateFactors: vi.fn(),
+  runBacktest: vi.fn(),
+  runWalkForward: vi.fn(),
+  listAccounts: vi.fn(),
+  createAccount: vi.fn(),
+  getAccountDetail: vi.fn(),
+  setKillSwitch: vi.fn(),
+  rebalanceAccount: vi.fn(),
+}))
+
+vi.mock('@/lib/quant-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/quant-api')>()
+  return {
+    ...actual,
+    QUANT_API: {
+      ...actual.QUANT_API,
+      ...mocks,
+    },
+  }
+})
+
+import { FactorLabPanel } from './FactorLabPanel'
+import { MultiStrategyPanel } from './MultiStrategyPanel'
+import { WalkForwardPanel } from './WalkForwardPanel'
+import { PaperOMSPanel } from './PaperOMSPanel'
+
+describe('Quant Workbench panels', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.getCatalog.mockResolvedValue(mockCatalog)
+    mocks.evaluateFactors.mockResolvedValue(mockFactorRes)
+    mocks.runBacktest.mockResolvedValue(mockBacktestRes)
+    mocks.runWalkForward.mockResolvedValue(mockWalkForwardRes)
+    mocks.listAccounts.mockResolvedValue({ accounts: [mockAccountDetail.account] })
+    mocks.getAccountDetail.mockResolvedValue(mockAccountDetail)
+    mocks.setKillSwitch.mockResolvedValue({ ...mockAccountDetail.account, kill_switch_active: true })
+    mocks.rebalanceAccount.mockResolvedValue(mockRebalanceRes)
+  })
+
+  it('FactorLabPanel runs Alphalens evaluation and renders IC + correlation matrix', async () => {
+    render(<FactorLabPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Evaluate Factors/i }))
+
+    expect(await screen.findByText('0.0620')).toBeInTheDocument()
+    expect(screen.getByText('2.75')).toBeInTheDocument()
+    // A symmetric correlation matrix renders the off-diagonal value in both mirrored cells.
+    expect(screen.getAllByText('-0.15')).toHaveLength(2)
+    expect(mocks.evaluateFactors).toHaveBeenCalledTimes(1)
+    expect(mocks.evaluateFactors).toHaveBeenCalledWith(
+      expect.objectContaining({
+        universe: 'us_core_leaders',
+        factors: ['momentum_6_1', 'low_volatility_60d'],
+        horizons: [5, 10, 20],
+      })
+    )
+  })
+
+  it('MultiStrategyPanel runs portfolio backtest and renders attribution and manifest', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    expect(await screen.findByText('1.62')).toBeInTheDocument()
+    expect(screen.getByText('1.24x')).toBeInTheDocument()
+    expect(screen.getByText(/abc123def456/)).toBeInTheDocument()
+    expect(mocks.runBacktest).toHaveBeenCalledTimes(1)
+  })
+
+  it('WalkForwardPanel displays purged folds and Deflated Sharpe Ratio diagnostics', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+
+    expect(await screen.findByText('89.0%')).toBeInTheDocument()
+    expect(screen.getByText('defensive')).toBeInTheDocument()
+    expect(mocks.runWalkForward).toHaveBeenCalledTimes(1)
+  })
+
+  it('MultiStrategyPanel blocks an over-long custom symbol list before sending a request', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    const tooMany = Array.from({ length: MAX_CUSTOM_SYMBOLS + 1 }, (_, i) => `SYM${i}`).join(',')
+    fireEvent.change(screen.getByLabelText('Custom Symbols (optional)'), { target: { value: tooMany } })
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/capped at 50 tickers/)
+    expect(mocks.runBacktest).not.toHaveBeenCalled()
+  })
+
+  it('PaperOMSPanel loads account, toggles kill switch, and displays risk-gate rejections on rebalance', async () => {
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+    const activate = await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    // The desk name is rendered twice by design: once per account-list row and once as the detail heading.
+    expect(screen.getAllByText('US Multi-Strat Desk').length).toBeGreaterThanOrEqual(1)
+
+    fireEvent.click(activate)
+    expect(await screen.findByRole('button', { name: /Release Kill Switch/i })).toBeInTheDocument()
+    expect(screen.getByText('Kill switch active')).toBeInTheDocument()
+    expect(mocks.setKillSwitch).toHaveBeenCalledWith('desk-us-1', true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Execute Signal Rebalance/i }))
+    expect(await screen.findByText(/max_sector_weight/)).toBeInTheDocument()
+    expect(mocks.rebalanceAccount).toHaveBeenCalledWith(
+      'desk-us-1',
+      expect.objectContaining({
+        universe: 'us_core_leaders',
+        strategies: ['cross_sectional', 'defensive'],
+        allocation_method: 'risk_parity',
+      })
+    )
+  })
+
+  it('PaperOMSPanel creates a paper account through the typed API client', async () => {
+    mocks.createAccount.mockResolvedValue({
+      ...mockAccountDetail.account,
+      account_id: 'desk-cn-1',
+      name: 'CN Paper Desk',
+      market: 'cn',
+    })
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+
+    fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: 'desk-cn-1' } })
+    fireEvent.change(screen.getByLabelText('Account Name'), { target: { value: 'CN Paper Desk' } })
+    fireEvent.change(screen.getByLabelText('Market'), { target: { value: 'cn' } })
+    fireEvent.change(screen.getByLabelText('Initial Cash'), { target: { value: '500000' } })
+    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
+
+    await waitFor(() =>
+      expect(mocks.createAccount).toHaveBeenCalledWith({
+        account_id: 'desk-cn-1',
+        name: 'CN Paper Desk',
+        initial_cash: 500000,
+        market: 'cn',
+      })
+    )
+  })
+
+  it('PaperOMSPanel rejects an incomplete account form before calling the API', async () => {
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+
+    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/positive initial cash are required/)
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it('PaperOMSPanel renders an empty state when no paper accounts exist', async () => {
+    mocks.listAccounts.mockResolvedValue({ accounts: [] })
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+
+    expect(await screen.findByText(/No paper accounts yet/)).toBeInTheDocument()
+    expect(mocks.getAccountDetail).not.toHaveBeenCalled()
+  })
+
+  it('PaperOMSPanel surfaces a ledger failure instead of rendering silently', async () => {
+    mocks.listAccounts.mockRejectedValue(new Error('ledger locked'))
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('ledger locked')
+  })
+})

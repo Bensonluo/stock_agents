@@ -1,0 +1,429 @@
+'use client'
+
+import { useState } from 'react'
+import { BarChart3, Loader2, Play } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  MAX_CUSTOM_SYMBOLS,
+  QUANT_API,
+  type QuantBacktestResponse,
+  type QuantCatalog,
+} from '@/lib/quant-api'
+import {
+  CorrelationMatrixTable,
+  DrawdownChart,
+  EquityBenchmarkChart,
+  SleeveWeightsChart,
+} from './QuantCharts'
+import { fmtNum, fmtPct, parseSymbols } from './format'
+
+export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
+  const universeIds = Object.keys(catalog.universes)
+  const [universe, setUniverse] = useState(universeIds[0] || 'us_core_leaders')
+  const [customSymbols, setCustomSymbols] = useState('')
+  const [period, setPeriod] = useState<'6mo' | '1y' | '2y' | '5y'>('2y')
+  const [selectedStrategies, setSelectedStrategies] = useState<string[]>(
+    catalog.strategies.map((s) => s.id)
+  )
+  const [allocationMethod, setAllocationMethod] = useState(
+    catalog.allocation_methods.includes('risk_parity') ? 'risk_parity' : catalog.allocation_methods[0] || 'equal'
+  )
+  const [rebalanceFreq, setRebalanceFreq] = useState<'daily' | 'weekly' | 'biweekly' | 'monthly'>('monthly')
+  const [regimeTilts, setRegimeTilts] = useState(true)
+  const [targetVol, setTargetVol] = useState('0.12')
+  const [impactCoeff, setImpactCoeff] = useState('0.5')
+  const [initialCash, setInitialCash] = useState('1000000')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<QuantBacktestResponse | null>(null)
+
+  const toggleStrategy = (id: string) => {
+    setSelectedStrategies((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
+  }
+
+  const handleRun = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedStrategies.length) {
+      setError('Select at least one strategy sleeve.')
+      return
+    }
+    const cash = Number.parseFloat(initialCash)
+    const vol = Number.parseFloat(targetVol)
+    const impact = Number.parseFloat(impactCoeff)
+    if (!Number.isFinite(cash) || cash <= 0) {
+      setError('Initial capital must be a positive number.')
+      return
+    }
+    if (!Number.isFinite(vol) || vol < 0.02 || vol > 1) {
+      setError('Target annualized volatility must be between 0.02 and 1.00.')
+      return
+    }
+    if (!Number.isFinite(impact) || impact < 0 || impact > 5) {
+      setError('Square-root impact coefficient must be between 0 and 5.')
+      return
+    }
+    const parsedSymbols = parseSymbols(customSymbols)
+    if (parsedSymbols.length > MAX_CUSTOM_SYMBOLS) {
+      setError(`Custom symbol lists are capped at ${MAX_CUSTOM_SYMBOLS} tickers.`)
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await QUANT_API.runBacktest({
+        ...(parsedSymbols.length ? { symbols: parsedSymbols } : { universe }),
+        period,
+        strategies: selectedStrategies,
+        allocation_method: allocationMethod,
+        rebalance_freq: rebalanceFreq,
+        regime_tilts: regimeTilts,
+        target_vol: vol,
+        initial_cash: cash,
+        impact_coeff: impact,
+      })
+      setResult(res)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Multi-strategy backtest failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const sleeveNames = result?.sleeve_attribution ? Object.keys(result.sleeve_attribution.sleeves) : []
+  const sortedWeights = result
+    ? Object.entries(result.latest_weights).sort((a, b) => b[1] - a[1])
+    : []
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <BarChart3 className="h-4 w-4 text-primary" />
+            Multi-Strategy Portfolio Backtest &amp; Attribution Studio
+          </CardTitle>
+          <CardDescription>
+            Causal t-close signal to t+1 open execution with lot rounding, CN T+1/limit-lock rules, square-root market impact, and sleeve diversification attribution.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleRun} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-universe">Preset Universe</Label>
+                <select
+                  id="ms-universe"
+                  value={universe}
+                  onChange={(e) => setUniverse(e.target.value)}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  {Object.values(catalog.universes).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.market.toUpperCase()})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-symbols">Custom Symbols (optional)</Label>
+                <Input
+                  id="ms-symbols"
+                  placeholder="XLK, XLF, TLT, GLD..."
+                  value={customSymbols}
+                  onChange={(e) => setCustomSymbols(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-allocator">Meta-Allocator</Label>
+                <select
+                  id="ms-allocator"
+                  value={allocationMethod}
+                  onChange={(e) => setAllocationMethod(e.target.value)}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  {catalog.allocation_methods.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-freq">Rebalance Cadence</Label>
+                <select
+                  id="ms-freq"
+                  value={rebalanceFreq}
+                  onChange={(e) =>
+                    setRebalanceFreq(e.target.value as 'daily' | 'weekly' | 'biweekly' | 'monthly')
+                  }
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="weekly">Weekly</option>
+                  <option value="biweekly">Biweekly</option>
+                  <option value="monthly">Monthly</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-period">History Window</Label>
+                <select
+                  id="ms-period"
+                  value={period}
+                  onChange={(e) => setPeriod(e.target.value as '6mo' | '1y' | '2y' | '5y')}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="1y">1 Year</option>
+                  <option value="2y">2 Years</option>
+                  <option value="5y">5 Years</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-cash">Initial Capital</Label>
+                <Input
+                  id="ms-cash"
+                  type="number"
+                  min={10000}
+                  step={10000}
+                  value={initialCash}
+                  onChange={(e) => setInitialCash(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-vol">Target Volatility (ann.)</Label>
+                <Input
+                  id="ms-vol"
+                  type="number"
+                  min={0.02}
+                  max={1}
+                  step={0.01}
+                  value={targetVol}
+                  onChange={(e) => setTargetVol(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-impact">Market Impact Coeff (Y)</Label>
+                <Input
+                  id="ms-impact"
+                  type="number"
+                  min={0}
+                  max={5}
+                  step={0.1}
+                  value={impactCoeff}
+                  onChange={(e) => setImpactCoeff(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium leading-none">
+                  Strategy Sleeves ({selectedStrategies.length} active)
+                </span>
+                <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={regimeTilts}
+                    onChange={(e) => setRegimeTilts(e.target.checked)}
+                  />
+                  Apply smooth market-regime tilts
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {catalog.strategies.map((s) => {
+                  const active = selectedStrategies.includes(s.id)
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => toggleStrategy(s.id)}
+                      title={s.description}
+                      aria-pressed={active}
+                      className={`px-3 py-1.5 rounded-md text-xs border transition-colors ${
+                        active
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-background text-muted-foreground border-border hover:bg-muted'
+                      }`}
+                    >
+                      {s.name}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {error && (
+              <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {error}
+              </div>
+            )}
+
+            <Button type="submit" disabled={loading}>
+              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+              Run Portfolio Backtest
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      {result && (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {[
+              { label: 'Total Return', value: fmtPct(result.metrics.total_return, 2) },
+              { label: 'CAGR', value: fmtPct(result.metrics.cagr, 2) },
+              { label: 'Sharpe', value: fmtNum(result.metrics.sharpe, 2) },
+              { label: 'Sortino', value: fmtNum(result.metrics.sortino, 2) },
+              { label: 'Max Drawdown', value: fmtPct(result.metrics.max_drawdown, 2) },
+              {
+                label: 'Diversification',
+                value:
+                  result.sleeve_attribution?.diversification_ratio != null
+                    ? `${result.sleeve_attribution.diversification_ratio.toFixed(2)}x`
+                    : '—',
+              },
+            ].map((kpi) => (
+              <Card key={kpi.label}>
+                <CardContent className="p-4">
+                  <div className="text-xs text-muted-foreground">{kpi.label}</div>
+                  <div className="mt-1 text-xl font-bold font-mono text-foreground">{kpi.value}</div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <Card>
+            <CardContent className="p-6 space-y-6">
+              <EquityBenchmarkChart data={result.equity_curve} />
+              <DrawdownChart data={result.equity_curve} />
+              {result.sleeve_weights_history.length > 0 && (
+                <SleeveWeightsChart
+                  history={result.sleeve_weights_history}
+                  sleeveNames={sleeveNames}
+                />
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {result.sleeve_attribution && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Sleeve Attribution</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <table className="w-full text-xs">
+                      <thead className="bg-muted/50">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-medium">Sleeve</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Avg Wt</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Ann Ret</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Ann Vol</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Sharpe</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Contrib</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Object.entries(result.sleeve_attribution.sleeves).map(([name, s]) => (
+                          <tr key={name} className="border-t border-border">
+                            <td className="px-3 py-2 font-medium text-foreground">{name}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{fmtPct(s.avg_weight, 1)}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{fmtPct(s.annualized_return, 2)}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{fmtPct(s.annualized_volatility, 2)}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{fmtNum(s.sharpe, 2)}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">
+                              {fmtPct(s.cumulative_return_contribution, 2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <CorrelationMatrixTable
+                    matrix={result.sleeve_attribution.correlation_matrix}
+                    title="Sleeve Return Correlation"
+                  />
+                </CardContent>
+              </Card>
+            )}
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Friction Decomposition &amp; Latest Weights</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-md border border-border p-3">
+                    <div className="text-muted-foreground">Commission &amp; Tax</div>
+                    <div className="mt-1 text-sm font-mono font-semibold">
+                      {result.cost_attribution.total_commission_and_tax.toLocaleString(undefined, {
+                        maximumFractionDigits: 2,
+                      })}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-border p-3">
+                    <div className="text-muted-foreground">Slippage + Impact</div>
+                    <div className="mt-1 text-sm font-mono font-semibold">
+                      {(
+                        result.cost_attribution.total_slippage_cost +
+                        result.cost_attribution.total_impact_cost
+                      ).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-border p-3">
+                    <div className="text-muted-foreground">Total Friction Drag</div>
+                    <div className="mt-1 text-sm font-mono font-semibold">
+                      {result.cost_attribution.friction_bps_of_initial_equity.toFixed(1)} bps
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-border p-3">
+                    <div className="text-muted-foreground">Executed / Blocked</div>
+                    <div className="mt-1 text-sm font-mono font-semibold">
+                      {result.trades_total} sides / {result.blocked_orders_total} blocked
+                    </div>
+                  </div>
+                </div>
+
+                {sortedWeights.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Latest Realized Weights
+                    </h4>
+                    <div className="flex flex-wrap gap-1.5">
+                      {sortedWeights.map(([sym, wt]) => (
+                        <Badge key={sym} variant="secondary" className="font-mono">
+                          {sym} {(wt * 100).toFixed(1)}%
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-md bg-muted/40 p-3 text-xs font-mono text-muted-foreground space-y-1">
+                  <div>
+                    SHA-256:{' '}
+                    <span className="text-foreground break-all">
+                      {String(result.manifest.data_sha256 || '—')}
+                    </span>
+                  </div>
+                  <div>
+                    Commit: <span className="text-foreground">{String(result.manifest.code_commit || '—')}</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

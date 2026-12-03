@@ -1,0 +1,574 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { AlertTriangle, Loader2, Play, RotateCcw, Shield } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  QUANT_API,
+  type OMSAccount,
+  type OMSAccountDetail,
+  type OMSRebalanceResponse,
+  type QuantCatalog,
+} from '@/lib/quant-api'
+import { EquityBenchmarkChart } from './QuantCharts'
+import { fmtMoney, fmtPct } from './format'
+
+const ACCOUNT_MARKETS: ReadonlyArray<{ value: 'us' | 'cn' | 'hk'; label: string }> = [
+  { value: 'us', label: 'US' },
+  { value: 'cn', label: 'CN A-Share' },
+  { value: 'hk', label: 'HK' },
+]
+
+const MARKET_CURRENCY: Record<string, string> = { us: 'USD', cn: 'CNY', hk: 'HKD' }
+
+const NAV_TABLE_ROWS = 20
+const FILLS_TABLE_ROWS = 20
+const TARGET_WEIGHT_CHIPS = 12
+
+function describeError(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback
+}
+
+function todayLocalIso(): string {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+}
+
+function pnlClass(value: number): string {
+  return value >= 0 ? 'text-green-600' : 'text-red-600'
+}
+
+export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
+  const universeIds = Object.keys(catalog.universes)
+  const [accounts, setAccounts] = useState<OMSAccount[]>([])
+  const [selectedId, setSelectedId] = useState('')
+  const [detail, setDetail] = useState<OMSAccountDetail | null>(null)
+  const [loadingAccounts, setLoadingAccounts] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [lastReport, setLastReport] = useState<OMSRebalanceResponse | null>(null)
+
+  const [newAcctId, setNewAcctId] = useState('')
+  const [newAcctName, setNewAcctName] = useState('')
+  const [newAcctCash, setNewAcctCash] = useState('1000000')
+  const [newAcctMarket, setNewAcctMarket] = useState<(typeof ACCOUNT_MARKETS)[number]['value']>('us')
+
+  const [rebalanceId, setRebalanceId] = useState('')
+  const [universe, setUniverse] = useState(universeIds[0] ?? '')
+  const [allocationMethod, setAllocationMethod] = useState(
+    catalog.allocation_methods.includes('risk_parity')
+      ? 'risk_parity'
+      : (catalog.allocation_methods[0] ?? 'equal')
+  )
+
+  // The idempotency key defaults to today's date, set after mount: deriving it during
+  // render would make the server and browser markup disagree around midnight.
+  useEffect(() => {
+    setRebalanceId(`reb-${todayLocalIso()}`)
+  }, [])
+
+  const loadDetail = useCallback(async (accountId: string) => {
+    const fresh = await QUANT_API.getAccountDetail(accountId)
+    setDetail(fresh)
+  }, [])
+
+  const refreshAccounts = useCallback(
+    async (preferId?: string) => {
+      setLoadingAccounts(true)
+      try {
+        const { accounts: list } = await QUANT_API.listAccounts()
+        setAccounts(list)
+        const targetId =
+          preferId && list.some((a) => a.account_id === preferId)
+            ? preferId
+            : (list[0]?.account_id ?? '')
+        setSelectedId(targetId)
+        if (targetId) {
+          await loadDetail(targetId)
+        } else {
+          setDetail(null)
+        }
+      } finally {
+        setLoadingAccounts(false)
+      }
+    },
+    [loadDetail]
+  )
+
+  useEffect(() => {
+    void refreshAccounts().catch((err: unknown) =>
+      setError(describeError(err, 'Failed to load paper accounts'))
+    )
+  }, [refreshAccounts])
+
+  // Serializes every ledger write from this panel: one in-flight request at a time,
+  // with a single error surface so a failure is never swallowed.
+  const runBusy = useCallback(async (task: () => Promise<void>, fallback: string) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await task()
+    } catch (err) {
+      setError(describeError(err, fallback))
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const handleSelectAccount = (accountId: string) => {
+    setSelectedId(accountId)
+    setLastReport(null)
+    setError(null)
+    void loadDetail(accountId).catch((err: unknown) =>
+      setError(describeError(err, 'Failed to fetch account details'))
+    )
+  }
+
+  const handleCreateAccount = (e: React.FormEvent) => {
+    e.preventDefault()
+    const cash = Number.parseFloat(newAcctCash)
+    if (!newAcctId.trim() || !newAcctName.trim() || !Number.isFinite(cash) || cash <= 0) {
+      setError('Account ID, name, and positive initial cash are required.')
+      return
+    }
+    void runBusy(async () => {
+      const created = await QUANT_API.createAccount({
+        account_id: newAcctId.trim(),
+        name: newAcctName.trim(),
+        initial_cash: cash,
+        market: newAcctMarket,
+      })
+      await refreshAccounts(created.account_id)
+    }, 'Failed to create paper account')
+  }
+
+  const handleToggleKillSwitch = () => {
+    if (!detail) return
+    const nextActive = !detail.account.kill_switch_active
+    void runBusy(async () => {
+      const updated = await QUANT_API.setKillSwitch(detail.account.account_id, nextActive)
+      setDetail((prev) => (prev ? { ...prev, account: updated } : prev))
+      setAccounts((prev) =>
+        prev.map((a) => (a.account_id === updated.account_id ? updated : a))
+      )
+    }, 'Failed to update the kill switch')
+  }
+
+  const handleRebalance = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!detail) return
+    const rebalanceKey = rebalanceId.trim()
+    if (!rebalanceKey) {
+      setError('Provide an idempotent rebalance ID.')
+      return
+    }
+    const accountId = detail.account.account_id
+    void runBusy(async () => {
+      const report = await QUANT_API.rebalanceAccount(accountId, {
+        rebalance_id: rebalanceKey,
+        universe,
+        strategies: catalog.strategies.map((s) => s.id),
+        allocation_method: allocationMethod,
+        regime_tilts: true,
+        target_vol: 0.12,
+      })
+      setLastReport(report)
+      await loadDetail(accountId)
+    }, 'Rebalance execution failed')
+  }
+
+  const activeAccount = detail?.account ?? null
+  const currency = activeAccount
+    ? (MARKET_CURRENCY[activeAccount.market] ?? activeAccount.market.toUpperCase())
+    : ''
+  const navSeries =
+    detail?.nav_history.map((snap) => ({ date: snap.as_of, equity: snap.equity })) ?? []
+  const navRows = (detail?.nav_history ?? []).slice(-NAV_TABLE_ROWS).reverse()
+  const fillRows = (detail?.fills ?? []).slice(0, FILLS_TABLE_ROWS)
+  const targetChips = Object.entries(lastReport?.target_weights ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, TARGET_WEIGHT_CHIPS)
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Shield className="h-4 w-4 text-primary" />
+              Paper Trading Accounts
+            </CardTitle>
+            <CardDescription>
+              SQLite-persisted OMS accounts with a pre-trade risk gate and idempotent order
+              tracking. Simulated fills only — no real orders are routed.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-medium leading-none">
+                Existing accounts ({accounts.length})
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  refreshAccounts(selectedId).catch((err: unknown) =>
+                    setError(describeError(err, 'Failed to load paper accounts'))
+                  )
+                }
+                disabled={loadingAccounts}
+              >
+                <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                Refresh
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {accounts.map((a) => (
+                <button
+                  key={a.account_id}
+                  type="button"
+                  onClick={() => handleSelectAccount(a.account_id)}
+                  aria-pressed={a.account_id === selectedId}
+                  className={`w-full text-left rounded-lg border p-3 transition-colors ${
+                    a.account_id === selectedId
+                      ? 'border-primary bg-primary/5'
+                      : 'border-border hover:bg-muted/50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-sm text-foreground">{a.name}</span>
+                    {/* phrasing content only: a block-level Badge would be invalid inside a button */}
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                        a.kill_switch_active
+                          ? 'border-transparent bg-destructive text-destructive-foreground'
+                          : 'border-transparent bg-secondary text-secondary-foreground'
+                      }`}
+                    >
+                      {a.market.toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground font-mono">
+                    <span>{a.account_id}</span>
+                    <span>NAV {fmtMoney(a.equity)}</span>
+                  </div>
+                </button>
+              ))}
+              {!loadingAccounts && accounts.length === 0 && (
+                <p className="text-xs text-muted-foreground">No paper accounts yet. Create one below.</p>
+              )}
+            </div>
+
+            <form onSubmit={handleCreateAccount} className="space-y-3 border-t border-border pt-4">
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Create paper account
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  aria-label="Account ID"
+                  placeholder="Account ID, e.g. desk-us-1"
+                  value={newAcctId}
+                  onChange={(e) => setNewAcctId(e.target.value)}
+                />
+                <select
+                  aria-label="Market"
+                  value={newAcctMarket}
+                  onChange={(e) =>
+                    setNewAcctMarket(e.target.value as (typeof ACCOUNT_MARKETS)[number]['value'])
+                  }
+                  className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  {ACCOUNT_MARKETS.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Input
+                aria-label="Account Name"
+                placeholder="Desk name"
+                value={newAcctName}
+                onChange={(e) => setNewAcctName(e.target.value)}
+              />
+              <Input
+                aria-label="Initial Cash"
+                type="number"
+                min={10000}
+                step={10000}
+                value={newAcctCash}
+                onChange={(e) => setNewAcctCash(e.target.value)}
+              />
+              <Button type="submit" variant="secondary" className="w-full" disabled={busy}>
+                Create Account
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <div className="lg:col-span-2 space-y-6">
+          {error && (
+            <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </div>
+          )}
+
+          {activeAccount && detail && (
+            <>
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <CardTitle className="text-base">{activeAccount.name}</CardTitle>
+                      <CardDescription>
+                        Account ID: {activeAccount.account_id} · Market:{' '}
+                        {activeAccount.market.toUpperCase()}
+                      </CardDescription>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={activeAccount.kill_switch_active ? 'default' : 'destructive'}
+                      size="sm"
+                      disabled={busy}
+                      onClick={handleToggleKillSwitch}
+                    >
+                      <AlertTriangle className="h-4 w-4 mr-1.5" />
+                      {activeAccount.kill_switch_active ? 'Release Kill Switch' : 'Activate Kill Switch'}
+                    </Button>
+                  </div>
+                  {activeAccount.kill_switch_active && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="destructive">Kill switch active</Badge>
+                      <span className="text-xs text-muted-foreground">
+                        The pre-trade gate blocks buys; risk-reducing sells remain permitted.
+                      </span>
+                    </div>
+                  )}
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {[
+                      { label: `Total Equity (${currency})`, value: fmtMoney(activeAccount.equity) },
+                      { label: `Available Cash (${currency})`, value: fmtMoney(activeAccount.cash) },
+                      { label: `Peak Equity (${currency})`, value: fmtMoney(activeAccount.peak_equity) },
+                      { label: 'Drawdown', value: fmtPct(activeAccount.drawdown, 2) },
+                    ].map((stat) => (
+                      <div key={stat.label} className="rounded-md border border-border p-3">
+                        <div className="text-xs text-muted-foreground">{stat.label}</div>
+                        <div className="mt-1 text-base font-bold font-mono text-foreground">{stat.value}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={handleRebalance} className="rounded-lg border border-border p-4 space-y-3">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Multi-strategy signal rebalance
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <Label htmlFor="oms-rebid">Idempotent Rebalance ID</Label>
+                        <Input
+                          id="oms-rebid"
+                          value={rebalanceId}
+                          onChange={(e) => setRebalanceId(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="oms-univ">Signal Universe</Label>
+                        <select
+                          id="oms-univ"
+                          value={universe}
+                          onChange={(e) => setUniverse(e.target.value)}
+                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        >
+                          {Object.values(catalog.universes).map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="oms-alloc">Meta-Allocator</Label>
+                        <select
+                          id="oms-alloc"
+                          value={allocationMethod}
+                          onChange={(e) => setAllocationMethod(e.target.value)}
+                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        >
+                          {catalog.allocation_methods.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <Button type="submit" disabled={busy}>
+                      {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+                      Execute Signal Rebalance
+                    </Button>
+                  </form>
+
+                  {lastReport && (
+                    <div role="status" className="rounded-lg border border-border bg-muted/30 p-3 space-y-2 text-xs">
+                      <div className="font-semibold text-foreground">
+                        Rebalance {lastReport.rebalance_id}: {lastReport.fills.length} filled,{' '}
+                        {lastReport.rejected.length} blocked by the pre-trade risk gate
+                      </div>
+                      {targetChips.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {targetChips.map(([sym, wt]) => (
+                            <Badge key={sym} variant="secondary" className="font-mono">
+                              {sym} {(wt * 100).toFixed(1)}%
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                      {lastReport.rejected.map((rej) => (
+                        <div key={rej.client_order_id} className="text-destructive font-mono">
+                          BLOCKED {rej.side.toUpperCase()} {rej.shares} {rej.symbol}:{' '}
+                          {rej.violations.join('; ')}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Open Positions &amp; Execution Ledger</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <table className="w-full text-xs">
+                      <thead className="bg-muted/50">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-medium">Symbol</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Shares</th>
+                          <th className="px-2.5 py-2 text-right font-medium">T+1 Locked</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Avg Cost</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Last Price</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Mkt Value</th>
+                          <th className="px-2.5 py-2 text-right font-medium">Unrealized PnL</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeAccount.positions.map((pos) => (
+                          <tr key={pos.symbol} className="border-t border-border">
+                            <td className="px-3 py-2 font-medium font-mono">{pos.symbol}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{pos.shares}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{pos.bought_today}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{pos.avg_cost.toFixed(2)}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{pos.last_price.toFixed(2)}</td>
+                            <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(pos.market_value)}</td>
+                            <td className={`px-2.5 py-2 text-right font-mono ${pnlClass(pos.unrealized_pnl)}`}>
+                              {pos.unrealized_pnl >= 0 ? '+' : ''}
+                              {fmtMoney(pos.unrealized_pnl)}
+                            </td>
+                          </tr>
+                        ))}
+                        {activeAccount.positions.length === 0 && (
+                          <tr>
+                            <td colSpan={7} className="px-3 py-4 text-center text-muted-foreground">
+                              100% cash — no open positions.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {navSeries.length >= 2 && (
+                    <>
+                      <EquityBenchmarkChart data={navSeries} title="Paper Account NAV History" />
+                      <div className="overflow-x-auto rounded-lg border border-border">
+                        <table className="w-full text-xs">
+                          <thead className="bg-muted/50">
+                            <tr>
+                              <th className="px-3 py-2 text-left font-medium">As of</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Equity</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Cash</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Mkt Value</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Drawdown</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Daily Ret</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Positions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {navRows.map((snap) => (
+                              <tr key={snap.as_of} className="border-t border-border">
+                                <td className="px-3 py-2 font-mono">{snap.as_of}</td>
+                                <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.equity)}</td>
+                                <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.cash)}</td>
+                                <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.market_value)}</td>
+                                <td className="px-2.5 py-2 text-right font-mono">{fmtPct(snap.drawdown, 2)}</td>
+                                <td className={`px-2.5 py-2 text-right font-mono ${pnlClass(snap.daily_return ?? 0)}`}>
+                                  {fmtPct(snap.daily_return, 2)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono">{snap.positions_count}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+
+                  {fillRows.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Recent fills (showing {fillRows.length} of {detail.fills.length})
+                      </h4>
+                      <div className="overflow-x-auto rounded-lg border border-border">
+                        <table className="w-full text-xs">
+                          <thead className="bg-muted/50">
+                            <tr>
+                              <th className="px-3 py-2 text-left font-medium">Rebalance</th>
+                              <th className="px-3 py-2 text-left font-medium">Symbol</th>
+                              <th className="px-2.5 py-2 text-left font-medium">Side</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Shares</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Fill Price</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Friction</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Realized PnL</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {fillRows.map((f) => (
+                              <tr key={f.client_order_id} className="border-t border-border">
+                                <td className="px-3 py-2 font-mono text-muted-foreground">
+                                  {f.rebalance_id ?? '—'}
+                                </td>
+                                <td className="px-3 py-2 font-medium font-mono">{f.symbol}</td>
+                                <td className="px-2.5 py-2 uppercase font-mono">{f.side}</td>
+                                <td className="px-2.5 py-2 text-right font-mono">{f.shares}</td>
+                                <td className="px-2.5 py-2 text-right font-mono">{f.fill_price.toFixed(2)}</td>
+                                <td className="px-2.5 py-2 text-right font-mono">
+                                  {(f.commission_and_tax + f.slippage_cost + f.impact_cost).toFixed(2)}
+                                </td>
+                                <td className={`px-2.5 py-2 text-right font-mono ${pnlClass(f.realized_pnl)}`}>
+                                  {f.realized_pnl >= 0 ? '+' : ''}
+                                  {fmtMoney(f.realized_pnl)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
