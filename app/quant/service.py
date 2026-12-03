@@ -1,0 +1,438 @@
+"""Service facade orchestrating multi-factor research, backtesting, walk-forward, and OMS signals.
+
+Keeps FastAPI route handlers thin and enforces strict RFC-8259 JSON sanitization
+(replacing NaN/Inf floats and NumPy/Pandas types before serialization).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, is_dataclass
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from app.quant.backtest.engine import PortfolioBacktestConfig, backtest_multi_strategy
+from app.quant.backtest.walkforward import (
+    CandidateFactory,
+    PurgedWalkForwardConfig,
+    run_purged_walk_forward,
+)
+from app.quant.data.loader import PRESET_UNIVERSES
+from app.quant.data.panel import MarketPanel, RebalanceFreq
+from app.quant.factors.evaluation import evaluate_factor, factor_correlation_matrix
+from app.quant.factors.library import DEFAULT_REGISTRY, compute_factors
+from app.quant.strategies.allocator import (
+    AllocationMethod,
+    MultiStrategyAllocator,
+    run_multi_strategy_schedule,
+)
+from app.quant.strategies.base import Strategy
+from app.quant.strategies.cross_sectional import CrossSectionalFactorStrategy
+from app.quant.strategies.defensive import DefensiveRiskStrategy
+from app.quant.strategies.mean_reversion import MeanReversionStrategy
+from app.quant.strategies.time_series import DualMomentumStrategy
+
+ALLOCATION_METHODS: tuple[AllocationMethod, ...] = (
+    "equal",
+    "inv_vol",
+    "risk_parity",
+    "hrp",
+    "static",
+)
+
+STRATEGY_CATALOG: dict[str, dict[str, str]] = {
+    "cross_sectional": {
+        "id": "cross_sectional",
+        "name": "Cross-Sectional Multi-Factor",
+        "family": "cross_sectional",
+        "description": "Purged multi-factor alpha (momentum, low volatility, trend, liquidity) with sector neutralization and inverse-volatility sizing.",
+    },
+    "dual_momentum": {
+        "id": "dual_momentum",
+        "name": "Dual Momentum (Time-Series + Relative)",
+        "family": "time_series",
+        "description": "Multi-horizon excess-return trend gate with top-K relative strength selection and volatility targeting; retreats to cash in bear markets.",
+    },
+    "mean_reversion": {
+        "id": "mean_reversion",
+        "name": "Trend-Gated Mean Reversion",
+        "family": "mean_reversion",
+        "description": "Short-term pullback z-score filtered by long-term uptrend and graded market-regime exposure scaling.",
+    },
+    "defensive": {
+        "id": "defensive",
+        "name": "Defensive Risk Parity / HRP",
+        "family": "defensive",
+        "description": "Ledoit-Wolf shrinkage covariance with Hierarchical Risk Parity and ex-ante volatility targeting for downside resilience.",
+    },
+}
+
+
+def sanitize_json(value: Any) -> Any:
+    """Recursively convert NumPy/Pandas/dataclass values to strict JSON primitives."""
+    if value is None or isinstance(value, bool | str | int):
+        return value
+    if isinstance(value, float):
+        return value if np.isfinite(value) else None
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        f = float(value)
+        return f if np.isfinite(f) else None
+    if isinstance(value, pd.Timestamp):
+        return value.strftime("%Y-%m-%d")
+    if isinstance(value, np.ndarray):
+        return [sanitize_json(v) for v in value.tolist()]
+    if isinstance(value, pd.Series):
+        return {str(k): sanitize_json(v) for k, v in value.items()}
+    if isinstance(value, pd.DataFrame):
+        return {
+            str(r): {str(c): sanitize_json(value.loc[r, c]) for c in value.columns}
+            for r in value.index
+        }
+    if is_dataclass(value) and not isinstance(value, type):
+        return sanitize_json(asdict(value))
+    if isinstance(value, dict):
+        return {str(k): sanitize_json(v) for k, v in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [sanitize_json(v) for v in value]
+    return value
+
+
+def get_quant_catalog() -> dict[str, Any]:
+    """Return available factors, strategies, meta-allocation methods, and preset universes."""
+    factors = [
+        {
+            "name": spec.name,
+            "family": spec.category,
+            "min_bars": spec.min_bars,
+            "description": spec.description,
+        }
+        for spec in DEFAULT_REGISTRY.specs()
+    ]
+    universes = {
+        uid: {
+            "id": u.id,
+            "name": u.name,
+            "market": u.market,
+            "description": u.description,
+            "benchmark": u.benchmark,
+            "symbols": list(u.symbols),
+            "sectors": dict(u.sectors),
+        }
+        for uid, u in PRESET_UNIVERSES.items()
+    }
+    return {
+        "factors": factors,
+        "strategies": list(STRATEGY_CATALOG.values()),
+        "allocation_methods": list(ALLOCATION_METHODS),
+        "universes": universes,
+    }
+
+
+def build_strategy(strategy_id: str) -> Strategy:
+    """Instantiate one of the built-in low-frequency strategies by catalog key."""
+    key = strategy_id.strip().lower()
+    if key == "cross_sectional":
+        return CrossSectionalFactorStrategy(name="cross_sectional")
+    if key == "dual_momentum":
+        return DualMomentumStrategy(name="dual_momentum")
+    if key == "mean_reversion":
+        return MeanReversionStrategy(name="mean_reversion")
+    if key == "defensive":
+        return DefensiveRiskStrategy(name="defensive")
+    raise ValueError(f"Unknown strategy {strategy_id!r}. Available: {sorted(STRATEGY_CATALOG)}")
+
+
+def build_allocator(
+    strategy_ids: Sequence[str],
+    *,
+    allocation_method: AllocationMethod = "risk_parity",
+    regime_tilts: bool = True,
+    target_vol: float | None = 0.12,
+    max_single_weight: float = 0.25,
+    max_sector_weight: float | None = 0.40,
+) -> MultiStrategyAllocator:
+    """Build a ``MultiStrategyAllocator`` from catalog strategy IDs."""
+    deduped = list(dict.fromkeys(s.strip().lower() for s in strategy_ids if s.strip()))
+    if not deduped:
+        raise ValueError("At least one strategy must be selected")
+    strategies = [build_strategy(sid) for sid in deduped]
+    return MultiStrategyAllocator(
+        strategies=strategies,
+        method=allocation_method,
+        regime_tilts=regime_tilts,
+        target_vol=target_vol,
+        max_single_weight=max_single_weight,
+        max_sector_weight=max_sector_weight,
+    )
+
+
+def evaluate_factors_on_panel(
+    panel: MarketPanel,
+    *,
+    factor_names: Sequence[str] | None = None,
+    horizons: Sequence[int] = (1, 5, 10, 20),
+    n_quantiles: int = 5,
+    neutralize_sectors: bool = True,
+    rebalance_freq: RebalanceFreq | None = None,
+) -> dict[str, Any]:
+    """Compute factors, run Alphalens multi-horizon evaluation, and compute correlation matrix."""
+    selected = list(factor_names) if factor_names else list(DEFAULT_REGISTRY.names())
+    computed = compute_factors(
+        panel,
+        names=selected,
+        preprocess=True,
+        neutralize_sectors=neutralize_sectors,
+    )
+    tearsheets: dict[str, Any] = {}
+    for name, df in computed.items():
+        raw = evaluate_factor(
+            df,
+            panel,
+            horizons=horizons,
+            n_quantiles=n_quantiles,
+            rebalance_freq=rebalance_freq,
+            factor_name=name,
+        )
+        tearsheets[name] = {
+            "factor_name": raw["factor_name"],
+            "execution": raw["execution"],
+            "rebalance_freq": raw["rebalance_freq"],
+            "evaluated_dates": raw["evaluated_dates"],
+            "mean_coverage": raw["mean_coverage"],
+            "turnover": raw["turnover"],
+            "horizons": {str(h): payload for h, payload in raw["by_horizon"].items()},
+        }
+
+    corr_df = factor_correlation_matrix(computed)
+    return sanitize_json(
+        {
+            "tearsheets": tearsheets,
+            "correlation_matrix": corr_df,
+        }
+    )
+
+
+def run_backtest_on_panel(
+    panel: MarketPanel,
+    *,
+    strategy_ids: Sequence[str],
+    allocation_method: AllocationMethod = "risk_parity",
+    rebalance_freq: RebalanceFreq = "monthly",
+    regime_tilts: bool = True,
+    target_vol: float | None = 0.12,
+    initial_cash: float = 1_000_000.0,
+    impact_coeff: float = 0.5,
+    turnover_deadband: float = 0.01,
+    soft_drawdown: float | None = 0.10,
+    hard_drawdown: float | None = 0.20,
+    max_single_weight: float = 0.25,
+    max_sector_weight: float | None = 0.40,
+) -> dict[str, Any]:
+    """Run causal multi-strategy backtest and format a bounded JSON response."""
+    allocator = build_allocator(
+        strategy_ids,
+        allocation_method=allocation_method,
+        regime_tilts=regime_tilts,
+        target_vol=target_vol,
+        max_single_weight=max_single_weight,
+        max_sector_weight=max_sector_weight,
+    )
+    bt_cfg = PortfolioBacktestConfig(
+        initial_cash=initial_cash,
+        impact_coeff=impact_coeff,
+        turnover_deadband=turnover_deadband,
+        soft_drawdown=soft_drawdown,
+        hard_drawdown=hard_drawdown,
+    )
+    res = backtest_multi_strategy(panel, allocator, rebalance_freq=rebalance_freq, config=bt_cfg)
+
+    # Compute drawdown & normalized benchmark series for UI charting
+    eq = res.equity_curve
+    peak = eq.cummax().replace(0.0, np.nan)
+    dd = ((eq / peak) - 1.0).fillna(0.0)
+
+    bm_norm: pd.Series | None = None
+    if panel.benchmark_close is not None:
+        bm = panel.benchmark_close.reindex(eq.index).ffill()
+        first_valid = bm.dropna()
+        if not first_valid.empty and float(first_valid.iloc[0]) > 0:
+            bm_norm = (bm / float(first_valid.iloc[0])) * initial_cash
+
+    equity_points = []
+    for dt in eq.index:
+        point: dict[str, Any] = {
+            "date": dt.strftime("%Y-%m-%d"),
+            "equity": round(float(eq.loc[dt]), 2),
+            "cash": round(float(res.cash_series.loc[dt]), 2),
+            "return": round(float(res.daily_returns.loc[dt]), 6),
+            "drawdown": round(float(dd.loc[dt]), 6),
+            "turnover": round(float(res.turnover_series.loc[dt]), 6),
+        }
+        if bm_norm is not None and np.isfinite(bm_norm.loc[dt]):
+            point["benchmark"] = round(float(bm_norm.loc[dt]), 2)
+        equity_points.append(point)
+
+    latest_w = res.weights_history.iloc[-1]
+    latest_weights = {
+        str(sym): round(float(w), 6)
+        for sym, w in latest_w.items()
+        if np.isfinite(w) and abs(float(w)) > 1e-6
+    }
+
+    sleeve_weight_points: list[dict[str, Any]] = []
+    if res.sleeve_weights_history is not None and not res.sleeve_weights_history.empty:
+        for dt, row in res.sleeve_weights_history.iterrows():
+            entry: dict[str, Any] = {"date": pd.Timestamp(dt).strftime("%Y-%m-%d")}
+            for col in res.sleeve_weights_history.columns:
+                entry[str(col)] = round(float(row[col]), 6)
+            sleeve_weight_points.append(entry)
+
+    return sanitize_json(
+        {
+            "equity_curve": equity_points,
+            "metrics": res.metrics,
+            "cost_attribution": res.cost_attribution,
+            "sleeve_attribution": res.sleeve_attribution,
+            "sleeve_weights_history": sleeve_weight_points,
+            "latest_weights": latest_weights,
+            "trades": res.trades[-200:],
+            "trades_total": len(res.trades),
+            "blocked_orders": res.blocked_orders[-100:],
+            "blocked_orders_total": len(res.blocked_orders),
+            "manifest": res.manifest,
+        }
+    )
+
+
+def _candidate_factory(key: str) -> CandidateFactory:
+    clean = key.strip().lower()
+    if clean == "multi_risk_parity":
+        return lambda: build_allocator(
+            ["cross_sectional", "dual_momentum", "mean_reversion", "defensive"],
+            allocation_method="risk_parity",
+        )
+    if clean == "multi_hrp":
+        return lambda: build_allocator(
+            ["cross_sectional", "dual_momentum", "mean_reversion", "defensive"],
+            allocation_method="hrp",
+        )
+
+    def _make() -> Strategy:
+        return build_strategy(clean)
+
+    # Validate eagerly so invalid keys raise clear ValueError before running splits
+    _make()
+    return _make
+
+
+def run_walkforward_on_panel(
+    panel: MarketPanel,
+    *,
+    candidates: Sequence[str],
+    train_bars: int = 180,
+    test_bars: int = 60,
+    purge_bars: int = 5,
+    embargo_bars: int = 5,
+    expanding: bool = False,
+    rebalance_freq: RebalanceFreq = "monthly",
+    initial_cash: float = 1_000_000.0,
+    impact_coeff: float = 0.25,
+) -> dict[str, Any]:
+    """Execute purged & embargoed walk-forward selection and return OOS diagnostics + DSR."""
+    deduped = list(dict.fromkeys(c.strip().lower() for c in candidates if c.strip()))
+    if not deduped:
+        raise ValueError("At least one candidate strategy is required")
+
+    factories: dict[str, Callable[[], Strategy | MultiStrategyAllocator]] = {
+        name: _candidate_factory(name) for name in deduped
+    }
+    wf_cfg = PurgedWalkForwardConfig(
+        train_bars=train_bars,
+        test_bars=test_bars,
+        purge_bars=purge_bars,
+        embargo_bars=embargo_bars,
+        expanding=expanding,
+        rebalance_freq=rebalance_freq,
+    )
+    bt_cfg = PortfolioBacktestConfig(initial_cash=initial_cash, impact_coeff=impact_coeff)
+    res = run_purged_walk_forward(panel, factories, wf_config=wf_cfg, bt_config=bt_cfg)
+
+    oos_points = [
+        {
+            "date": dt.strftime("%Y-%m-%d"),
+            "equity": round(float(res.oos_equity.loc[dt]), 2),
+            "return": round(float(res.oos_returns.loc[dt]), 6),
+        }
+        for dt in res.oos_equity.index
+    ]
+    return sanitize_json(
+        {
+            "folds": res.folds,
+            "oos_equity": oos_points,
+            "oos_metrics": res.oos_metrics,
+            "configs_tested": res.configs_tested,
+            "trial_sharpes": res.trial_sharpes,
+            "deflated_sharpe": res.deflated_sharpe,
+            "is_vs_oos_degradation": res.is_vs_oos_degradation,
+        }
+    )
+
+
+def compute_live_target_weights(
+    panel: MarketPanel,
+    *,
+    strategy_ids: Sequence[str],
+    allocation_method: AllocationMethod = "risk_parity",
+    regime_tilts: bool = True,
+    target_vol: float | None = 0.12,
+    rebalance_freq: RebalanceFreq = "monthly",
+) -> tuple[dict[str, float], dict[str, float], dict[str, float], dict[str, float], dict[str, Any]]:
+    """Generate latest point-in-time target weights and market inputs for PaperOMS."""
+    allocator = build_allocator(
+        strategy_ids,
+        allocation_method=allocation_method,
+        regime_tilts=regime_tilts,
+        target_vol=target_vol,
+    )
+    sched = run_multi_strategy_schedule(allocator, panel, rebalance_freq=rebalance_freq)
+    latest_weights_series = sched.combined_weights.iloc[-1].fillna(0.0)
+    target_weights = {
+        str(sym): round(float(w), 6)
+        for sym, w in latest_weights_series.items()
+        if np.isfinite(w) and float(w) > 0.0
+    }
+
+    last_close = panel.close.ffill().iloc[-1]
+    prices = {
+        str(sym): float(px) for sym, px in last_close.items() if np.isfinite(px) and float(px) > 0.0
+    }
+    adv_series = panel.adv(window=20).ffill().iloc[-1]
+    adv_notional = {
+        str(sym): float(v) for sym, v in adv_series.items() if np.isfinite(v) and float(v) > 0.0
+    }
+    vol_series = panel.returns().rolling(20, min_periods=5).std().ffill().iloc[-1]
+    daily_vols = {
+        str(sym): float(v) for sym, v in vol_series.items() if np.isfinite(v) and float(v) > 0.0
+    }
+    latest_sleeves = (
+        {
+            str(k): round(float(v), 6)
+            for k, v in sched.sleeve_weights_history.iloc[-1].items()
+            if np.isfinite(v)
+        }
+        if not sched.sleeve_weights_history.empty
+        else {}
+    )
+    return (
+        target_weights,
+        prices,
+        adv_notional,
+        daily_vols,
+        {"sleeve_weights": latest_sleeves, "as_of_bar": panel.dates[-1].strftime("%Y-%m-%d")},
+    )

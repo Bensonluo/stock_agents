@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import agent, analysis, backtest, health, monitoring
+from app.api.routes import agent, analysis, backtest, health, monitoring, quant
 from app.api.routes import history as history_router
 from app.api.routes import monitor as monitor_router
 from app.api.routes import websocket as ws_router
@@ -124,6 +124,7 @@ app.include_router(backtest.router, prefix="/api/backtest", tags=["Backtest"])
 app.include_router(history_router.router, prefix="/api/history", tags=["History"])
 app.include_router(monitor_router.router, prefix="/api/monitor", tags=["Monitor"])
 app.include_router(monitoring.router, prefix="/api/monitoring", tags=["Monitoring"])
+app.include_router(quant.router, prefix="/api/quant", tags=["Quant"])
 app.include_router(ws_router.router, prefix="/api", tags=["WebSocket"])
 
 
@@ -142,6 +143,7 @@ async def root():
             "workflow_status": "/api/analysis/workflow/{thread_id}",
             "monitoring": "/api/monitoring/*",
             "backtest": "/api/backtest/*",
+            "quant": "/api/quant/*",
             "websocket": "/api/ws/monitoring",
         },
     }
