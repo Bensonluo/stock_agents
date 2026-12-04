@@ -1,5 +1,6 @@
 """Logging configuration for the application."""
 
+import inspect
 import logging
 import sys
 from typing import Any
@@ -33,9 +34,12 @@ class InterceptHandler(logging.Handler):
         except ValueError:
             level = record.levelno
 
-        # Find caller from where originated the logged message
-        frame, depth = logging.currentframe(), 2
-        while frame.f_code.co_filename == logging.__file__:
+        # Find the frame that logged the message: start at this one and step
+        # up for as long as the frame lies in the ``logging`` package. The
+        # first step is always taken; ``logging.currentframe()`` is the frame
+        # of ``emit`` itself, so a walk that starts there never leaves it.
+        frame, depth = inspect.currentframe(), 0
+        while frame and (depth == 0 or frame.f_code.co_filename == logging.__file__):
             frame = frame.f_back
             depth += 1
 
