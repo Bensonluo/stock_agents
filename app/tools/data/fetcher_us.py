@@ -15,6 +15,7 @@ from app.tools.data.fetcher_common import (
     _convert_to_yahoo_symbol,
     _period_to_days,
 )
+from app.tools.data.js_engine import run_with_js_engine
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -34,7 +35,8 @@ async def _sina_us_hist(symbol: str, period: str = DEFAULT_HISTORY_PERIOD) -> di
     def _fetch():
         import akshare as ak
 
-        df = ak.stock_us_daily(symbol=symbol, adjust="qfq")
+        # Sina decrypts its payload in V8, which only one thread may enter at a time.
+        df = run_with_js_engine(ak.stock_us_daily, symbol=symbol, adjust="qfq")
         if df is None or df.empty:
             return None
         dates = pd.to_datetime(df["date"]).dt.strftime("%Y-%m-%d")

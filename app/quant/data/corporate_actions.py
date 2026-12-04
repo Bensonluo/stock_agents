@@ -23,7 +23,6 @@ import datetime
 import logging
 import math
 import re
-import threading
 import time
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -35,6 +34,7 @@ from app.quant.execution.corporate_actions import (
     CorporateActionEvent,
     coalesce_corporate_actions,
 )
+from app.tools.data.js_engine import run_with_js_engine
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +43,6 @@ _HK_CODE_RE = re.compile(r"^(\d{4,5})\.HK$", re.IGNORECASE)
 _CA_CACHE_TTL_SECONDS = 6 * 3600
 _CA_CACHE_MAX_ENTRIES = 256
 _CA_CACHE: dict[tuple[str, str, str], tuple[float, list[CorporateActionEvent]]] = {}
-# AkShare's CNINFO endpoint invokes py_mini_racer (V8), whose address pool aborts
-# the process if initialized or entered concurrently from multiple worker threads.
-_CNINFO_LOCK = threading.RLock()
 
 CorporateActionsFetcher = Callable[..., Any]
 
@@ -240,10 +237,10 @@ def parse_cninfo_actions(
 
 
 def _default_cninfo_fetch(cn_code: str) -> pd.DataFrame:
-    with _CNINFO_LOCK:
-        import akshare as ak
+    import akshare as ak
 
-        return ak.stock_dividend_cninfo(symbol=cn_code)
+    # CNINFO signs its request in V8, which only one thread may enter at a time.
+    return run_with_js_engine(ak.stock_dividend_cninfo, symbol=cn_code)
 
 
 def _default_yfinance_fetch(yf_symbol: str) -> pd.DataFrame:
@@ -309,8 +306,7 @@ async def fetch_corporate_actions(
                 try:
 
                     def _serialized_cninfo(code: str = cn_code) -> pd.DataFrame:
-                        with _CNINFO_LOCK:
-                            return cn_loader(code)
+                        return run_with_js_engine(cn_loader, code)
 
                     frame = await asyncio.to_thread(_serialized_cninfo)
                     events = parse_cninfo_actions(
