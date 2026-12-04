@@ -372,9 +372,18 @@ async def fetch_stock_data(symbol: str) -> dict[str, Any] | None:
     return None
 
 
-async def fetch_historical(symbol: str, period: str = DEFAULT_HISTORY_PERIOD) -> dict[str, Any]:
-    """Fetch historical prices with fallback."""
-    cache_key = f"hist_{symbol}_{period}"
+async def fetch_historical(
+    symbol: str, period: str = DEFAULT_HISTORY_PERIOD, *, include_amount: bool = False
+) -> dict[str, Any]:
+    """Fetch historical prices with fallback.
+
+    ``include_amount`` adds ``amount``, the traded value of each bar in the
+    source currency, wherever the source reports it. The A-share volume of
+    this payload is in 手 (100-share lots), so close times volume is about
+    one hundredth of the traded value; a liquidity measure needs the exact
+    figure. The default payload keeps its shape.
+    """
+    cache_key = f"hist_{symbol}_{period}" + ("_amount" if include_amount else "")
     cached = _cache_get(cache_key)
     if cached:
         return cached
@@ -570,6 +579,7 @@ async def fetch_historical(symbol: str, period: str = DEFAULT_HISTORY_PERIOD) ->
                 "最高": "high",
                 "最低": "low",
                 "成交量": "volume",
+                "成交额": "amount",
             }
             df = df.rename(columns=col_map)
             result = {
@@ -582,6 +592,10 @@ async def fetch_historical(symbol: str, period: str = DEFAULT_HISTORY_PERIOD) ->
                 "close": df["close"].tolist(),
                 "volume": df["volume"].tolist() if "volume" in df else [],
             }
+            # Traded value, yuan on both the East Money and the Tencent side.
+            # Only a source that reports the column can pass it on.
+            if include_amount and "amount" in df:
+                result["amount"] = df["amount"].tolist()
             _cache_set(cache_key, result, ttl=60)
             return result
     except Exception as e:

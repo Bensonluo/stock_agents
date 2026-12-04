@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import app.quant.data.loader as loader_mod
 from app.quant.data.loader import PRESET_UNIVERSES, infer_market, load_market_panel
 
 
@@ -83,3 +84,30 @@ class TestUniverseLoader:
                 fetch_history_fn=_always_empty,
                 include_benchmark=False,
             )
+
+
+@pytest.mark.asyncio
+async def test_the_loader_asks_for_the_traded_value_of_each_bar(monkeypatch) -> None:
+    """A-share volume arrives in 手 (100-share lots): without the traded value
+    the panel's dollar volume is about one hundredth of the truth, and every
+    liquidity cap that reads it is a hundred times too small."""
+    calls: list[dict] = []
+
+    async def _spy(symbol: str, period: str = "2y", **kwargs) -> dict:
+        calls.append({"symbol": symbol, "period": period, **kwargs})
+        return _fake_history(symbol)
+
+    async def _no_benchmark(ticker: str) -> None:
+        return None
+
+    monkeypatch.setattr(loader_mod, "fetch_historical", _spy)
+
+    panel, _meta = await load_market_panel(
+        symbols=["600519", "600036"], fetch_benchmark_fn=_no_benchmark
+    )
+
+    assert sorted(panel.symbols) == ["600036", "600519"]
+    assert calls == [
+        {"symbol": "600519", "period": "2y", "include_amount": True},
+        {"symbol": "600036", "period": "2y", "include_amount": True},
+    ]

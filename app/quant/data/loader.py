@@ -157,6 +157,16 @@ def infer_market(symbols: Sequence[str]) -> MarketKind:
     return "mixed"
 
 
+async def _fetch_history_with_amount(symbol: str, period: str) -> dict[str, Any]:
+    """The default history fetch: with each bar's traded value.
+
+    A-share volume arrives in 手 (100-share lots). Without the traded value
+    the panel's dollar volume, and every liquidity cap that reads it, is
+    about one hundredth of the truth.
+    """
+    return await fetch_historical(symbol, period, include_amount=True)
+
+
 async def load_market_panel(
     *,
     universe: str | None = None,
@@ -213,7 +223,7 @@ async def load_market_panel(
             else benchmark_ticker_for(deduped_symbols[0])
         )
 
-    hist_fn = fetch_history_fn or fetch_historical
+    hist_fn = fetch_history_fn or _fetch_history_with_amount
     bm_fn = fetch_benchmark_fn or fetch_benchmark_history
     sem = asyncio.Semaphore(max(1, int(max_concurrency)))
 
