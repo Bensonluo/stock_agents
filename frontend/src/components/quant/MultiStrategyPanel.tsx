@@ -10,10 +10,12 @@ import { Label } from '@/components/ui/label'
 import {
   MAX_CUSTOM_SYMBOLS,
   QUANT_API,
+  defaultStrategyIds,
   weightFreeAllocationMethods,
   type QuantBacktestResponse,
   type QuantCatalog,
 } from '@/lib/quant-api'
+import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import {
   CorrelationMatrixTable,
   DrawdownChart,
@@ -28,7 +30,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [customSymbols, setCustomSymbols] = useState('')
   const [period, setPeriod] = useState<'6mo' | '1y' | '2y' | '5y'>('2y')
   const [selectedStrategies, setSelectedStrategies] = useState<string[]>(
-    catalog.strategies.map((s) => s.id)
+    defaultStrategyIds(catalog.strategies)
   )
   // A backtest request carries no fixed sleeve weights, so "static" (which needs them
   // and is rejected by the allocator) is not offered.
@@ -280,6 +282,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
 
       {result && (
         <>
+          <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
               { label: 'Total Return', value: fmtPct(result.metrics.total_return, 2) },

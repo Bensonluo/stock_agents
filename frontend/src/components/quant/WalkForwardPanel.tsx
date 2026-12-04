@@ -9,9 +9,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   QUANT_API,
+  defaultStrategyIds,
   type QuantCatalog,
   type WalkForwardResponse,
 } from '@/lib/quant-api'
+import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtNum, fmtPct } from './format'
 
@@ -30,12 +32,13 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
     ...catalog.strategies.map((s) => ({ id: s.id, label: s.name })),
     { id: 'multi_risk_parity', label: 'Multi-Strategy (Risk Parity)' },
     { id: 'multi_hrp', label: 'Multi-Strategy (HRP)' },
+    { id: 'multi_fundamental_risk_parity', label: 'Multi-Strategy + Fundamental (CN PIT, RP)' },
   ]
 
   const [universe, setUniverse] = useState(universeIds[0] || 'us_core_leaders')
   const [period, setPeriod] = useState<'1y' | '2y' | '5y'>('2y')
   const [candidates, setCandidates] = useState<string[]>(
-    catalog.strategies.map((s) => s.id)
+    defaultStrategyIds(catalog.strategies)
   )
   const [trainBars, setTrainBars] = useState('160')
   const [testBars, setTestBars] = useState('50')
@@ -209,6 +212,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
 
       {result && (
         <>
+          <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               { label: 'OOS Return', value: fmtPct(result.oos_metrics.total_return, 2) },

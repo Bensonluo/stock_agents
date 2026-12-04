@@ -42,32 +42,83 @@ ALLOCATION_METHODS: tuple[AllocationMethod, ...] = (
     "static",
 )
 
-STRATEGY_CATALOG: dict[str, dict[str, str]] = {
+STRATEGY_CATALOG: dict[str, dict[str, Any]] = {
     "cross_sectional": {
         "id": "cross_sectional",
         "name": "Cross-Sectional Multi-Factor",
         "family": "cross_sectional",
         "description": "Purged multi-factor alpha (momentum, low volatility, trend, liquidity) with sector neutralization and inverse-volatility sizing.",
+        "requires_fundamentals": False,
     },
     "dual_momentum": {
         "id": "dual_momentum",
         "name": "Dual Momentum (Time-Series + Relative)",
         "family": "time_series",
         "description": "Multi-horizon excess-return trend gate with top-K relative strength selection and volatility targeting; retreats to cash in bear markets.",
+        "requires_fundamentals": False,
     },
     "mean_reversion": {
         "id": "mean_reversion",
         "name": "Trend-Gated Mean Reversion",
         "family": "mean_reversion",
         "description": "Short-term pullback z-score filtered by long-term uptrend and graded market-regime exposure scaling.",
+        "requires_fundamentals": False,
     },
     "defensive": {
         "id": "defensive",
         "name": "Defensive Risk Parity / HRP",
         "family": "defensive",
         "description": "Ledoit-Wolf shrinkage covariance with Hierarchical Risk Parity and ex-ante volatility targeting for downside resilience.",
+        "requires_fundamentals": False,
+    },
+    "fundamental_value_quality": {
+        "id": "fundamental_value_quality",
+        "name": "Fundamental Value & Quality (CN PIT)",
+        "family": "fundamental",
+        "description": "Point-in-time CN A-share Value + Quality composite (EP TTM, CFP TTM, BP, ROE TTM, cash earnings, low leverage) with sector neutralization and inverse-volatility sizing.",
+        "requires_fundamentals": True,
+    },
+    "quality_value_momentum": {
+        "id": "quality_value_momentum",
+        "name": "Quality-Value-Momentum Blend (CN PIT)",
+        "family": "fundamental",
+        "description": "Diversified Value, Quality, 12-1 Momentum, and Low-Volatility sleeve pairing negatively correlated value and momentum signals with PIT CN accounting filters.",
+        "requires_fundamentals": True,
     },
 }
+
+WALKFORWARD_COMPOSITES: dict[str, tuple[tuple[str, ...], AllocationMethod]] = {
+    "multi_risk_parity": (
+        ("cross_sectional", "dual_momentum", "mean_reversion", "defensive"),
+        "risk_parity",
+    ),
+    "multi_hrp": (
+        ("cross_sectional", "dual_momentum", "mean_reversion", "defensive"),
+        "hrp",
+    ),
+    "multi_fundamental_risk_parity": (
+        ("cross_sectional", "fundamental_value_quality", "dual_momentum", "defensive"),
+        "risk_parity",
+    ),
+}
+
+
+def strategies_require_fundamentals(strategy_ids: Sequence[str]) -> bool:
+    """Return True when any requested strategy or composite candidate requires PIT fundamentals."""
+    for raw in strategy_ids:
+        key = raw.strip().lower()
+        if key in STRATEGY_CATALOG:
+            if bool(STRATEGY_CATALOG[key].get("requires_fundamentals", False)):
+                return True
+            continue
+        composite = WALKFORWARD_COMPOSITES.get(key)
+        if composite is not None:
+            member_ids, _ = composite
+            if any(
+                bool(STRATEGY_CATALOG[m].get("requires_fundamentals", False)) for m in member_ids
+            ):
+                return True
+    return False
 
 
 def sanitize_json(value: Any) -> Any:
@@ -146,6 +197,62 @@ def build_strategy(strategy_id: str) -> Strategy:
         return MeanReversionStrategy(name="mean_reversion")
     if key == "defensive":
         return DefensiveRiskStrategy(name="defensive")
+    if key == "fundamental_value_quality":
+        return CrossSectionalFactorStrategy(
+            name="fundamental_value_quality",
+            family="fundamental",
+            factor_names=(
+                "value_ep_ttm",
+                "value_cfp_ttm",
+                "value_bp",
+                "quality_roe_ttm",
+                "quality_cash_earnings",
+                "quality_low_leverage",
+            ),
+            combine_method="static",
+            factor_weights={
+                "value_ep_ttm": 0.25,
+                "value_cfp_ttm": 0.15,
+                "value_bp": 0.10,
+                "quality_roe_ttm": 0.20,
+                "quality_cash_earnings": 0.15,
+                "quality_low_leverage": 0.15,
+            },
+            top_k=None,
+            top_quantile=0.50,
+            weighting="inv_vol",
+            max_weight=0.25,
+            require_fundamental_coverage=True,
+            min_history=60,
+        )
+    if key == "quality_value_momentum":
+        return CrossSectionalFactorStrategy(
+            name="quality_value_momentum",
+            family="fundamental",
+            factor_names=(
+                "value_ep_ttm",
+                "value_cfp_ttm",
+                "quality_roe_ttm",
+                "quality_cash_earnings",
+                "momentum_6_1",
+                "low_volatility_60d",
+            ),
+            combine_method="static",
+            factor_weights={
+                "value_ep_ttm": 0.20,
+                "value_cfp_ttm": 0.10,
+                "quality_roe_ttm": 0.15,
+                "quality_cash_earnings": 0.15,
+                "momentum_6_1": 0.25,
+                "low_volatility_60d": 0.15,
+            },
+            top_k=None,
+            top_quantile=0.50,
+            weighting="inv_vol",
+            max_weight=0.25,
+            require_fundamental_coverage=True,
+            min_history=140,
+        )
     raise ValueError(f"Unknown strategy {strategy_id!r}. Available: {sorted(STRATEGY_CATALOG)}")
 
 
@@ -313,16 +420,10 @@ def run_backtest_on_panel(
 
 def _candidate_factory(key: str) -> CandidateFactory:
     clean = key.strip().lower()
-    if clean == "multi_risk_parity":
-        return lambda: build_allocator(
-            ["cross_sectional", "dual_momentum", "mean_reversion", "defensive"],
-            allocation_method="risk_parity",
-        )
-    if clean == "multi_hrp":
-        return lambda: build_allocator(
-            ["cross_sectional", "dual_momentum", "mean_reversion", "defensive"],
-            allocation_method="hrp",
-        )
+    composite = WALKFORWARD_COMPOSITES.get(clean)
+    if composite is not None:
+        member_ids, alloc_method = composite
+        return lambda m=member_ids, a=alloc_method: build_allocator(m, allocation_method=a)
 
     def _make() -> Strategy:
         return build_strategy(clean)
@@ -434,10 +535,16 @@ def compute_live_target_weights(
         if not sched.sleeve_weights_history.empty
         else {}
     )
+    alloc_meta: dict[str, Any] = {
+        "sleeve_weights": latest_sleeves,
+        "as_of_bar": panel.dates[-1].strftime("%Y-%m-%d"),
+    }
+    if sched.latest_inactive_sleeves:
+        alloc_meta["inactive_sleeves"] = dict(sched.latest_inactive_sleeves)
     return (
         target_weights,
         prices,
         adv_notional,
         daily_vols,
-        {"sleeve_weights": latest_sleeves, "as_of_bar": panel.dates[-1].strftime("%Y-%m-%d")},
+        alloc_meta,
     )

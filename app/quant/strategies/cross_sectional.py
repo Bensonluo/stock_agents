@@ -44,6 +44,7 @@ class CrossSectionalFactorStrategy:
     max_sector_weight: float | None = 0.35
     max_gross: float = 1.0
     neutralize_sector: bool = True
+    require_fundamental_coverage: bool = False
     registry: FactorRegistry | None = None
     min_history: int = 140
 
@@ -64,6 +65,18 @@ class CrossSectionalFactorStrategy:
             preprocess=True,
             neutralize_sectors=self.neutralize_sector and bool(panel.sectors),
         )
+        candidates = tradable_candidates(panel)
+        active_factors: list[str] = []
+        fundamental_factors_active: list[str] = []
+        for fname, frame in factors.items():
+            if not frame.empty and frame.iloc[-1].reindex(candidates).notna().any():
+                active_factors.append(fname)
+                if reg.get(fname).requires_fundamentals:
+                    fundamental_factors_active.append(fname)
+
+        if self.require_fundamental_coverage and not fundamental_factors_active:
+            return zero_signal(self.name, panel, reason="missing_fundamentals")
+
         combined = combine_factors(
             factors,
             method=self.combine_method,
@@ -71,7 +84,6 @@ class CrossSectionalFactorStrategy:
             static_weights=self.factor_weights,
         )
         latest_scores = combined.score.iloc[-1].reindex(list(panel.symbols))
-        candidates = tradable_candidates(panel)
         scored = latest_scores.reindex(candidates).dropna().sort_values(ascending=False)
 
         if scored.empty:
@@ -105,6 +117,8 @@ class CrossSectionalFactorStrategy:
                 "selected_count": len(sel_syms),
                 "weighting": self.weighting,
                 "combine_method": self.combine_method,
+                "active_factors": active_factors,
+                "fundamental_factors_active": fundamental_factors_active,
             },
         )
 

@@ -24,6 +24,11 @@ from app.quant.execution.corporate_actions import (
     CorporateActionStore,
 )
 from app.quant.execution.cycle_store import CYCLE_RUNS_SCHEMA_SQL, CycleRunStore
+from app.quant.execution.ledger_migrations import (
+    FILLS_SCHEMA_SQL,
+    ORDERS_SCHEMA_SQL,
+    migrate_account_scoped_orders,
+)
 from app.quant.execution.mandate_store import (
     MANDATE_SCHEMA_SQL,
     MandateStore,
@@ -42,7 +47,9 @@ from app.quant.execution.risk_gate import PreTradeRiskGate
 
 DEFAULT_QUANT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "quant_oms.db"
 
-_SCHEMA_SQL = """
+# The account book: accounts, their positions, and NAV history. Orders and fills are
+# defined next to the migration that rebuilds them, in ``ledger_migrations``.
+_ACCOUNTS_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS quant_accounts (
     account_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -64,38 +71,6 @@ CREATE TABLE IF NOT EXISTS quant_positions (
     last_price REAL NOT NULL DEFAULT 0.0,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (account_id, symbol),
-    FOREIGN KEY (account_id) REFERENCES quant_accounts(account_id)
-);
-
-CREATE TABLE IF NOT EXISTS quant_orders (
-    client_order_id TEXT PRIMARY KEY,
-    rebalance_id TEXT NOT NULL,
-    account_id TEXT NOT NULL,
-    symbol TEXT NOT NULL,
-    side TEXT NOT NULL,
-    shares INTEGER NOT NULL,
-    reference_price REAL NOT NULL,
-    status TEXT NOT NULL,
-    reject_reasons TEXT NOT NULL DEFAULT '[]',
-    created_at TEXT NOT NULL,
-    FOREIGN KEY (account_id) REFERENCES quant_accounts(account_id)
-);
-
-CREATE TABLE IF NOT EXISTS quant_fills (
-    fill_id TEXT PRIMARY KEY,
-    client_order_id TEXT UNIQUE NOT NULL,
-    rebalance_id TEXT NOT NULL,
-    account_id TEXT NOT NULL,
-    symbol TEXT NOT NULL,
-    side TEXT NOT NULL,
-    shares INTEGER NOT NULL,
-    fill_price REAL NOT NULL,
-    gross_value REAL NOT NULL,
-    commission_and_tax REAL NOT NULL,
-    slippage_cost REAL NOT NULL,
-    impact_cost REAL NOT NULL,
-    realized_pnl REAL NOT NULL,
-    filled_at TEXT NOT NULL,
     FOREIGN KEY (account_id) REFERENCES quant_accounts(account_id)
 );
 
@@ -155,12 +130,15 @@ class QuantLedger(MandateStore, CorporateActionStore, CycleRunStore):
     def _init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(
-                _SCHEMA_SQL
+                _ACCOUNTS_SCHEMA_SQL
+                + ORDERS_SCHEMA_SQL
+                + FILLS_SCHEMA_SQL
                 + MANDATE_SCHEMA_SQL
                 + CORPORATE_ACTIONS_SCHEMA_SQL
                 + CYCLE_RUNS_SCHEMA_SQL
             )
             migrate_mandate_schema(conn)
+            migrate_account_scoped_orders(conn)
 
     def create_account(
         self,

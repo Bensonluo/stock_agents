@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   QUANT_API,
+  defaultStrategyIds,
   weightFreeAllocationMethods,
   type OMSAccount,
   type OMSAccountDetail,
@@ -65,9 +66,18 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
 
   const [rebalanceId, setRebalanceId] = useState('')
   const [universe, setUniverse] = useState(universeIds[0] ?? '')
+  const [selectedStrategies, setSelectedStrategies] = useState<string[]>(
+    defaultStrategyIds(catalog.strategies)
+  )
   const [allocationMethod, setAllocationMethod] = useState(
     allocationMethods.includes('risk_parity') ? 'risk_parity' : (allocationMethods[0] ?? 'equal')
   )
+
+  const toggleStrategy = (id: string) => {
+    setSelectedStrategies((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
+  }
 
   // The idempotency key defaults to today's date, set after mount: deriving it during
   // render would make the server and browser markup disagree around midnight.
@@ -170,12 +180,16 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
       setError('Provide an idempotent rebalance ID.')
       return
     }
+    if (!selectedStrategies.length) {
+      setError('Select at least one strategy sleeve for rebalancing.')
+      return
+    }
     const accountId = detail.account.account_id
     void runBusy(async () => {
       const report = await QUANT_API.rebalanceAccount(accountId, {
         rebalance_id: rebalanceKey,
         universe,
-        strategies: catalog.strategies.map((s) => s.id),
+        strategies: selectedStrategies,
         allocation_method: allocationMethod,
         regime_tilts: true,
         target_vol: 0.12,
@@ -425,6 +439,32 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                         </select>
                       </div>
                     </div>
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-medium text-muted-foreground">
+                        Strategy Sleeves ({selectedStrategies.length} active)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {catalog.strategies.map((s) => {
+                          const active = selectedStrategies.includes(s.id)
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => toggleStrategy(s.id)}
+                              title={s.description}
+                              aria-pressed={active}
+                              className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
+                                active
+                                  ? 'bg-primary text-primary-foreground border-primary'
+                                  : 'bg-background text-muted-foreground border-border hover:bg-muted'
+                              }`}
+                            >
+                              {s.name}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
                     <Button type="submit" disabled={busy}>
                       {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
                       Execute Signal Rebalance
@@ -437,6 +477,19 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                         Rebalance {lastReport.rebalance_id}: {lastReport.fills.length} filled,{' '}
                         {lastReport.rejected.length} blocked by the pre-trade risk gate
                       </div>
+                      {lastReport.signal_meta &&
+                        typeof lastReport.signal_meta.inactive_sleeves === 'object' &&
+                        lastReport.signal_meta.inactive_sleeves !== null &&
+                        Object.keys(lastReport.signal_meta.inactive_sleeves as Record<string, string>).length > 0 && (
+                          <div className="text-muted-foreground">
+                            Inactive sleeves (held in cash):{' '}
+                            {Object.entries(
+                              lastReport.signal_meta.inactive_sleeves as Record<string, string>
+                            )
+                              .map(([sleeve, reason]) => `${sleeve} (${reason})`)
+                              .join(', ')}
+                          </div>
+                        )}
                       {targetChips.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {targetChips.map(([sym, wt]) => (

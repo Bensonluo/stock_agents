@@ -37,18 +37,21 @@ AllocationMethod = Literal["equal", "static", "inv_vol", "risk_parity", "hrp"]
 _TREND_TILTS: dict[str, dict[str, float]] = {
     "bull": {
         "cross_sectional": 1.15,
+        "fundamental": 1.00,
         "time_series": 1.10,
         "mean_reversion": 1.00,
         "defensive": 0.80,
     },
     "neutral": {
         "cross_sectional": 1.00,
+        "fundamental": 1.15,
         "time_series": 0.95,
         "mean_reversion": 1.10,
         "defensive": 1.00,
     },
     "bear": {
         "cross_sectional": 0.70,
+        "fundamental": 0.90,
         "time_series": 1.10,
         "mean_reversion": 0.65,
         "defensive": 1.45,
@@ -58,18 +61,21 @@ _TREND_TILTS: dict[str, dict[str, float]] = {
 _VOL_TILTS: dict[str, dict[str, float]] = {
     "calm": {
         "cross_sectional": 1.05,
+        "fundamental": 1.00,
         "time_series": 1.05,
         "mean_reversion": 1.05,
         "defensive": 0.90,
     },
     "normal": {
         "cross_sectional": 1.00,
+        "fundamental": 1.00,
         "time_series": 1.00,
         "mean_reversion": 1.00,
         "defensive": 1.00,
     },
     "elevated": {
         "cross_sectional": 0.85,
+        "fundamental": 1.05,
         "time_series": 1.05,
         "mean_reversion": 0.80,
         "defensive": 1.30,
@@ -99,6 +105,7 @@ class MultiStrategySchedule:
     sleeve_weights_history: pd.DataFrame
     sleeve_returns: pd.DataFrame
     sleeve_correlation: pd.DataFrame | None
+    latest_inactive_sleeves: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -143,11 +150,15 @@ class MultiStrategyAllocator:
         strat_names = [s.name for s in self.strategies]
 
         sleeve_targets: dict[str, pd.Series] = {}
+        inactive_sleeves: dict[str, str] = {}
         for strat in self.strategies:
             sig = strat.generate_weights(panel, current_weights=current_weights)
             sleeve_targets[strat.name] = (
                 sig.target_weights.reindex(symbols).fillna(0.0).astype(float)
             )
+            status = str(sig.metadata.get("status", "ok"))
+            if status != "ok":
+                inactive_sleeves[strat.name] = str(sig.metadata.get("reason") or status)
 
         base_sleeve_w, sleeve_corr = self._compute_sleeve_weights(strat_names, sleeve_returns)
         regime = self._detect_regime(panel)
@@ -159,6 +170,8 @@ class MultiStrategyAllocator:
         combined = contributions.sum(axis=1)
 
         overlay_meta: dict[str, Any] = {}
+        if inactive_sleeves:
+            overlay_meta["inactive_sleeves"] = inactive_sleeves
         if self.target_vol is not None and float(combined.abs().sum()) > 1e-9:
             active_syms = [s for s in symbols if abs(float(combined[s])) > 1e-9]
             ret_hist = panel.returns().iloc[-self.portfolio_cov_window :][active_syms]
@@ -336,6 +349,7 @@ def run_multi_strategy_schedule(
     sleeve_ret_mat = pd.DataFrame(0.0, index=all_dates, columns=strat_names, dtype=float)
     combined_rows: list[pd.Series] = []
     sleeve_w_rows: list[dict[str, float]] = []
+    last_inactive_sleeves: dict[str, str] = {}
 
     prev_combined: pd.Series | None = None
     prev_targets: dict[str, pd.Series] | None = None
@@ -376,6 +390,8 @@ def run_multi_strategy_schedule(
         )
         combined_rows.append(res.combined_weights.reindex(symbols).fillna(0.0))
         sleeve_w_rows.append(res.sleeve_weights)
+        raw_inactive = res.overlay_meta.get("inactive_sleeves")
+        last_inactive_sleeves = dict(raw_inactive) if isinstance(raw_inactive, dict) else {}
 
         prev_combined = res.combined_weights
         prev_targets = res.sleeve_targets
@@ -409,4 +425,5 @@ def run_multi_strategy_schedule(
         ),
         sleeve_returns=sleeve_ret_mat,
         sleeve_correlation=sleeve_corr,
+        latest_inactive_sleeves=last_inactive_sleeves,
     )

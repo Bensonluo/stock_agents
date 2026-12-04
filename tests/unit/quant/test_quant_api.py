@@ -100,8 +100,8 @@ class TestQuantResearchEndpoints:
         resp = quant_client.get("/api/quant/catalog")
         assert resp.status_code == 200
         body = resp.json()
-        assert len(body["factors"]) >= 11
-        assert len(body["strategies"]) == 4
+        assert len(body["factors"]) >= 22
+        assert len(body["strategies"]) >= 6
         assert "risk_parity" in body["allocation_methods"]
         assert "us_core_leaders" in body["universes"]
 

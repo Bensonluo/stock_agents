@@ -4,6 +4,7 @@
 
 import {
   MAX_CUSTOM_SYMBOLS,
+  defaultStrategyIds,
   type PaperCycleResult,
   type PaperCycleStatus,
   type PaperMandate,
@@ -58,7 +59,7 @@ const EMPTY_MANDATE_FORM: Omit<MandateFormState, 'strategies'> = {
 
 export function formFromMandate(mandate: PaperMandate | null, catalog: QuantCatalog): MandateFormState {
   if (mandate === null) {
-    return { ...EMPTY_MANDATE_FORM, strategies: catalog.strategies.map((spec) => spec.id) }
+    return { ...EMPTY_MANDATE_FORM, strategies: defaultStrategyIds(catalog.strategies) }
   }
   return {
     enabled: mandate.enabled,

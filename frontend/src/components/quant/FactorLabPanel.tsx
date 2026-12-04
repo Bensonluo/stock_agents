@@ -14,6 +14,7 @@ import {
   type QuantCatalog,
 } from '@/lib/quant-api'
 import { CorrelationMatrixTable } from './QuantCharts'
+import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { fmtNum, fmtPct, parseSymbols } from './format'
 
 export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
@@ -240,22 +241,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             </div>
           </CardHeader>
           <CardContent className="space-y-6">
-            {result.data_meta.fundamentals?.enabled && (
-              <div
-                role="status"
-                className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
-              >
-                <div className="font-medium text-foreground">
-                  CN Point-in-Time Fundamentals · PIT lag: notice_date +{' '}
-                  {result.data_meta.fundamentals.pit_lag_days}d · Filings:{' '}
-                  {result.data_meta.fundamentals.loaded_symbols.length}/
-                  {result.data_meta.loaded_symbols.length} · Market caps:{' '}
-                  {result.data_meta.fundamentals.market_caps_symbols.length}/
-                  {result.data_meta.loaded_symbols.length}
-                </div>
-                <div>{result.data_meta.fundamentals.restatement_caveat}</div>
-              </div>
-            )}
+            <FundamentalsMetaBanner dataMeta={result.data_meta} />
 
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-xs">

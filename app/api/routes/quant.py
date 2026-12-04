@@ -38,6 +38,7 @@ from app.quant.service import (
     run_backtest_on_panel,
     run_walkforward_on_panel,
     sanitize_json,
+    strategies_require_fundamentals,
 )
 from app.quant.strategies.allocator import AllocationMethod
 
@@ -70,6 +71,7 @@ class UniverseSelection(BaseModel):
     symbols: list[str] | None = Field(default=None, max_length=50)
     period: Literal["6mo", "1y", "2y", "5y"] = Field(default="2y")
     sectors: dict[str, str] | None = Field(default=None)
+    include_fundamentals: bool | None = Field(default=None)
 
     @model_validator(mode="after")
     def _validate_selection(self) -> UniverseSelection:
@@ -84,7 +86,6 @@ class FactorEvalRequest(UniverseSelection):
     n_quantiles: int = Field(default=5, ge=2, le=10)
     neutralize_sectors: bool = Field(default=True)
     rebalance_freq: Literal["daily", "weekly", "biweekly", "monthly"] | None = Field(default=None)
-    include_fundamentals: bool | None = Field(default=None)
 
 
 class QuantBacktestRequest(UniverseSelection):
@@ -158,6 +159,7 @@ class OMSRebalanceRequest(BaseModel):
     allocation_method: AllocationMethod = Field(default="risk_parity")
     regime_tilts: bool = Field(default=True)
     target_vol: float | None = Field(default=0.12, gt=0.01, le=1.0)
+    include_fundamentals: bool | None = Field(default=None)
     # Risk / execution knobs
     max_single_weight: float = Field(default=0.25, gt=0.0, le=1.0)
     max_sector_weight: float | None = Field(default=0.40, gt=0.0, le=1.0)
@@ -209,6 +211,15 @@ def _needs_fundamentals(
     return False
 
 
+def _needs_fundamentals_for_strategies(
+    strategy_ids: list[str],
+    explicit: bool | None,
+) -> bool:
+    if explicit is not None:
+        return explicit
+    return strategies_require_fundamentals(strategy_ids)
+
+
 @router.post("/factors/evaluate")
 async def evaluate_factors_endpoint(
     req: FactorEvalRequest,
@@ -248,6 +259,9 @@ async def quant_backtest_endpoint(
             symbols=req.symbols,
             period=req.period,
             sectors=req.sectors,
+            include_fundamentals=_needs_fundamentals_for_strategies(
+                req.strategies, req.include_fundamentals
+            ),
         )
         result = run_backtest_on_panel(
             panel,
@@ -281,6 +295,9 @@ async def quant_walkforward_endpoint(
             symbols=req.symbols,
             period=req.period,
             sectors=req.sectors,
+            include_fundamentals=_needs_fundamentals_for_strategies(
+                req.candidates, req.include_fundamentals
+            ),
         )
         freq: RebalanceFreq = req.rebalance_freq
         result = run_walkforward_on_panel(
@@ -431,6 +448,9 @@ async def rebalance_oms_account(
                 symbols=req.symbols,
                 period=req.period,
                 sectors=req.sectors,
+                include_fundamentals=_needs_fundamentals_for_strategies(
+                    req.strategies, req.include_fundamentals
+                ),
             )
             target_weights, prices, adv_notional, daily_vols, alloc_meta = (
                 compute_live_target_weights(

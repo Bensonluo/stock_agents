@@ -35,6 +35,13 @@ export interface QuantStrategySpec {
   name: string
   family: string
   description: string
+  requires_fundamentals?: boolean
+}
+
+/** Default to price-volume sleeves so non-CN universes work immediately; CN PIT sleeves opt in. */
+export function defaultStrategyIds(strategies: ReadonlyArray<QuantStrategySpec>): string[] {
+  const priceOnly = strategies.filter((s) => !s.requires_fundamentals).map((s) => s.id)
+  return priceOnly.length > 0 ? priceOnly : strategies.map((s) => s.id)
 }
 
 export interface QuantUniverseSpec {
@@ -149,6 +156,7 @@ export interface QuantBacktestRequest {
   hard_drawdown?: number | null
   max_single_weight?: number
   max_sector_weight?: number | null
+  include_fundamentals?: boolean | null
 }
 
 export interface EquityPoint {
@@ -219,6 +227,7 @@ export interface WalkForwardRequest {
   embargo_bars?: number
   expanding?: boolean
   rebalance_freq?: 'daily' | 'weekly' | 'biweekly' | 'monthly'
+  include_fundamentals?: boolean | null
 }
 
 export interface WalkForwardFold {
@@ -508,6 +517,7 @@ export interface OMSRebalanceRequest {
   allocation_method?: string
   regime_tilts?: boolean
   target_vol?: number | null
+  include_fundamentals?: boolean | null
   target_weights?: Record<string, number>
   prices?: Record<string, number>
 }

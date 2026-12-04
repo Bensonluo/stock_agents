@@ -38,7 +38,11 @@ from app.quant.execution.models import PortfolioAccount
 from app.quant.execution.rebalancer import RebalanceConfig
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
 from app.quant.portfolio.risk_overlay import drawdown_risk_scale
-from app.quant.service import compute_live_target_weights, sanitize_json
+from app.quant.service import (
+    compute_live_target_weights,
+    sanitize_json,
+    strategies_require_fundamentals,
+)
 from app.quant.strategies.allocator import AllocationMethod
 from app.utils.logging import get_logger
 
@@ -536,10 +540,20 @@ async def _run_cycle(
             groups.setdefault(mandate.panel_key, []).append(aid)
 
     for key, account_ids in groups.items():
+        needs_fundamentals = any(
+            strategies_require_fundamentals(mandates[aid].strategies)
+            for aid in account_ids
+            if mandates.get(aid) is not None
+        )
+        loader_kwargs: dict[str, Any] = {
+            "universe": key[0],
+            "symbols": list(key[1]) or None,
+            "period": key[2],
+        }
+        if needs_fundamentals:
+            loader_kwargs["include_fundamentals"] = True
         try:
-            panel, _meta = await loader(
-                universe=key[0], symbols=list(key[1]) or None, period=key[2]
-            )
+            panel, _meta = await loader(**loader_kwargs)
         except Exception as exc:  # noqa: BLE001 - report per account, keep other groups
             logger.error(f"[PaperCycle] panel load failed for {key}: {exc}")
             for aid in account_ids:
