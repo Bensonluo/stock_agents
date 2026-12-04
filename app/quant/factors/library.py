@@ -19,7 +19,7 @@ import pandas as pd
 
 from app.quant.data.panel import MarketPanel
 from app.quant.factors.fundamental import build_fundamental_factor_specs
-from app.quant.factors.preprocess import preprocess_factor
+from app.quant.factors.preprocess import DEFAULT_MIN_GROUP_SIZE, preprocess_factor
 
 FactorCategory = Literal[
     "momentum",
@@ -285,6 +285,7 @@ def compute_factors(
     neutralize_sectors: bool = False,
     exposures: Mapping[str, pd.DataFrame] | None = None,
     standardize: Literal["zscore", "rank", "none"] = "zscore",
+    min_group_size: int = DEFAULT_MIN_GROUP_SIZE,
 ) -> dict[str, pd.DataFrame]:
     """Compute and optionally preprocess a set of factors on ``panel``."""
     selected = list(names) if names is not None else list(registry.names())
@@ -300,6 +301,7 @@ def compute_factors(
                 sectors=sectors,
                 exposures=exposures,
                 standardize=standardize,
+                min_group_size=min_group_size,
             )
         else:
             result[name] = raw

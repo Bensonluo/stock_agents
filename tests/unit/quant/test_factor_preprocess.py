@@ -162,10 +162,13 @@ class TestNeutralization:
 
     def test_neutralize_returns_nan_when_underdetermined(self):
         dates = pd.bdate_range("2024-01-02", periods=1)
-        sectors = {"A": "S1", "B": "S2", "C": "S3", "D": "S4"}
-        raw = pd.DataFrame({"A": [1.0], "B": [2.0], "C": [3.0], "D": [4.0]}, index=dates)
-        # 4 observations with 4 sector dummies -> rank 4, 0 degrees of freedom -> honest NaN
-        resid = neutralize_cross_sectional(raw, sectors=sectors, min_valid=3)
+        raw = pd.DataFrame({"A": [1.0], "B": [2.0], "C": [3.0]}, index=dates)
+        exposures = {
+            "size": pd.DataFrame({"A": [1.0], "B": [2.0], "C": [4.0]}, index=dates),
+            "beta": pd.DataFrame({"A": [2.0], "B": [1.0], "C": [5.0]}, index=dates),
+        }
+        # 3 observations, an implicit intercept and 2 exposures -> rank 3, 0 degrees of freedom
+        resid = neutralize_cross_sectional(raw, exposures=exposures, min_valid=3)
         assert resid.iloc[0].isna().all()
 
 

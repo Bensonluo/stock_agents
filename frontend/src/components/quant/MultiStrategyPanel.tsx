@@ -16,6 +16,7 @@ import {
   type QuantCatalog,
 } from '@/lib/quant-api'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
+import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import {
   CorrelationMatrixTable,
   DrawdownChart,
@@ -283,6 +284,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
       {result && (
         <>
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
+          <SectorNeutralizationNote summary={result.sector_neutralization} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
               { label: 'Total Return', value: fmtPct(result.metrics.total_return, 2) },

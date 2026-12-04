@@ -126,6 +126,7 @@ class TestQuantResearchEndpoints:
         assert "5" in body["tearsheets"]["momentum_6_1"]["horizons"]
         assert "20" in body["tearsheets"]["momentum_6_1"]["horizons"]
         assert "correlation_matrix" in body
+        assert body["sector_neutralization"]["pooled_symbol_count"] == 5
 
     def test_multi_strategy_backtest_endpoint_returns_equity_attribution_and_manifest(
         self, quant_client

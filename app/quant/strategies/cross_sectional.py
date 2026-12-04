@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -12,6 +12,7 @@ import pandas as pd
 from app.quant.data.panel import MarketPanel
 from app.quant.factors.combiner import CombineMethod, combine_factors
 from app.quant.factors.library import DEFAULT_REGISTRY, FactorRegistry, compute_factors
+from app.quant.factors.preprocess import DEFAULT_MIN_GROUP_SIZE, sector_neutralization_summary
 from app.quant.portfolio.covariance import estimate_covariance
 from app.quant.portfolio.optimizer import inverse_volatility_weights, mean_variance_weights
 from app.quant.portfolio.risk_overlay import enforce_exposure_limits
@@ -44,6 +45,7 @@ class CrossSectionalFactorStrategy:
     max_sector_weight: float | None = 0.35
     max_gross: float = 1.0
     neutralize_sector: bool = True
+    min_group_size: int = DEFAULT_MIN_GROUP_SIZE
     require_fundamental_coverage: bool = False
     registry: FactorRegistry | None = None
     min_history: int = 140
@@ -64,6 +66,7 @@ class CrossSectionalFactorStrategy:
             registry=reg,
             preprocess=True,
             neutralize_sectors=self.neutralize_sector and bool(panel.sectors),
+            min_group_size=self.min_group_size,
         )
         candidates = tradable_candidates(panel)
         active_factors: list[str] = []
@@ -107,19 +110,26 @@ class CrossSectionalFactorStrategy:
             max_sector_weight=self.max_sector_weight,
             max_gross=self.max_gross,
         )
+        metadata: dict[str, Any] = {
+            "status": "ok",
+            "selected_count": len(sel_syms),
+            "weighting": self.weighting,
+            "combine_method": self.combine_method,
+            "active_factors": active_factors,
+            "fundamental_factors_active": fundamental_factors_active,
+        }
+        if self.neutralize_sector and panel.sectors:
+            metadata["sector_neutralization"] = sector_neutralization_summary(
+                list(scored.index),
+                panel.sectors,
+                min_group_size=self.min_group_size,
+            )
         return StrategySignal(
             strategy_name=self.name,
             as_of=panel.dates[-1],
             target_weights=clamped,
             scores=latest_scores,
-            metadata={
-                "status": "ok",
-                "selected_count": len(sel_syms),
-                "weighting": self.weighting,
-                "combine_method": self.combine_method,
-                "active_factors": active_factors,
-                "fundamental_factors_active": fundamental_factors_active,
-            },
+            metadata=metadata,
         )
 
     def _size_selected(

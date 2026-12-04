@@ -223,8 +223,11 @@ class TestFundamentalStrategyExecution:
         assert sig.metadata["status"] == "ok"
         assert sig.metadata["selected_count"] == 4  # top 50% of 8 symbols
         assert len(sig.metadata["fundamental_factors_active"]) == 6
-        assert float(sig.target_weights.sum()) == pytest.approx(1.0, abs=1e-4)
+        # When two selected names share a sector, max_sector_weight (0.35) trims the excess to cash.
+        assert 0.5 < float(sig.target_weights.sum()) <= 1.0 + 1e-6
         assert float(sig.target_weights.max()) <= 0.25 + 1e-6
+        sector_totals = sig.target_weights.groupby(panel.sectors).sum()
+        assert float(sector_totals.max()) <= strat.max_sector_weight + 1e-6
         assert (sig.target_weights > 0).sum() == 4
         # High-value/high-quality leader should outrank the weakest fundamental tail
         assert sig.target_weights["600519"] > 0.0
@@ -245,6 +248,19 @@ class TestFundamentalStrategyExecution:
         assert "momentum_6_1" in sig.metadata["active_factors"]
         assert "low_volatility_60d" in sig.metadata["active_factors"]
         assert float(sig.target_weights.sum()) == pytest.approx(1.0, abs=1e-4)
+
+    def test_every_stock_gets_its_own_score_instead_of_a_zero_tie(self) -> None:
+        panel = _make_cn_pit_panel(n_bars=260)
+        sig = build_strategy("fundamental_value_quality").generate_weights(panel)
+
+        scores = sig.scores.reindex(panel.symbols).dropna()
+        # Four of the eight sectors hold one stock each; each of them used to score exactly 0,
+        # so half of the top-half selection was decided by a tie.
+        assert sig.metadata["sector_neutralization"]["pooled_symbol_count"] == 4
+        assert len(scores) == len(panel.symbols)
+        assert (scores != 0.0).all()
+        selected = set(sig.target_weights[sig.target_weights > 0].index)
+        assert selected == set(scores.sort_values(ascending=False).iloc[:4].index)
 
     def test_missing_fundamentals_refuses_honestly_without_silent_fallback(self) -> None:
         price_only = _make_cn_pit_panel(n_bars=260, include_fundamentals=False)

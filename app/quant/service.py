@@ -23,6 +23,7 @@ from app.quant.data.loader import PRESET_UNIVERSES
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.factors.evaluation import evaluate_factor, factor_correlation_matrix
 from app.quant.factors.library import DEFAULT_REGISTRY, compute_factors
+from app.quant.factors.preprocess import DEFAULT_MIN_GROUP_SIZE, sector_neutralization_summary
 from app.quant.strategies.allocator import (
     AllocationMethod,
     MultiStrategyAllocator,
@@ -280,6 +281,28 @@ def build_allocator(
     )
 
 
+def _sector_neutralization_summary(
+    panel: MarketPanel,
+    *,
+    min_group_size: int = DEFAULT_MIN_GROUP_SIZE,
+) -> dict[str, Any] | None:
+    """Summarize sector-group pooling on ``panel``'s latest cross-section."""
+    if not panel.sectors:
+        return None
+    if panel.close.empty:
+        active_symbols = list(panel.symbols)
+    else:
+        last_close = panel.close.iloc[-1].reindex(list(panel.symbols))
+        active_symbols = [str(sym) for sym, val in last_close.items() if np.isfinite(val)]
+    if not active_symbols:
+        return None
+    return sector_neutralization_summary(
+        active_symbols,
+        panel.sectors,
+        min_group_size=min_group_size,
+    )
+
+
 def evaluate_factors_on_panel(
     panel: MarketPanel,
     *,
@@ -318,10 +341,12 @@ def evaluate_factors_on_panel(
         }
 
     corr_df = factor_correlation_matrix(computed)
+    sector_summary = _sector_neutralization_summary(panel) if neutralize_sectors else None
     return sanitize_json(
         {
             "tearsheets": tearsheets,
             "correlation_matrix": corr_df,
+            "sector_neutralization": sector_summary,
         }
     )
 
@@ -401,6 +426,17 @@ def run_backtest_on_panel(
                 entry[str(col)] = round(float(row[col]), 6)
             sleeve_weight_points.append(entry)
 
+    neutralizing = [
+        s
+        for s in allocator.strategies
+        if isinstance(s, CrossSectionalFactorStrategy) and s.neutralize_sector
+    ]
+    sector_summary = (
+        _sector_neutralization_summary(panel, min_group_size=neutralizing[0].min_group_size)
+        if neutralizing
+        else None
+    )
+
     return sanitize_json(
         {
             "equity_curve": equity_points,
@@ -414,6 +450,7 @@ def run_backtest_on_panel(
             "blocked_orders": res.blocked_orders[-100:],
             "blocked_orders_total": len(res.blocked_orders),
             "manifest": res.manifest,
+            "sector_neutralization": sector_summary,
         }
     )
 

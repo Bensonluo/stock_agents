@@ -15,6 +15,7 @@ import {
 } from '@/lib/quant-api'
 import { CorrelationMatrixTable } from './QuantCharts'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
+import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { fmtNum, fmtPct, parseSymbols } from './format'
 
 export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
@@ -242,6 +243,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
           </CardHeader>
           <CardContent className="space-y-6">
             <FundamentalsMetaBanner dataMeta={result.data_meta} />
+            <SectorNeutralizationNote summary={result.sector_neutralization} />
 
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-xs">

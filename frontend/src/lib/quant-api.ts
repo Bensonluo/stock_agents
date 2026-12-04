@@ -134,10 +134,20 @@ export interface FactorEvalRequest {
   include_fundamentals?: boolean | null
 }
 
+export interface SectorNeutralizationSummary {
+  min_group_size: number
+  symbol_count: number
+  group_sizes: Record<string, number>
+  pooled_symbol_count: number
+  pooled_share: number
+  pooled_symbols: string[]
+}
+
 export interface FactorEvalResponse {
   data_meta: QuantDataMeta
   tearsheets: Record<string, FactorTearsheet>
   correlation_matrix: Record<string, Record<string, number | null>>
+  sector_neutralization?: SectorNeutralizationSummary | null
 }
 
 export interface QuantBacktestRequest {
@@ -214,6 +224,7 @@ export interface QuantBacktestResponse {
   blocked_orders: Array<Record<string, string | number>>
   blocked_orders_total: number
   manifest: Record<string, unknown>
+  sector_neutralization?: SectorNeutralizationSummary | null
 }
 
 export interface WalkForwardRequest {
