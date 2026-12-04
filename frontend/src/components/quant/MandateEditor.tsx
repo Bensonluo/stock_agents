@@ -12,6 +12,7 @@ import {
   type QuantCatalog,
 } from '@/lib/quant-api'
 import { formFromMandate, mandateUniverseOptions, type MandateFormState } from './automation-format'
+import { UniverseSelect } from './UniverseSelect'
 
 export interface MandateEditorProps {
   catalog: QuantCatalog
@@ -52,7 +53,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <RadioField
             id="md-mode-preset"
-            label="Preset universe"
+            label="Catalog universe"
             checked={form.universeMode === 'preset'}
             onChecked={() => update({ universeMode: 'preset' })}
           />
@@ -64,19 +65,15 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
           />
         </div>
         {form.universeMode === 'preset' ? (
-          <SelectField
+          <UniverseSelect
             id="md-universe"
             label="Mandate Universe"
             value={form.universe}
             onValue={(value) => update({ universe: value })}
-          >
-            <option value="">Choose a universe</option>
-            {universeOptions.map((spec) => (
-              <option key={spec.id} value={spec.id}>
-                {spec.name}
-              </option>
-            ))}
-          </SelectField>
+            catalog={catalog}
+            options={universeOptions}
+            placeholder="Choose a universe"
+          />
         ) : (
           <TextField
             id="md-symbols"

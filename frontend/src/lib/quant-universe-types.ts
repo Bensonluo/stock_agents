@@ -1,0 +1,37 @@
+// Mirrors the index universes of GET /api/quant/catalog and the "membership" block a panel's
+// data_meta carries when it was loaded from one (app/quant/data/universe.py).
+
+/** An index universe as the catalog lists it. It carries no members: they are resolved when a panel is loaded. */
+export interface QuantIndexUniverseSpec {
+  id: string
+  name: string
+  market: string
+  description: string
+  benchmark: string
+  index_code: string
+  point_in_time: boolean
+  caveat: string
+}
+
+/** Where the members of an index universe came from, as the load reports it. */
+export interface QuantMembershipMeta {
+  universe: string
+  index_code: string
+  source: string
+  as_of: string | null
+  point_in_time: boolean
+  members: number
+  fetched_at: string
+  cache_age_hours: number
+  members_stale: boolean
+  stale_reason: string | null
+  sector_source: string | null
+  sector_fetched_at: string | null
+  sector_coverage: number | null
+  sector_count: number
+  sector_collisions: number
+  industries_answered: number | null
+  sectors_stale: boolean
+  sector_stale_reason: string | null
+  caveat: string
+}

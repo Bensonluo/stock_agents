@@ -16,7 +16,9 @@ import {
   type QuantCatalog,
 } from '@/lib/quant-api'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
+import { IndexMembershipNote } from './IndexMembershipNote'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
+import { UniverseSelect } from './UniverseSelect'
 import {
   CorrelationMatrixTable,
   DrawdownChart,
@@ -123,21 +125,14 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         <CardContent>
           <form onSubmit={handleRun} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="ms-universe">Preset Universe</Label>
-                <select
-                  id="ms-universe"
-                  value={universe}
-                  onChange={(e) => setUniverse(e.target.value)}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                >
-                  {Object.values(catalog.universes).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.market.toUpperCase()})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <UniverseSelect
+                id="ms-universe"
+                label="Universe"
+                value={universe}
+                onValue={setUniverse}
+                catalog={catalog}
+                showMarket
+              />
               <div className="space-y-1.5">
                 <Label htmlFor="ms-symbols">Custom Symbols (optional)</Label>
                 <Input
@@ -284,6 +279,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
       {result && (
         <>
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
+          <IndexMembershipNote membership={result.data_meta.membership} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[

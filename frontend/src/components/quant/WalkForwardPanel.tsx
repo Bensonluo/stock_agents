@@ -14,6 +14,8 @@ import {
   type WalkForwardResponse,
 } from '@/lib/quant-api'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
+import { IndexMembershipNote } from './IndexMembershipNote'
+import { UniverseSelect } from './UniverseSelect'
 import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtNum, fmtPct } from './format'
 
@@ -120,20 +122,15 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         <CardContent>
           <form onSubmit={handleRun} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-              <div className="md:col-span-2 space-y-1.5">
-                <Label htmlFor="wf-universe">Preset Universe</Label>
-                <select
+              <div className="md:col-span-2">
+                <UniverseSelect
                   id="wf-universe"
+                  label="Universe"
                   value={universe}
-                  onChange={(e) => setUniverse(e.target.value)}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                >
-                  {Object.values(catalog.universes).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.market.toUpperCase()})
-                    </option>
-                  ))}
-                </select>
+                  onValue={setUniverse}
+                  catalog={catalog}
+                  showMarket
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="wf-train">Train Bars</Label>
@@ -213,6 +210,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
       {result && (
         <>
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
+          <IndexMembershipNote membership={result.data_meta.membership} />
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               { label: 'OOS Return', value: fmtPct(result.oos_metrics.total_return, 2) },

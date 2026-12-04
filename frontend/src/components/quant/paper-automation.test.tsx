@@ -63,6 +63,18 @@ const catalog: QuantCatalog = {
       sectors: {},
     },
   },
+  index_universes: {
+    cn_csi300_index: {
+      id: 'cn_csi300_index',
+      name: 'China A-Share CSI 300 Index Members',
+      market: 'cn',
+      description: 'The published members of the CSI 300.',
+      benchmark: '000001.SS',
+      index_code: '000300',
+      point_in_time: false,
+      caveat: 'Latest published index membership, not point-in-time.',
+    },
+  },
 }
 
 const account: OMSAccount = {
@@ -503,6 +515,32 @@ describe('PaperAutomationCard', () => {
       'risk_parity',
       'hrp',
     ])
+  })
+
+  it('offers the index universes to an account of their market and states what they are before saving', async () => {
+    echoMandate()
+    renderCard({ ...detailWith(null), account: { ...account, account_id: 'desk-cn-1', market: 'cn' } })
+    await ready()
+
+    const picker = screen.getByLabelText('Mandate Universe')
+    expect(optionValues(picker)).toEqual(['', 'cn_leaders', 'cn_csi300_index'])
+    // Nothing is selected yet, so there is nothing to explain.
+    expect(picker.getAttribute('aria-describedby')).toBeNull()
+
+    fireEvent.change(picker, { target: { value: 'cn_csi300_index' } })
+    const hint = document.getElementById('md-universe-hint')
+    expect(hint).toHaveTextContent('The published members of the CSI 300.')
+    expect(hint).toHaveTextContent('Latest published index membership, not point-in-time.')
+    expect(picker.getAttribute('aria-describedby')).toBe('md-universe-hint')
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Mandate/ }))
+
+    await waitFor(() =>
+      expect(mocks.setMandate).toHaveBeenCalledWith(
+        'desk-cn-1',
+        expect.objectContaining({ universe: 'cn_csi300_index', symbols: [] })
+      )
+    )
   })
 
   it('surfaces applied corporate actions and feed outages in cycle reports and live marks', async () => {

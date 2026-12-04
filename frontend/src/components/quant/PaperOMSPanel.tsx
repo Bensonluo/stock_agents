@@ -18,8 +18,11 @@ import {
   type QuantCatalog,
 } from '@/lib/quant-api'
 import { fmtMoney, fmtPct } from './format'
+import { IndexMembershipNote } from './IndexMembershipNote'
+import { UniverseSelect } from './UniverseSelect'
 import { PaperAutomationCard } from './PaperAutomationCard'
 import { PaperPerformanceCard } from './PaperPerformanceCard'
+import { membershipInSignalMeta } from './universe-options'
 
 const ACCOUNT_MARKETS: ReadonlyArray<{ value: 'us' | 'cn' | 'hk'; label: string }> = [
   { value: 'us', label: 'US' },
@@ -408,21 +411,14 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                           onChange={(e) => setRebalanceId(e.target.value)}
                         />
                       </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="oms-univ">Signal Universe</Label>
-                        <select
-                          id="oms-univ"
-                          value={universe}
-                          onChange={(e) => setUniverse(e.target.value)}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        >
-                          {Object.values(catalog.universes).map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <UniverseSelect
+                        id="oms-univ"
+                        label="Signal Universe"
+                        value={universe}
+                        onValue={setUniverse}
+                        catalog={catalog}
+                        dense
+                      />
                       <div className="space-y-1">
                         <Label htmlFor="oms-alloc">Meta-Allocator</Label>
                         <select
@@ -507,6 +503,9 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                       ))}
                     </div>
                   )}
+                  <IndexMembershipNote
+                    membership={membershipInSignalMeta(lastReport?.signal_meta)}
+                  />
                 </CardContent>
               </Card>
 

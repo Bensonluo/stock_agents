@@ -6,6 +6,7 @@ import {
   type FactorEvalResponse,
   type QuantBacktestResponse,
   type QuantCatalog,
+  type QuantMembershipMeta,
   type SectorNeutralizationSummary,
 } from '@/lib/quant-api'
 import { FactorLabPanel } from './FactorLabPanel'
@@ -229,5 +230,70 @@ describe('Panel disclosure wiring', () => {
     await waitFor(() => {
       expect(screen.getByRole('status').textContent).toContain('5/12 symbols pooled')
     })
+  })
+})
+
+const MEMBERSHIP: QuantMembershipMeta = {
+  universe: 'cn_csi300_index',
+  index_code: '000300',
+  source: 'csindex-cons-file',
+  as_of: '2026-11-28',
+  point_in_time: false,
+  members: 300,
+  fetched_at: '2026-12-04T20:07:00+00:00',
+  cache_age_hours: 0.1,
+  members_stale: false,
+  stale_reason: null,
+  sector_source: 'shenwan_level1',
+  sector_fetched_at: '2026-12-04T20:07:01+00:00',
+  sector_coverage: 1.0,
+  sector_count: 26,
+  sector_collisions: 0,
+  industries_answered: 31,
+  sectors_stale: false,
+  sector_stale_reason: null,
+  caveat: 'Latest published index membership, not point-in-time.',
+}
+
+describe('Index universe membership disclosure', () => {
+  it('FactorLabPanel states the membership next to the pooling note', async () => {
+    vi.spyOn(QUANT_API, 'evaluateFactors').mockResolvedValue({
+      ...FACTOR_RESPONSE,
+      data_meta: { ...FACTOR_RESPONSE.data_meta, universe: 'cn_csi300_index', membership: MEMBERSHIP },
+    })
+    render(<FactorLabPanel catalog={CATALOG} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /evaluate factors/i }))
+
+    const note = await screen.findByRole('note', { name: /index membership/i })
+    expect(note.textContent).toContain('300 members')
+    expect(note.textContent).toContain('not point-in-time')
+    // Each disclosure keeps its own role, so neither hides the other.
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status').textContent).toContain('5/12 symbols pooled')
+  })
+
+  it('MultiStrategyPanel states the membership next to the pooling note', async () => {
+    vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue({
+      ...BACKTEST_RESPONSE,
+      data_meta: { ...BACKTEST_RESPONSE.data_meta, universe: 'cn_csi300_index', membership: MEMBERSHIP },
+    })
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /run portfolio backtest/i }))
+
+    const note = await screen.findByRole('note', { name: /index membership/i })
+    expect(note.textContent).toContain('300 members')
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+  })
+
+  it('shows no membership note for a run on a preset', async () => {
+    vi.spyOn(QUANT_API, 'evaluateFactors').mockResolvedValue(FACTOR_RESPONSE)
+    render(<FactorLabPanel catalog={CATALOG} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /evaluate factors/i }))
+
+    await screen.findByText(/Factor Tearsheets/i)
+    expect(screen.queryByRole('note')).toBeNull()
   })
 })

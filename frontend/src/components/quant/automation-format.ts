@@ -10,13 +10,13 @@ import {
   type PaperMandate,
   type PaperMandateRequest,
   type QuantCatalog,
-  type QuantUniverseSpec,
 } from '@/lib/quant-api'
 import { parseSymbols } from './format'
+import { universeOptions, type UniverseOption } from './universe-options'
 
 export interface MandateFormState {
   enabled: boolean
-  // A preset universe from the catalog, or a typed-in symbol list.
+  // A universe named in the catalog (a preset or an index), or a typed-in symbol list.
   universeMode: 'preset' | 'custom'
   universe: string
   // Comma- or whitespace-separated symbols while `universeMode` is 'custom'.
@@ -161,16 +161,17 @@ export function mandateRequestFromForm(
   }
 }
 
-/** Universes a mandate for this account may trade: those of its market. */
+/** Universes a mandate for this account may trade: those of its market, presets and index universes alike. */
 export function mandateUniverseOptions(
   catalog: QuantCatalog,
   market: string,
   current: string | null
-): QuantUniverseSpec[] {
-  const matching = Object.values(catalog.universes).filter((spec) => spec.market === market)
-  if (current === null || matching.some((spec) => spec.id === current)) return matching
+): UniverseOption[] {
+  const listed = universeOptions(catalog)
+  const matching = listed.filter((option) => option.market === market)
+  if (current === null || matching.some((option) => option.id === current)) return matching
   // A stored mandate that no longer matches the account stays selectable, not hidden.
-  const stored = catalog.universes[current]
+  const stored = listed.find((option) => option.id === current)
   return stored ? [...matching, stored] : matching
 }
 

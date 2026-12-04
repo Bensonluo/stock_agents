@@ -1,5 +1,6 @@
 import { apiErrorMessage } from './api-error'
 import type { PaperPerformanceResponse } from './quant-performance-types'
+import type { QuantIndexUniverseSpec, QuantMembershipMeta } from './quant-universe-types'
 
 export type {
   PaperBenchmarkComparison,
@@ -15,6 +16,7 @@ export type {
   PaperSymbolAttribution,
   PaperSymbolAttributionItem,
 } from './quant-performance-types'
+export type { QuantIndexUniverseSpec, QuantMembershipMeta } from './quant-universe-types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
@@ -59,6 +61,8 @@ export interface QuantCatalog {
   strategies: QuantStrategySpec[]
   allocation_methods: string[]
   universes: Record<string, QuantUniverseSpec>
+  // Absent from a backend that predates index universes.
+  index_universes?: Record<string, QuantIndexUniverseSpec>
 }
 
 export interface QuantFundamentalsMeta {
@@ -84,6 +88,8 @@ export interface QuantDataMeta {
   benchmark?: string | null
   data_sha256?: string
   fundamentals?: QuantFundamentalsMeta | null
+  // Present when the panel was loaded from an index universe.
+  membership?: QuantMembershipMeta | null
 }
 
 export interface FactorICSummary {
