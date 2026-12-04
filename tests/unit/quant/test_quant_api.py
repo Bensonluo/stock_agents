@@ -119,9 +119,11 @@ class TestQuantResearchEndpoints:
             "id": "cn_csi300_index",
             "name": "China A-Share CSI 300 Index Members",
             "market": "cn",
+            # No index spans every industry: on 2026-12-05 the stored CSI 300
+            # membership had members in 26 of the 31 Shenwan level-1 industries.
             "description": (
-                "The published members of the CSI 300: large and liquid A-shares across every "
-                "Shenwan level-1 industry. Membership is the latest published list."
+                "The published members of the CSI 300: large, liquid A-shares, classified into "
+                "Shenwan level-1 industries. Membership is the latest published list."
             ),
             "benchmark": "000001.SS",
             "index_code": "000300",

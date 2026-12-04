@@ -4,9 +4,10 @@ The preset universes hold ten to twelve names, so a cross-sectional strategy
 selects nearly every symbol in them and its IC statistics rest on a handful of
 points. CSI 300, CSI 500 and CSI 1000 publish their members as one file each,
 and Shenwan publishes the constituents of its 31 level-1 industry indices,
-which together give a sector for every A-share that matters. This module loads
-both, keeps them in the market data store and resolves one index universe to
-its members and their sectors.
+which gave a sector to 1799 of their 1800 members on 2026-12-05 (26 of the 31
+industries appear in the CSI 300, 30 in the CSI 500 and all 31 in the CSI
+1000). This module loads both, keeps them in the market data store and
+resolves one index universe to its members and their sectors.
 
 Both lists are the latest published ones, not point-in-time: a stock that
 joined the index last month is treated as a member two years ago, which
@@ -125,9 +126,10 @@ INDEX_UNIVERSES: dict[str, IndexUniverseSpec] = {
         id="cn_csi300_index",
         name="China A-Share CSI 300 Index Members",
         index_code="000300",
+        # Size class as the index provider states it in its factsheet.
         description=(
-            "The published members of the CSI 300: large and liquid A-shares across every "
-            "Shenwan level-1 industry. Membership is the latest published list."
+            "The published members of the CSI 300: large, liquid A-shares, classified into "
+            "Shenwan level-1 industries. Membership is the latest published list."
         ),
     ),
     "cn_csi500_index": IndexUniverseSpec(
@@ -135,8 +137,9 @@ INDEX_UNIVERSES: dict[str, IndexUniverseSpec] = {
         name="China A-Share CSI 500 Index Members",
         index_code="000905",
         description=(
-            "The published members of the CSI 500: mid-cap A-shares across every Shenwan "
-            "level-1 industry. Membership is the latest published list."
+            "The published members of the CSI 500, published by its provider as the CSI "
+            "Smallcap 500 Index, classified here into Shenwan level-1 industries. Membership "
+            "is the latest published list."
         ),
     ),
     "cn_csi1000_index": IndexUniverseSpec(
@@ -144,8 +147,9 @@ INDEX_UNIVERSES: dict[str, IndexUniverseSpec] = {
         name="China A-Share CSI 1000 Index Members",
         index_code="000852",
         description=(
-            "The published members of the CSI 1000: small-cap A-shares across every Shenwan "
-            "level-1 industry. Membership is the latest published list."
+            "The published members of the CSI 1000: small-cap A-shares with good liquidity "
+            "outside the CSI 800, classified into Shenwan level-1 industries. Membership is "
+            "the latest published list."
         ),
     ),
 }

@@ -3,7 +3,8 @@
 The preset universes hold ten to twelve names, so a cross-sectional strategy
 selects nearly every symbol in them. CSI 300, 500 and 1000 publish their
 members as one file each and Shenwan publishes the constituents of its 31
-level-1 industry indices, which is a sector map for every A-share that counts.
+level-1 industry indices, a sector map that covers nearly all of their members
+(one of the 500 CSI 500 members had no sector on 2026-12-05).
 
 Two things are pinned beyond the happy path. The lists are the latest published
 ones, not point-in-time, and the membership says so. And when a source fails
