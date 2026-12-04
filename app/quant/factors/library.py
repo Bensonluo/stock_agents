@@ -18,9 +18,21 @@ import numpy as np
 import pandas as pd
 
 from app.quant.data.panel import MarketPanel
+from app.quant.factors.fundamental import build_fundamental_factor_specs
 from app.quant.factors.preprocess import preprocess_factor
 
-FactorCategory = Literal["momentum", "reversal", "volatility", "trend", "liquidity", "custom"]
+FactorCategory = Literal[
+    "momentum",
+    "reversal",
+    "volatility",
+    "trend",
+    "liquidity",
+    "value",
+    "quality",
+    "growth",
+    "size",
+    "custom",
+]
 FactorFn = Callable[[MarketPanel], pd.DataFrame]
 
 _TRADING_DAYS_SQRT = float(np.sqrt(252.0))
@@ -35,6 +47,7 @@ class FactorSpec:
     min_bars: int
     description: str
     fn: FactorFn
+    requires_fundamentals: bool = False
 
 
 class FactorRegistry:
@@ -253,6 +266,8 @@ def _build_default_registry() -> FactorRegistry:
         ),
     )
     for spec in specs:
+        registry.register(spec)
+    for spec in build_fundamental_factor_specs():
         registry.register(spec)
     return registry
 

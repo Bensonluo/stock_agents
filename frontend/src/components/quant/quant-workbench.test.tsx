@@ -676,4 +676,69 @@ describe('Quant Workbench panels', () => {
     expect(otherDesk).toBeEnabled()
     expect(screen.getByRole('button', { name: /^Refresh$/ })).toBeEnabled()
   })
+
+  it('FactorLabPanel groups PIT fundamental factors and discloses coverage and restatement caveats', async () => {
+    const withFundamentals: QuantCatalog = {
+      ...mockCatalog,
+      factors: [
+        ...mockCatalog.factors,
+        {
+          name: 'value_ep_ttm',
+          family: 'value',
+          min_bars: 1,
+          description: 'Earnings yield (PIT trailing 12-month parent net profit / total market cap)',
+          requires_fundamentals: true,
+        },
+        {
+          name: 'quality_roe_ttm',
+          family: 'quality',
+          min_bars: 1,
+          description: 'PIT trailing 12-month return on equity',
+          requires_fundamentals: true,
+        },
+      ],
+    }
+    mocks.evaluateFactors.mockResolvedValueOnce({
+      ...mockFactorRes,
+      data_meta: {
+        ...mockFactorRes.data_meta,
+        market: 'cn',
+        fundamentals: {
+          enabled: true,
+          pit_lag_days: 1,
+          loaded_symbols: ['600519', '000858'],
+          failed_symbols: [],
+          market_caps_symbols: ['600519', '000858'],
+          fields: ['ni_ttm', 'book_equity', 'roe_ttm'],
+          restated_records_count: 12,
+          restatement_caveat:
+            'Eastmoney financial indicators reflect latest-reported values per period; historical restatements between notice_date and update_date are not versioned.',
+        },
+      },
+      tearsheets: {
+        value_ep_ttm: {
+          ...mockFactorRes.tearsheets.momentum_6_1,
+          factor_name: 'value_ep_ttm',
+          mean_coverage: 0.9,
+        },
+      },
+      correlation_matrix: { value_ep_ttm: { value_ep_ttm: 1 } },
+    })
+
+    render(<FactorLabPanel catalog={withFundamentals} />)
+    expect(screen.getByText(/Price & Volume/i)).toBeInTheDocument()
+    expect(screen.getByText(/Fundamentals \(CN Point-in-Time\)/i)).toBeInTheDocument()
+
+    // Initial selection sticks to price-volume factors until a fundamental chip is clicked
+    const epChip = screen.getByRole('button', { name: 'value_ep_ttm' })
+    expect(epChip).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(epChip)
+    expect(epChip).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: /Evaluate Factors/i }))
+
+    expect(await screen.findByText(/PIT lag: notice_date \+ 1d/i)).toBeInTheDocument()
+    expect(screen.getByText(/latest-reported values per period/i)).toBeInTheDocument()
+    expect(screen.getByText('90.0%')).toBeInTheDocument()
+  })
 })

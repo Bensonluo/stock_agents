@@ -30,6 +30,7 @@ from app.quant.data.panel import MarketKind, MarketPanel, RebalanceFreq
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.rebalancer import RebalanceConfig
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
+from app.quant.factors.library import DEFAULT_REGISTRY
 from app.quant.service import (
     compute_live_target_weights,
     evaluate_factors_on_panel,
@@ -83,6 +84,7 @@ class FactorEvalRequest(UniverseSelection):
     n_quantiles: int = Field(default=5, ge=2, le=10)
     neutralize_sectors: bool = Field(default=True)
     rebalance_freq: Literal["daily", "weekly", "biweekly", "monthly"] | None = Field(default=None)
+    include_fundamentals: bool | None = Field(default=None)
 
 
 class QuantBacktestRequest(UniverseSelection):
@@ -190,6 +192,23 @@ async def quant_catalog() -> dict[str, Any]:
     return get_quant_catalog()
 
 
+def _needs_fundamentals(
+    factor_names: list[str] | None,
+    explicit: bool | None,
+) -> bool:
+    if explicit is not None:
+        return explicit
+    if not factor_names:
+        return False
+    for name in factor_names:
+        try:
+            if DEFAULT_REGISTRY.get(name).requires_fundamentals:
+                return True
+        except KeyError:
+            continue
+    return False
+
+
 @router.post("/factors/evaluate")
 async def evaluate_factors_endpoint(
     req: FactorEvalRequest,
@@ -202,6 +221,7 @@ async def evaluate_factors_endpoint(
             symbols=req.symbols,
             period=req.period,
             sectors=req.sectors,
+            include_fundamentals=_needs_fundamentals(req.factors, req.include_fundamentals),
         )
         result = evaluate_factors_on_panel(
             panel,
@@ -212,7 +232,7 @@ async def evaluate_factors_endpoint(
             rebalance_freq=req.rebalance_freq,
         )
         return {"data_meta": sanitize_json(data_meta), **result}
-    except ValueError as exc:
+    except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 

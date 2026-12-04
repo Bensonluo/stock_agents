@@ -27,6 +27,7 @@ export interface QuantFactorSpec {
   family: string
   min_bars: number
   description: string
+  requires_fundamentals?: boolean
 }
 
 export interface QuantStrategySpec {
@@ -53,6 +54,17 @@ export interface QuantCatalog {
   universes: Record<string, QuantUniverseSpec>
 }
 
+export interface QuantFundamentalsMeta {
+  enabled: boolean
+  pit_lag_days: number
+  loaded_symbols: string[]
+  failed_symbols: string[]
+  market_caps_symbols: string[]
+  fields: string[]
+  restated_records_count: number
+  restatement_caveat: string
+}
+
 export interface QuantDataMeta {
   universe?: string | null
   market: string
@@ -64,6 +76,7 @@ export interface QuantDataMeta {
   failed_symbols: string[]
   benchmark?: string | null
   data_sha256?: string
+  fundamentals?: QuantFundamentalsMeta | null
 }
 
 export interface FactorICSummary {
@@ -111,6 +124,7 @@ export interface FactorEvalRequest {
   n_quantiles?: number
   neutralize_sectors?: boolean
   rebalance_freq?: 'daily' | 'weekly' | 'biweekly' | 'monthly' | null
+  include_fundamentals?: boolean | null
 }
 
 export interface FactorEvalResponse {

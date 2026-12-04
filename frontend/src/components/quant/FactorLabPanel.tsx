@@ -21,8 +21,12 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
   const [universe, setUniverse] = useState(universeIds[0] || 'us_core_leaders')
   const [customSymbols, setCustomSymbols] = useState('')
   const [period, setPeriod] = useState<'6mo' | '1y' | '2y' | '5y'>('2y')
+  const priceVolumeFactors = catalog.factors.filter((f) => !f.requires_fundamentals)
+  const fundamentalFactors = catalog.factors.filter((f) => f.requires_fundamentals)
   const [selectedFactors, setSelectedFactors] = useState<string[]>(
-    catalog.factors.slice(0, 5).map((f) => f.name)
+    (priceVolumeFactors.length ? priceVolumeFactors : catalog.factors)
+      .slice(0, 5)
+      .map((f) => f.name)
   )
   const [nQuantiles, setNQuantiles] = useState('4')
   const [neutralizeSectors, setNeutralizeSectors] = useState(true)
@@ -137,7 +141,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium leading-none">
                   Factors ({selectedFactors.length} selected)
@@ -151,27 +155,62 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                   Sector-neutralize (OLS residuals)
                 </label>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {catalog.factors.map((f) => {
-                  const active = selectedFactors.includes(f.name)
-                  return (
-                    <button
-                      key={f.name}
-                      type="button"
-                      onClick={() => toggleFactor(f.name)}
-                      title={f.description}
-                      aria-pressed={active}
-                      className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
-                        active
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-background text-muted-foreground border-border hover:bg-muted'
-                      }`}
-                    >
-                      {f.name}
-                    </button>
-                  )
-                })}
+              <div className="space-y-1.5">
+                {fundamentalFactors.length > 0 && (
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Price &amp; Volume
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-1.5">
+                  {priceVolumeFactors.map((f) => {
+                    const active = selectedFactors.includes(f.name)
+                    return (
+                      <button
+                        key={f.name}
+                        type="button"
+                        onClick={() => toggleFactor(f.name)}
+                        title={f.description}
+                        aria-pressed={active}
+                        className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
+                          active
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'bg-background text-muted-foreground border-border hover:bg-muted'
+                        }`}
+                      >
+                        {f.name}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
+              {fundamentalFactors.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Fundamentals (CN Point-in-Time)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {fundamentalFactors.map((f) => {
+                      const active = selectedFactors.includes(f.name)
+                      return (
+                        <button
+                          key={f.name}
+                          type="button"
+                          onClick={() => toggleFactor(f.name)}
+                          title={f.description}
+                          aria-pressed={active}
+                          className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
+                            active
+                              ? 'bg-primary text-primary-foreground border-primary'
+                              : 'bg-background text-muted-foreground border-border hover:bg-muted'
+                          }`}
+                        >
+                          {f.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {error && (
@@ -201,11 +240,29 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             </div>
           </CardHeader>
           <CardContent className="space-y-6">
+            {result.data_meta.fundamentals?.enabled && (
+              <div
+                role="status"
+                className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
+              >
+                <div className="font-medium text-foreground">
+                  CN Point-in-Time Fundamentals · PIT lag: notice_date +{' '}
+                  {result.data_meta.fundamentals.pit_lag_days}d · Filings:{' '}
+                  {result.data_meta.fundamentals.loaded_symbols.length}/
+                  {result.data_meta.loaded_symbols.length} · Market caps:{' '}
+                  {result.data_meta.fundamentals.market_caps_symbols.length}/
+                  {result.data_meta.loaded_symbols.length}
+                </div>
+                <div>{result.data_meta.fundamentals.restatement_caveat}</div>
+              </div>
+            )}
+
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-xs">
                 <thead className="bg-muted/50">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">Factor</th>
+                    <th className="px-2.5 py-2 text-right font-medium">Coverage</th>
                     <th className="px-2.5 py-2 text-right font-medium">Horizon</th>
                     <th className="px-2.5 py-2 text-right font-medium">Rank IC</th>
                     <th className="px-2.5 py-2 text-right font-medium">ICIR</th>
@@ -221,6 +278,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                     Object.entries(ts.horizons).map(([h, metrics]) => (
                       <tr key={`${ts.factor_name}-${h}`} className="border-t border-border">
                         <td className="px-3 py-2 font-medium text-foreground">{ts.factor_name}</td>
+                        <td className="px-2.5 py-2 text-right font-mono">{fmtPct(ts.mean_coverage, 1)}</td>
                         <td className="px-2.5 py-2 text-right font-mono">{h}d</td>
                         <td className="px-2.5 py-2 text-right font-mono">{fmtNum(metrics.ic?.ic_mean, 4)}</td>
                         <td className="px-2.5 py-2 text-right font-mono">{fmtNum(metrics.ic?.icir, 2)}</td>

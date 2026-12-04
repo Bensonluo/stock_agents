@@ -8,6 +8,10 @@ from app.quant.factors.evaluation import (
     evaluate_factor,
     factor_correlation_matrix,
 )
+from app.quant.factors.fundamental import (
+    FUNDAMENTAL_FACTOR_NAMES,
+    build_fundamental_factor_specs,
+)
 from app.quant.factors.library import (
     DEFAULT_REGISTRY,
     FactorRegistry,
@@ -26,8 +30,10 @@ from app.quant.factors.preprocess import (
 __all__ = [
     "CombinedAlpha",
     "DEFAULT_REGISTRY",
+    "FUNDAMENTAL_FACTOR_NAMES",
     "FactorRegistry",
     "FactorSpec",
+    "build_fundamental_factor_specs",
     "combine_factors",
     "compute_factor_ic_series",
     "compute_factors",

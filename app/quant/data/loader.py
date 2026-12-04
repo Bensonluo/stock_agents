@@ -14,6 +14,13 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from app.quant.data.fundamentals import (
+    DEFAULT_PIT_LAG_DAYS,
+    FundamentalBundle,
+    align_fundamentals_to_panel,
+    align_market_caps_to_panel,
+)
+from app.quant.data.fundamentals_fetcher import fetch_cn_fundamentals_and_valuations
 from app.quant.data.panel import MarketKind, MarketPanel
 from app.tools.data.fetcher import (
     _is_chinese_symbol,
@@ -25,6 +32,7 @@ from app.tools.data.fetcher import (
 
 HistoryFetcher = Callable[[str, str], Awaitable[dict[str, Any]]]
 BenchmarkFetcher = Callable[[str], Awaitable[dict[str, Any] | None]]
+FundamentalsFetcher = Callable[..., Awaitable[FundamentalBundle]]
 
 
 @dataclass(frozen=True)
@@ -158,10 +166,13 @@ async def load_market_panel(
     market: MarketKind | None = None,
     benchmark: str | None = None,
     include_benchmark: bool = True,
+    include_fundamentals: bool = False,
+    pit_lag_days: int = DEFAULT_PIT_LAG_DAYS,
     min_bars: int = 30,
     max_concurrency: int = 6,
     fetch_history_fn: HistoryFetcher | None = None,
     fetch_benchmark_fn: BenchmarkFetcher | None = None,
+    fetch_fundamentals_fn: FundamentalsFetcher | None = None,
 ) -> tuple[MarketPanel, dict[str, Any]]:
     """Concurrently fetch OHLCV histories and assemble an aligned ``MarketPanel``.
 
@@ -249,7 +260,56 @@ async def load_market_panel(
         market=resolved_market,
     )
 
-    meta = {
+    fundamentals_meta: dict[str, Any] | None = None
+    if include_fundamentals:
+        fund_fn = fetch_fundamentals_fn or fetch_cn_fundamentals_and_valuations
+        try:
+            bundle = await fund_fn(list(panel.symbols))
+        except Exception:  # noqa: BLE001 - preserve price panel when fundamentals fail
+            bundle = FundamentalBundle(
+                records_by_symbol={},
+                valuations_by_symbol={},
+                failed_symbols=list(panel.symbols),
+            )
+        aligned_mcaps = align_market_caps_to_panel(
+            panel.dates, panel.symbols, bundle.valuations_by_symbol
+        )
+        aligned_funds = (
+            align_fundamentals_to_panel(
+                panel.dates,
+                panel.symbols,
+                bundle.records_by_symbol,
+                lag_days=pit_lag_days,
+            )
+            if bundle.records_by_symbol
+            else {}
+        )
+        if aligned_mcaps is not None or aligned_funds:
+            panel = MarketPanel(
+                open=panel.open,
+                high=panel.high,
+                low=panel.low,
+                close=panel.close,
+                volume=panel.volume,
+                amount=panel.amount,
+                market_caps=aligned_mcaps,
+                fundamentals=aligned_funds,
+                benchmark_close=panel.benchmark_close,
+                sectors=panel.sectors,
+                market=panel.market,
+            )
+        fundamentals_meta = {
+            "enabled": True,
+            "pit_lag_days": pit_lag_days,
+            "loaded_symbols": sorted(bundle.records_by_symbol.keys()),
+            "failed_symbols": sorted(bundle.failed_symbols),
+            "market_caps_symbols": sorted(bundle.valuations_by_symbol.keys()),
+            "fields": sorted(panel.fundamentals.keys()),
+            "restated_records_count": bundle.restated_records_count,
+            "restatement_caveat": bundle.restatement_caveat,
+        }
+
+    meta: dict[str, Any] = {
         "universe": universe,
         "market": panel.market,
         "period": period,
@@ -262,4 +322,6 @@ async def load_market_panel(
         "benchmark": resolved_bm_ticker if panel.benchmark_close is not None else None,
         "data_sha256": panel.content_hash(),
     }
+    if fundamentals_meta is not None:
+        meta["fundamentals"] = fundamentals_meta
     return panel, meta

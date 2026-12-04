@@ -111,6 +111,7 @@ def get_quant_catalog() -> dict[str, Any]:
             "family": spec.category,
             "min_bars": spec.min_bars,
             "description": spec.description,
+            "requires_fundamentals": spec.requires_fundamentals,
         }
         for spec in DEFAULT_REGISTRY.specs()
     ]

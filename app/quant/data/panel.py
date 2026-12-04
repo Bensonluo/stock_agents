@@ -125,6 +125,7 @@ class MarketPanel:
     volume: pd.DataFrame
     amount: pd.DataFrame | None = None
     market_caps: pd.DataFrame | None = None
+    fundamentals: dict[str, pd.DataFrame] = field(default_factory=dict)
     benchmark_close: pd.Series | None = None
     sectors: dict[str, str] = field(default_factory=dict)
     market: MarketKind = "us"
@@ -150,6 +151,12 @@ class MarketPanel:
                 not opt_df.index.equals(dates) or not opt_df.columns.equals(cols)
             ):
                 raise ValueError(f"Panel field {opt_name!r} is not aligned to close index/columns")
+
+        for fund_name, fund_df in self.fundamentals.items():
+            if not fund_df.index.equals(dates) or not fund_df.columns.equals(cols):
+                raise ValueError(
+                    f"Fundamental field {fund_name!r} is not aligned to close index/columns"
+                )
 
         if self.benchmark_close is not None and not self.benchmark_close.index.equals(dates):
             raise ValueError("benchmark_close must be aligned to panel dates")
@@ -178,6 +185,7 @@ class MarketPanel:
         benchmark: pd.Series | pd.DataFrame | None = None,
         sectors: Mapping[str, str] | None = None,
         market_caps: pd.DataFrame | None = None,
+        fundamentals: Mapping[str, pd.DataFrame] | None = None,
         market: MarketKind = "us",
     ) -> MarketPanel:
         """Build an aligned ``MarketPanel`` from ``{symbol: OHLCV DataFrame}``."""
@@ -203,19 +211,21 @@ class MarketPanel:
             }
             return pd.DataFrame(cols, index=union_dates, dtype=float)
 
+        def _align_matrix(matrix: pd.DataFrame) -> pd.DataFrame:
+            mat = matrix.copy()
+            mat.index = _normalize_index(mat.index)
+            if not mat.index.is_monotonic_increasing:
+                mat = mat.sort_index()
+            if mat.index.has_duplicates:
+                mat = mat[~mat.index.duplicated(keep="last")]
+            return mat.reindex(index=union_dates, columns=sorted_symbols).astype(float)
+
         has_amount = any("amount" in df.columns for df in cleaned.values())
         amount_df = _assemble("amount") if has_amount else None
-
-        aligned_mcap: pd.DataFrame | None = None
-        if market_caps is not None:
-            mc = market_caps.copy()
-            mc.index = _normalize_index(mc.index)
-            if not mc.index.is_monotonic_increasing:
-                mc = mc.sort_index()
-            if mc.index.has_duplicates:
-                mc = mc[~mc.index.duplicated(keep="last")]
-            aligned_mcap = mc.reindex(index=union_dates, columns=sorted_symbols).astype(float)
-
+        aligned_mcap = _align_matrix(market_caps) if market_caps is not None else None
+        aligned_fundamentals = (
+            {str(k): _align_matrix(df) for k, df in fundamentals.items()} if fundamentals else {}
+        )
         sector_map = {str(k): str(v) for k, v in (sectors or {}).items() if v}
 
         return cls(
@@ -226,6 +236,7 @@ class MarketPanel:
             volume=_assemble("volume"),
             amount=amount_df,
             market_caps=aligned_mcap,
+            fundamentals=aligned_fundamentals,
             benchmark_close=_align_series(benchmark, union_dates),
             sectors=sector_map,
             market=market,
@@ -238,6 +249,8 @@ class MarketPanel:
         *,
         benchmark_history: Mapping[str, Any] | None = None,
         sectors: Mapping[str, str] | None = None,
+        market_caps: pd.DataFrame | None = None,
+        fundamentals: Mapping[str, pd.DataFrame] | None = None,
         market: MarketKind = "us",
     ) -> MarketPanel:
         """Adapt fetcher-style ``{symbol: {"dates": [...], "close": [...], ...}}`` dicts."""
@@ -269,7 +282,14 @@ class MarketPanel:
                 dtype=float,
             )
 
-        return cls.from_symbol_frames(frames, benchmark=benchmark, sectors=sectors, market=market)
+        return cls.from_symbol_frames(
+            frames,
+            benchmark=benchmark,
+            sectors=sectors,
+            market_caps=market_caps,
+            fundamentals=fundamentals,
+            market=market,
+        )
 
     def returns(self) -> pd.DataFrame:
         """Daily close-to-close simple returns (no forward-fill across missing bars)."""
@@ -419,6 +439,7 @@ class MarketPanel:
             volume=self.volume.loc[idx].copy(),
             amount=self.amount.loc[idx].copy() if self.amount is not None else None,
             market_caps=self.market_caps.loc[idx].copy() if self.market_caps is not None else None,
+            fundamentals={k: df.loc[idx].copy() for k, df in self.fundamentals.items()},
             benchmark_close=(
                 self.benchmark_close.loc[idx].copy() if self.benchmark_close is not None else None
             ),
@@ -427,7 +448,7 @@ class MarketPanel:
         )
 
     def content_hash(self) -> str:
-        """Deterministic SHA-256 fingerprint of symbols, dates, and OHLCV values."""
+        """Deterministic SHA-256 fingerprint of symbols, dates, OHLCV, and PIT matrices."""
         hasher = hashlib.sha256()
         hasher.update(self.market.encode("utf-8"))
         hasher.update(",".join(self.symbols).encode("utf-8"))
@@ -435,6 +456,16 @@ class MarketPanel:
         for name in _REQUIRED_OHLCV:
             arr = getattr(self, name).to_numpy(dtype=np.float64, copy=True)
             # Normalize NaN bit patterns for cross-platform hash stability.
+            arr[np.isnan(arr)] = np.nan
+            hasher.update(arr.tobytes())
+        if self.market_caps is not None:
+            hasher.update(b"market_caps")
+            arr = self.market_caps.to_numpy(dtype=np.float64, copy=True)
+            arr[np.isnan(arr)] = np.nan
+            hasher.update(arr.tobytes())
+        for fund_name in sorted(self.fundamentals):
+            hasher.update(f"fund:{fund_name}".encode())
+            arr = self.fundamentals[fund_name].to_numpy(dtype=np.float64, copy=True)
             arr[np.isnan(arr)] = np.nan
             hasher.update(arr.tobytes())
         return hasher.hexdigest()
