@@ -1,6 +1,24 @@
 """Pytest configuration and fixtures."""
 
+from collections.abc import Iterator
+from unittest import mock
+
 import pytest
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _isolated_market_store(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """No test reads or writes the developer's own market data store.
+
+    ``MarketDataStore()`` without a path resolves the module default when it is
+    built, so redirecting that default for the whole session keeps every store a
+    test builds implicitly inside a temporary directory.
+    """
+    import app.quant.data.store as store_mod
+
+    redirect = tmp_path_factory.mktemp("market_store") / "quant_market.db"
+    with mock.patch.object(store_mod, "DEFAULT_MARKET_STORE_PATH", redirect):
+        yield
 
 
 @pytest.fixture

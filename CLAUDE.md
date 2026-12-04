@@ -124,6 +124,7 @@ Environment variables loaded via `pydantic-settings` from `.env` (copy from `.en
 - `LOG_LEVEL`, `LOG_DIAGNOSE` — Log level for every sink; `LOG_DIAGNOSE` turns Loguru's `diagnose` back on, which prints local variable values inside logged tracebacks (API keys included), so it is off by default and meant for local debugging only
 - `MAX_RETRIES`, `TIMEOUT_PER_AGENT` — Resilience settings
 - `QUANT_PAPER_DAILY_ENABLED`, `QUANT_PAPER_DAILY_TIME`, `QUANT_PAPER_SHUTDOWN_TIMEOUT` — Opt-in paper-trading daily cycle scheduler and graceful drain timeout
+- `QUANT_MARKET_STORE_ENABLED` — Persistent store (`data/quant_market.db`) for index membership, sector maps and completed A-share bars; a broken store is skipped, never a reason to fail a load
 
 ## Testing
 

@@ -88,6 +88,12 @@ class Settings(BaseSettings):
     # before falling back to hard task cancellation.
     quant_paper_shutdown_timeout: float = 15.0
 
+    # Persistent store (data/quant_market.db) for market reference data that is
+    # slow to assemble and changes at most once a day: index membership, sector
+    # maps and completed A-share bars. Off means every load fetches again; a
+    # broken or unwritable store degrades the same way instead of failing a load.
+    quant_market_store_enabled: bool = True
+
     # Monitoring
     enable_metrics: bool = True
     metrics_port: int = 9090
