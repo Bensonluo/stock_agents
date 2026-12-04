@@ -56,6 +56,9 @@ SECTORS_TTL = timedelta(hours=24)
 # A sector map is stored only when most of the scheme answered. A map built
 # from the few indices that are up is not a classification.
 SCHEME_COMPLETION = 0.8
+# The providers publish the latest lists only. Every membership, and every
+# description of one, says so through this flag and the caveat below it.
+MEMBERSHIP_POINT_IN_TIME = False
 
 MEMBERSHIP_CAVEAT = (
     "Latest published index membership and industry classification, not point-in-time: "
@@ -167,7 +170,7 @@ class UniverseMembership:
     sectors_stale: bool = False
     stale_reason: str | None = None
     sector_stale_reason: str | None = None
-    point_in_time: bool = False
+    point_in_time: bool = MEMBERSHIP_POINT_IN_TIME
     source: str = MEMBERS_SOURCE
 
     def as_meta(self) -> dict[str, Any]:

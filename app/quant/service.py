@@ -21,6 +21,7 @@ from app.quant.backtest.walkforward import (
 )
 from app.quant.data.loader import PRESET_UNIVERSES
 from app.quant.data.panel import MarketPanel, RebalanceFreq
+from app.quant.data.universe import INDEX_UNIVERSES, MEMBERSHIP_CAVEAT, MEMBERSHIP_POINT_IN_TIME
 from app.quant.factors.evaluation import evaluate_factor, factor_correlation_matrix
 from app.quant.factors.library import DEFAULT_REGISTRY, compute_factors
 from app.quant.factors.preprocess import DEFAULT_MIN_GROUP_SIZE, sector_neutralization_summary
@@ -155,8 +156,33 @@ def sanitize_json(value: Any) -> Any:
     return value
 
 
+def _index_universe_descriptors() -> dict[str, dict[str, Any]]:
+    """The index universes as the catalog lists them.
+
+    A descriptor carries no members: they are read from the provider when a
+    load runs, so the catalog stays a static answer that asks nothing.
+    """
+    return {
+        spec.id: {
+            "id": spec.id,
+            "name": spec.name,
+            "market": spec.market,
+            "description": spec.description,
+            "benchmark": spec.benchmark,
+            "index_code": spec.index_code,
+            "point_in_time": MEMBERSHIP_POINT_IN_TIME,
+            "caveat": MEMBERSHIP_CAVEAT,
+        }
+        for spec in INDEX_UNIVERSES.values()
+    }
+
+
 def get_quant_catalog() -> dict[str, Any]:
-    """Return available factors, strategies, meta-allocation methods, and preset universes."""
+    """Return factors, strategies, meta-allocation methods, and the universes a request may name.
+
+    ``universes`` are the presets, which list their symbols; ``index_universes``
+    are the indices, whose members are read when a load runs.
+    """
     factors = [
         {
             "name": spec.name,
@@ -184,6 +210,7 @@ def get_quant_catalog() -> dict[str, Any]:
         "strategies": list(STRATEGY_CATALOG.values()),
         "allocation_methods": list(ALLOCATION_METHODS),
         "universes": universes,
+        "index_universes": _index_universe_descriptors(),
     }
 
 

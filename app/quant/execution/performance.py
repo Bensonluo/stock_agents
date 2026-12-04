@@ -31,7 +31,7 @@ import pandas as pd
 from app.analysis.risk.engine import calculate_beta
 from app.backtest.metrics import TRADING_DAYS_PER_YEAR, compute_metrics
 from app.quant.backtest.attribution import compute_cost_attribution
-from app.quant.data.loader import PRESET_UNIVERSES
+from app.quant.data.loader import universe_benchmark
 from app.quant.execution.mandate import PaperMandate
 from app.quant.execution.models import PortfolioAccount
 from app.tools.data.fetcher_benchmarks import BENCHMARK_TICKERS
@@ -58,8 +58,10 @@ def resolve_account_benchmark(
         cleaned = override.strip().upper()
         if cleaned:
             return cleaned, "override"
-    if mandate is not None and mandate.universe and mandate.universe in PRESET_UNIVERSES:
-        return PRESET_UNIVERSES[mandate.universe].benchmark, "mandate_universe"
+    if mandate is not None and mandate.universe:
+        named = universe_benchmark(mandate.universe)
+        if named is not None:
+            return named, "mandate_universe"
     default_ticker = BENCHMARK_TICKERS.get(account.market, BENCHMARK_TICKERS["us"])
     return default_ticker, "market_default"
 

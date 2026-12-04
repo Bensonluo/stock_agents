@@ -3,7 +3,7 @@
 A mandate is the complete instruction set the paper-trading daily cycle needs to run an
 account without operator input: which universe to load, which strategy sleeves to
 combine, how often to rebalance, and the risk limits applied on the way in. Catalog
-validation (strategy ids, allocator names, preset universes) happens at the API
+validation (strategy ids, allocator names, universe names) happens at the API
 boundary; this module only guarantees the structural invariants.
 """
 

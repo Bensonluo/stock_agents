@@ -1,4 +1,7 @@
-"""API integration tests for /api/quant/* endpoints (catalog, factors, backtest, walkforward, OMS)."""
+"""API integration tests for /api/quant/* endpoints (catalog, factors, backtest, walkforward, OMS).
+
+The checks a mandate passes when it is saved are in ``test_quant_mandate_api.py``.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from app.config import settings
 from app.main import app
 from app.quant.data.marks import SymbolMark
 from app.quant.data.panel import MarketPanel
+from app.quant.data.universe import MEMBERSHIP_CAVEAT
 from app.quant.execution import daily_cycle
 from app.quant.execution.corporate_actions import CorporateActionEvent
 from app.quant.execution.daily_cycle import PaperCycleState
@@ -104,6 +108,29 @@ class TestQuantResearchEndpoints:
         assert len(body["strategies"]) >= 6
         assert "risk_parity" in body["allocation_methods"]
         assert "us_core_leaders" in body["universes"]
+
+    def test_catalog_lists_index_universes_without_their_members(self, quant_client):
+        """An index universe has no stored list: its members are read when a load runs."""
+        body = quant_client.get("/api/quant/catalog").json()
+        listed = body["index_universes"]
+
+        assert sorted(listed) == ["cn_csi1000_index", "cn_csi300_index", "cn_csi500_index"]
+        assert listed["cn_csi300_index"] == {
+            "id": "cn_csi300_index",
+            "name": "China A-Share CSI 300 Index Members",
+            "market": "cn",
+            "description": (
+                "The published members of the CSI 300: large and liquid A-shares across every "
+                "Shenwan level-1 industry. Membership is the latest published list."
+            ),
+            "benchmark": "000001.SS",
+            "index_code": "000300",
+            "point_in_time": False,
+            "caveat": MEMBERSHIP_CAVEAT,
+        }
+        assert "symbols" not in listed["cn_csi300_index"]
+        # The presets keep their lists next to them.
+        assert body["universes"]["us_core_leaders"]["symbols"]
 
     def test_factor_evaluation_endpoint_returns_tearsheets_and_correlation(self, quant_client):
         resp = quant_client.post(
@@ -312,75 +339,6 @@ class TestQuantPaperAutomationEndpoints:
             },
         )
         assert resp.status_code == 200
-
-    def test_mandate_round_trip_and_account_detail(self, quant_client, cycle_state):
-        self._create_account(quant_client)
-        url = f"{self.ACCOUNT_URL}/mandate"
-        payload = {
-            "universe": "us_core_leaders",
-            "strategies": ["Cross_Sectional", "defensive"],
-            "rebalance_freq": "weekly",
-            "turnover_deadband": 0.01,
-        }
-
-        put = quant_client.put(url, json=payload)
-        assert put.status_code == 200
-        mandate = put.json()["mandate"]
-        assert mandate["universe"] == "us_core_leaders"
-        assert mandate["strategies"] == ["cross_sectional", "defensive"]
-        assert mandate["rebalance_freq"] == "weekly"
-        assert mandate["turnover_deadband"] == 0.01
-        assert mandate["allocation_method"] == "risk_parity"
-        assert mandate["enabled"] is True
-
-        assert quant_client.get(self.ACCOUNT_URL).json()["mandate"] == mandate
-
-        # Replacing pauses the mandate instead of adding a second one.
-        paused = quant_client.put(url, json={**payload, "enabled": False})
-        assert paused.status_code == 200
-        assert paused.json()["mandate"]["enabled"] is False
-
-        removed = quant_client.delete(url)
-        assert removed.status_code == 200
-        assert removed.json() == {"account_id": "auto-1", "mandate": None, "deleted": True}
-        assert quant_client.delete(url).json()["deleted"] is False
-        assert quant_client.get(self.ACCOUNT_URL).json()["mandate"] is None
-
-    def test_mandate_rejects_invalid_configurations(self, quant_client):
-        self._create_account(quant_client)
-        url = f"{self.ACCOUNT_URL}/mandate"
-        rejected = [
-            {"universe": None},  # neither a universe nor symbols
-            {"symbols": ["AAPL"]},  # both at once
-            {"universe": "not_a_universe"},
-            {"strategies": ["not_a_strategy"]},
-            {"allocation_method": "static"},  # needs weights the cycle cannot supply
-            {"rebalance_freq": "biweekly"},
-            {"soft_drawdown": None},  # only one of the drawdown pair
-            {"soft_drawdown": 0.20, "hard_drawdown": 0.10},  # hard must exceed soft
-            {"max_single_weight": 0.0},
-            {"unexpected": True},
-        ]
-        for override in rejected:
-            resp = quant_client.put(url, json={**self.VALID_MANDATE, **override})
-            assert resp.status_code == 422, override
-        assert quant_client.get(self.ACCOUNT_URL).json()["mandate"] is None
-
-    def test_mandate_must_match_the_account_market(self, quant_client):
-        self._create_account(quant_client)
-        url = f"{self.ACCOUNT_URL}/mandate"
-
-        preset = quant_client.put(url, json={"universe": "cn_csi300_leaders"})
-        assert preset.status_code == 400
-        assert "cn" in preset.json()["detail"]
-        # A list mixing markets fits no single-market account either.
-        assert quant_client.put(url, json={"symbols": ["AAPL", "600519"]}).status_code == 400
-
-        # A preset and a custom list are both accepted when their market lines up.
-        assert quant_client.put(url, json=self.VALID_MANDATE).status_code == 200
-        custom = quant_client.put(url, json={"symbols": ["aapl", "MSFT"]})
-        assert custom.status_code == 200
-        assert custom.json()["mandate"]["symbols"] == ["AAPL", "MSFT"]
 
     def test_unknown_account_is_reported_for_mandate_and_cycle(self, quant_client, cycle_state):
         assert (

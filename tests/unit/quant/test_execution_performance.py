@@ -55,6 +55,16 @@ class TestResolveAccountBenchmark:
             "000001.SS",
             "mandate_universe",
         )
+        # An index universe is compared with the same benchmark, by name.
+        assert resolve_account_benchmark(cn_acct, PaperMandate(universe="cn_csi500_index")) == (
+            "000001.SS",
+            "mandate_universe",
+        )
+        # A name that is no universe any more falls back to the market default.
+        assert resolve_account_benchmark(cn_acct, PaperMandate(universe="retired_universe")) == (
+            "000001.SS",
+            "market_default",
+        )
         assert resolve_account_benchmark(hk_acct, None) == ("^HSI", "market_default")
         assert resolve_account_benchmark(us_acct, None) == ("^GSPC", "market_default")
         assert resolve_account_benchmark(cn_acct, None) == ("000001.SS", "market_default")

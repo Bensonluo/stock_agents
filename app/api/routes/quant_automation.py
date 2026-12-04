@@ -32,7 +32,7 @@ from app.api.routes.quant import (
 )
 from app.config import settings
 from app.quant.data.corporate_actions import fetch_corporate_actions
-from app.quant.data.loader import PRESET_UNIVERSES, infer_market
+from app.quant.data.loader import infer_market, universe_market, unknown_universe_message
 from app.quant.data.marks import (
     DEFAULT_MARKS_PERIOD,
     fetch_latest_marks,
@@ -117,7 +117,7 @@ class PaperMandateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = Field(default=True)
-    universe: str | None = Field(default=None, description="Preset universe ID")
+    universe: str | None = Field(default=None, description="Preset or index universe ID")
     symbols: list[str] | None = Field(default=None, max_length=50)
     period: Literal["6mo", "1y", "2y", "5y"] = Field(default="2y")
     strategies: list[str] = Field(
@@ -150,11 +150,8 @@ class PaperMandateRequest(BaseModel):
     def _validate_mandate(self) -> PaperMandateRequest:
         if bool(self.universe) == bool(self.symbols):
             raise ValueError("Provide either 'universe' or non-empty 'symbols', not both")
-        if self.universe is not None and self.universe not in PRESET_UNIVERSES:
-            raise ValueError(
-                f"Unknown preset universe {self.universe!r}. "
-                f"Available: {sorted(PRESET_UNIVERSES)}"
-            )
+        if self.universe is not None and universe_market(self.universe) is None:
+            raise ValueError(unknown_universe_message(self.universe))
         unknown = sorted(set(self.strategies) - set(STRATEGY_CATALOG))
         if unknown:
             raise ValueError(f"Unknown strategies {unknown}. Available: {sorted(STRATEGY_CATALOG)}")
@@ -179,10 +176,13 @@ class PaperMandateRequest(BaseModel):
 
 
 def _mandate_market(req: PaperMandateRequest) -> MarketKind:
-    """Market the mandate trades: the preset's, or the one its symbol list implies."""
-    if req.universe is not None:
-        return PRESET_UNIVERSES[req.universe].market
-    return infer_market(req.symbols or [])
+    """Market the mandate trades: that of its named universe, or the one its symbols imply."""
+    if req.universe is None:
+        return infer_market(req.symbols or [])
+    market = universe_market(req.universe)
+    if market is None:
+        raise ValueError(unknown_universe_message(req.universe))
+    return market
 
 
 @router.put("/oms/accounts/{account_id}/mandate")

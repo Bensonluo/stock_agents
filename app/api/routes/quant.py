@@ -1,7 +1,7 @@
 """FastAPI endpoints for the Multi-Strategy Multi-Factor Quantitative Trading System.
 
 Mounted at ``/api/quant`` in ``app/main.py``. Exposes:
-- ``GET  /catalog`` — factor library, strategies, allocators, and preset universes
+- ``GET  /catalog`` — factor library, strategies, allocators, and the universes a request may name
 - ``POST /factors/evaluate`` — Alphalens multi-horizon factor tearsheets & correlation
 - ``POST /backtest`` — causal multi-strategy portfolio backtest & cost/sleeve attribution
 - ``POST /walkforward`` — purged & embargoed walk-forward validation + Deflated Sharpe Ratio
@@ -67,7 +67,7 @@ def get_panel_loader() -> PanelLoader:
 class UniverseSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    universe: str | None = Field(default=None, description="Preset universe ID")
+    universe: str | None = Field(default=None, description="Preset or index universe ID")
     symbols: list[str] | None = Field(default=None, max_length=50)
     period: Literal["6mo", "1y", "2y", "5y"] = Field(default="2y")
     sectors: dict[str, str] | None = Field(default=None)
@@ -190,7 +190,7 @@ class MarkToMarketRequest(BaseModel):
 
 @router.get("/catalog")
 async def quant_catalog() -> dict[str, Any]:
-    """List available low-frequency factors, strategies, allocators, and preset universes."""
+    """List factors, strategies, allocators, preset universes and index universes."""
     return get_quant_catalog()
 
 

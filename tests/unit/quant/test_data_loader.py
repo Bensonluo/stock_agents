@@ -9,6 +9,7 @@ load reads them back instead of asking the source again.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 import numpy as np
@@ -18,9 +19,17 @@ import pytest
 import app.quant.data.loader as loader_mod
 from app.config import get_settings
 from app.quant.data import store as store_mod
-from app.quant.data.loader import PRESET_UNIVERSES, infer_market, load_market_panel
+from app.quant.data.loader import (
+    PRESET_UNIVERSES,
+    infer_market,
+    known_universe_ids,
+    load_market_panel,
+    universe_benchmark,
+    universe_market,
+    unknown_universe_message,
+)
 from app.quant.data.store import MarketDataStore
-from app.quant.data.universe import MEMBERSHIP_CAVEAT, UniverseMembership
+from app.quant.data.universe import INDEX_UNIVERSES, MEMBERSHIP_CAVEAT, UniverseMembership
 
 # A Saturday small hours: Friday's close has settled and Saturday prints no bar.
 _FIXED_NOW = datetime(2026, 12, 5, 2, 0, tzinfo=UTC)
@@ -405,6 +414,56 @@ class TestListedUniverseRules:
             use_market_store=False,
         )
         assert dict(narrowed.sectors) == {"600519": "Consumer Staples", "600036": "Financials"}
+
+
+class TestUniverseNames:
+    """The names a request may use, read the same way by every API surface."""
+
+    def test_every_name_is_listed_once(self):
+        ids = known_universe_ids()
+
+        assert ids == sorted(set(ids))
+        assert set(PRESET_UNIVERSES) | set(INDEX_UNIVERSES) == set(ids)
+
+    @pytest.mark.parametrize(
+        "universe_id, expected",
+        [
+            ("cn_csi300_leaders", "cn"),
+            ("us_sector_etfs", "us"),
+            ("cn_csi1000_index", "cn"),
+            ("cn_csi300", None),
+            ("", None),
+        ],
+    )
+    def test_the_market_of_a_named_universe(self, universe_id, expected):
+        assert universe_market(universe_id) == expected
+
+    @pytest.mark.parametrize(
+        "universe_id, expected",
+        [
+            ("cn_csi500_leaders", None),
+            ("us_core_leaders", "^GSPC"),
+            ("cn_csi300_leaders", "000001.SS"),
+            # An index universe is measured against the exchange composite, the
+            # benchmark every one of them names.
+            ("cn_csi500_index", "000001.SS"),
+        ],
+    )
+    def test_the_benchmark_of_a_named_universe(self, universe_id, expected):
+        assert universe_benchmark(universe_id) == expected
+
+    def test_the_message_of_an_unknown_name_lists_both_kinds(self):
+        message = unknown_universe_message("cn_csi300")
+
+        assert message.startswith("Unknown universe 'cn_csi300'.")
+        assert "cn_csi300_leaders" in message
+        assert "cn_csi300_index" in message
+
+    def test_the_loader_raises_that_message(self):
+        with pytest.raises(ValueError) as raised:
+            asyncio.run(load_market_panel(universe="cn_csi300", use_market_store=False))
+
+        assert str(raised.value) == unknown_universe_message("cn_csi300")
 
 
 class TestStoredHistory:

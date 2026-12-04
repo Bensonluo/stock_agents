@@ -154,6 +154,31 @@ PRESET_UNIVERSES: dict[str, UniverseSpec] = {
 }
 
 
+def known_universe_ids() -> list[str]:
+    """Every name a request may give as a universe, sorted: the presets and the index universes."""
+    return sorted(PRESET_UNIVERSES.keys() | INDEX_UNIVERSES.keys())
+
+
+def universe_market(universe_id: str) -> MarketKind | None:
+    """The market a named universe trades, or ``None`` for a name that is no universe."""
+    listed = PRESET_UNIVERSES.get(universe_id) or INDEX_UNIVERSES.get(universe_id)
+    return listed.market if listed is not None else None
+
+
+def universe_benchmark(universe_id: str) -> str | None:
+    """The benchmark of a named universe, or ``None`` for a name that is no universe."""
+    listed = PRESET_UNIVERSES.get(universe_id) or INDEX_UNIVERSES.get(universe_id)
+    return listed.benchmark if listed is not None else None
+
+
+def unknown_universe_message(universe: object) -> str:
+    """The error for a name that is no universe, naming every name that is one."""
+    return (
+        f"Unknown universe {universe!r}. Presets: {sorted(PRESET_UNIVERSES)}. "
+        f"Index universes: {sorted(INDEX_UNIVERSES)}"
+    )
+
+
 def infer_market(symbols: Sequence[str]) -> MarketKind:
     """Infer market microstructure rules from a collection of ticker symbols."""
     if not symbols:
@@ -217,10 +242,7 @@ async def _select_universe(
     preset = PRESET_UNIVERSES.get(name)
     index_spec = INDEX_UNIVERSES.get(name)
     if universe is not None and preset is None and index_spec is None:
-        raise ValueError(
-            f"Unknown universe {universe!r}. Presets: {sorted(PRESET_UNIVERSES)}. "
-            f"Index universes: {sorted(INDEX_UNIVERSES)}"
-        )
+        raise ValueError(unknown_universe_message(universe))
 
     raw_symbols = list(symbols) if symbols else []
     membership: UniverseMembership | None = None

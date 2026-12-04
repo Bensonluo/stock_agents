@@ -325,6 +325,23 @@ class TestDailyCycle:
         assert [load["universe"] for load in loads] == ["us_core_leaders", None]
 
     @pytest.mark.asyncio
+    async def test_an_index_universe_mandate_is_loaded_by_its_name(self, tmp_path, make_panel):
+        """The cycle passes the name on; reading the members is the loader's work."""
+        panel = make_panel(end=DUE_DAY)
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        _account(
+            ledger,
+            "index",
+            PaperMandate(universe="cn_csi300_index", strategies=("defensive",)),
+        )
+        loader = _loader(panel)
+
+        result = await _run(ledger, loader, now=_at(panel))
+
+        assert result["accounts"][0]["status"] == "rebalanced"
+        assert loader.calls == [{"universe": "cn_csi300_index", "symbols": None, "period": "2y"}]
+
+    @pytest.mark.asyncio
     async def test_holding_outside_the_universe_is_valued_from_marks(self, tmp_path, make_panel):
         panel = make_panel(end=QUIET_DAY)
         fresh = _marks({"TSLA": SymbolMark("TSLA", QUIET_DAY, 210.0)})
