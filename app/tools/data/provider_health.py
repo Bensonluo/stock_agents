@@ -21,6 +21,8 @@ from copy import deepcopy
 from datetime import datetime
 from typing import Any
 
+from app.utils.log_redaction import redact
+
 # One bounded line: a stack dump must not leak into the snapshot payload.
 _MAX_DETAIL_CHARS = 200
 
@@ -43,10 +45,15 @@ def _new_provider_state() -> dict[str, Any]:
 
 
 def _clean_detail(detail: Any) -> str | None:
-    """Detail as one line capped at 200 chars; None when there is nothing to say."""
+    """Detail as one line capped at 200 chars; None when there is nothing to say.
+
+    Details are built from exception text, and ``requests`` puts the full URL,
+    API key included, into its errors. The key is removed before the line is
+    capped, so that no leading part of it survives the cut.
+    """
     if not detail:
         return None
-    one_line = " ".join(str(detail).splitlines()).strip()
+    one_line = " ".join(redact(str(detail)).splitlines()).strip()
     return one_line[:_MAX_DETAIL_CHARS] or None
 
 

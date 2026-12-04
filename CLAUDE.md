@@ -110,6 +110,8 @@ Multi-strategy, multi-factor low-frequency quantitative research and paper-tradi
 - `app/monitoring/monitor.py` — `AgentMonitor` tracks agent execution metrics, health scores, and broadcasts WebSocket events
 - `app/monitoring/broadcast.py` — `ConnectionManager` handles WebSocket connections and real-time event broadcasting
 - `app/resilience/` — circuit breaker (`CLOSED/OPEN/HALF_OPEN`), exponential backoff with jitter, per-agent timeout
+- `app/utils/logging.py` — the single logging entry point: `setup_logging()` adds the console and file sinks, routes stdlib `logging` records into Loguru through `InterceptHandler`, and puts a redacting `logging.Filter` on the loggers that bring their own handlers (`uvicorn`, `uvicorn.error`, `uvicorn.access` — uvicorn configures them before the app is imported, so their access line and ASGI tracebacks never reach the intercept handler). Only this module talks to Loguru; the application uses `get_logger(__name__)`.
+- `app/utils/log_redaction.py` — removes configured secrets (settings fields ending in `_key`/`_token`/`_secret`/`_password`, 8+ characters) from every record before a sink formats it: messages, tracebacks, stdlib records of loggers with their own handlers, and the provider-health details served by the monitoring API. Fail-closed: text that cannot be examined is withheld, never passed through.
 - Global singletons accessed via `get_monitor()`, `get_circuit_breaker_registry()`, `get_retry_manager()`, `get_time_limiter()`
 
 ## Configuration
@@ -119,6 +121,7 @@ Environment variables loaded via `pydantic-settings` from `.env` (copy from `.en
 - `PRIMARY_LLM_MODEL` — `glm-5.3-flash` (default)
 - `DATABASE_URL` — optional PostgreSQL connection for the checkpoint manager; the active LangGraph saver is currently memory-backed
 - `REDIS_URL` — Redis for caching (configured but usage varies)
+- `LOG_LEVEL`, `LOG_DIAGNOSE` — Log level for every sink; `LOG_DIAGNOSE` turns Loguru's `diagnose` back on, which prints local variable values inside logged tracebacks (API keys included), so it is off by default and meant for local debugging only
 - `MAX_RETRIES`, `TIMEOUT_PER_AGENT` — Resilience settings
 - `QUANT_PAPER_DAILY_ENABLED`, `QUANT_PAPER_DAILY_TIME`, `QUANT_PAPER_SHUTDOWN_TIMEOUT` — Opt-in paper-trading daily cycle scheduler and graceful drain timeout
 

@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     debug: bool = False
     log_level: str = "INFO"
+    # Print the value of local variables inside logged tracebacks (Loguru
+    # "diagnose"). Off by default: a frame that holds an API key prints it.
+    log_diagnose: bool = False
 
     # Agent Settings
     max_retries: int = 3

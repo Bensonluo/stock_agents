@@ -7,6 +7,19 @@ from typing import Any
 from loguru import logger as loguru_logger
 
 from app.config import settings
+from app.utils.log_redaction import redact_log_record, redact_stdlib_record
+
+# The only logger the application and the stdlib interceptor write through. Its
+# patcher removes configured secrets from a record before any sink formats it;
+# the sinks themselves are added to the shared core in ``setup_logging``.
+_GUARDED_LOGGER = loguru_logger.patch(redact_log_record)
+
+# uvicorn installs a handler of its own on these loggers and stops their
+# propagation, so their records (the access line with its query string, the
+# "Exception in ASGI application" traceback) never reach the intercept
+# handler. The filter goes on each logger, not only on ``uvicorn``: a logger's
+# filter is not consulted for records logged through its descendants.
+_LOGGERS_WITH_OWN_HANDLERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
 
 
 class InterceptHandler(logging.Handler):
@@ -26,11 +39,36 @@ class InterceptHandler(logging.Handler):
             frame = frame.f_back
             depth += 1
 
-        loguru_logger.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
+        _GUARDED_LOGGER.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
+
+
+class RedactingFilter(logging.Filter):
+    """Remove configured secrets from a record that bypasses the intercept handler."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Redact ``record`` in place; the record is always passed on."""
+        return redact_stdlib_record(record)
+
+
+def _guard_loggers_with_own_handlers() -> None:
+    """Put one ``RedactingFilter`` on each logger that has a handler of its own.
+
+    Safe to call before or after uvicorn configured logging: configuring a
+    logger replaces its handlers, never the filters already on it.
+    """
+    for name in _LOGGERS_WITH_OWN_HANDLERS:
+        candidate = logging.getLogger(name)
+        if not any(isinstance(existing, RedactingFilter) for existing in candidate.filters):
+            candidate.addFilter(RedactingFilter())
 
 
 def setup_logging() -> None:
-    """Configure logging for the application."""
+    """Configure logging for the application.
+
+    ``diagnose`` is passed on purpose. Loguru defaults it to ``True``, which
+    prints the value of every local variable of a traceback frame, API keys
+    included; ``LOG_DIAGNOSE`` turns it back on for local debugging.
+    """
     # Remove default handler
     loguru_logger.remove()
 
@@ -45,6 +83,7 @@ def setup_logging() -> None:
         ),
         level=settings.log_level,
         colorize=True,
+        diagnose=settings.log_diagnose,
     )
 
     # Add file handler for persistent logs
@@ -54,6 +93,7 @@ def setup_logging() -> None:
         retention="10 days",
         compression="zip",
         level=settings.log_level,
+        diagnose=settings.log_diagnose,
     )
 
     # Add error file handler
@@ -63,12 +103,16 @@ def setup_logging() -> None:
         retention="30 days",
         compression="zip",
         level="ERROR",
+        diagnose=settings.log_diagnose,
     )
 
     # Intercept standard logging
     logging.basicConfig(handlers=[InterceptHandler()], level=0, force=True)
 
+    # Loggers whose records the intercept handler never sees
+    _guard_loggers_with_own_handlers()
+
 
 def get_logger(name: str) -> Any:
     """Get a logger instance with the given name."""
-    return loguru_logger.bind(name=name)
+    return _GUARDED_LOGGER.bind(name=name)
