@@ -5,6 +5,12 @@ Reuses the repository's multi-source market data fetcher
 (``app.tools.data.fetcher_benchmarks.fetch_benchmark_history``) to assemble
 an aligned, point-in-time ``MarketPanel`` with bounded concurrency and
 graceful partial-failure tolerance.
+
+A load names a preset universe (a listed set of symbols), an index universe
+(whose members are read from the provider, see ``app.quant.data.universe``)
+or its own symbols. On the default history path the completed bars of an
+A-share are kept in the market data store, so a later load reads them instead
+of asking the source again.
 """
 
 from __future__ import annotations
@@ -12,6 +18,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from app.quant.data.fundamentals import (
@@ -21,7 +28,14 @@ from app.quant.data.fundamentals import (
     align_market_caps_to_panel,
 )
 from app.quant.data.fundamentals_fetcher import fetch_cn_fundamentals_and_valuations
+from app.quant.data.history_cache import StoredHistoryFetcher
 from app.quant.data.panel import MarketKind, MarketPanel
+from app.quant.data.store import MarketDataStore, get_market_store
+from app.quant.data.universe import (
+    INDEX_UNIVERSES,
+    UniverseMembership,
+    resolve_index_membership,
+)
 from app.tools.data.fetcher import (
     _is_chinese_symbol,
     _is_hk_symbol,
@@ -33,6 +47,8 @@ from app.tools.data.fetcher import (
 HistoryFetcher = Callable[[str, str], Awaitable[dict[str, Any]]]
 BenchmarkFetcher = Callable[[str], Awaitable[dict[str, Any] | None]]
 FundamentalsFetcher = Callable[..., Awaitable[FundamentalBundle]]
+UniverseResolver = Callable[..., Awaitable[UniverseMembership]]
+Clock = Callable[[], datetime]
 
 
 @dataclass(frozen=True)
@@ -167,6 +183,92 @@ async def _fetch_history_with_amount(symbol: str, period: str) -> dict[str, Any]
     return await fetch_historical(symbol, period, include_amount=True)
 
 
+@dataclass(frozen=True)
+class _UniverseSelection:
+    """What a load was asked for, once its universe name is resolved."""
+
+    symbols: list[str]
+    market: MarketKind
+    benchmark: str | None
+    sectors: dict[str, str]
+    membership: UniverseMembership | None
+
+
+async def _select_universe(
+    *,
+    universe: str | None,
+    symbols: Sequence[str] | None,
+    sectors: Mapping[str, str] | None,
+    market: MarketKind | None,
+    benchmark: str | None,
+    include_benchmark: bool,
+    store: MarketDataStore | None,
+    resolver: UniverseResolver,
+    now: datetime,
+) -> _UniverseSelection:
+    """The symbols of a load and the market, benchmark and sectors that go with them.
+
+    A preset lists its symbols; an index universe reads them from the provider
+    (and their sectors with them). Explicit ``symbols`` are loaded as given in
+    both cases, and the universe's own market and benchmark apply only when
+    there are none.
+    """
+    name = universe or ""
+    preset = PRESET_UNIVERSES.get(name)
+    index_spec = INDEX_UNIVERSES.get(name)
+    if universe is not None and preset is None and index_spec is None:
+        raise ValueError(
+            f"Unknown universe {universe!r}. Presets: {sorted(PRESET_UNIVERSES)}. "
+            f"Index universes: {sorted(INDEX_UNIVERSES)}"
+        )
+
+    raw_symbols = list(symbols) if symbols else []
+    membership: UniverseMembership | None = None
+    if not raw_symbols and index_spec is not None:
+        membership = await resolver(name, store=store, now=now)
+        raw_symbols = list(membership.members)
+    elif not raw_symbols and preset is not None:
+        raw_symbols = list(preset.symbols)
+    deduped = list(dict.fromkeys(s.strip().upper() for s in raw_symbols if s.strip()))
+    if not deduped:
+        raise ValueError("Specify either a preset 'universe' or non-empty 'symbols'")
+
+    listed = preset if preset is not None else index_spec
+    from_list = listed is not None and not symbols
+    resolved_market = market
+    if resolved_market is None:
+        resolved_market = listed.market if from_list else infer_market(deduped)  # type: ignore[union-attr]
+    resolved_benchmark = benchmark
+    if resolved_benchmark is None and include_benchmark:
+        resolved_benchmark = (  # type: ignore[union-attr]
+            listed.benchmark if from_list else benchmark_ticker_for(deduped[0])
+        )
+
+    resolved_sectors: dict[str, str] = {}
+    if preset is not None:
+        resolved_sectors.update(preset.sectors)
+    if membership is not None:
+        resolved_sectors.update(membership.sectors)
+    if sectors:
+        resolved_sectors.update({k.strip().upper(): str(v) for k, v in sectors.items()})
+    return _UniverseSelection(
+        symbols=deduped,
+        market=resolved_market,
+        benchmark=resolved_benchmark,
+        sectors=resolved_sectors,
+        membership=membership,
+    )
+
+
+def _store_for(
+    market_store: MarketDataStore | None, use_market_store: bool
+) -> MarketDataStore | None:
+    """The store a load keeps things in: the one given, else the shared one, else none."""
+    if not use_market_store:
+        return None
+    return market_store if market_store is not None else get_market_store()
+
+
 async def load_market_panel(
     *,
     universe: str | None = None,
@@ -183,49 +285,49 @@ async def load_market_panel(
     fetch_history_fn: HistoryFetcher | None = None,
     fetch_benchmark_fn: BenchmarkFetcher | None = None,
     fetch_fundamentals_fn: FundamentalsFetcher | None = None,
+    market_store: MarketDataStore | None = None,
+    use_market_store: bool = True,
+    universe_resolver: UniverseResolver | None = None,
+    clock: Clock | None = None,
 ) -> tuple[MarketPanel, dict[str, Any]]:
     """Concurrently fetch OHLCV histories and assemble an aligned ``MarketPanel``.
 
     Returns ``(panel, metadata)`` where ``metadata`` records loaded/failed symbols,
-    inferred market, bar count, and benchmark ticker. Raises ``ValueError`` if
-    no symbols satisfy ``min_bars``.
+    inferred market, bar count, and benchmark ticker; for an index universe it
+    also carries ``membership`` (how the members were read, and that the list is
+    not point-in-time). Raises ``ValueError`` if no symbols satisfy ``min_bars``.
+
+    ``market_store`` keeps index membership and completed A-share bars between
+    loads; ``None`` means the shared store, and ``use_market_store=False`` means
+    none. Only the default history fetch is cached: an injected
+    ``fetch_history_fn`` is called as given on every load. ``universe_resolver``
+    and ``clock`` are injection points for tests.
     """
-    spec: UniverseSpec | None = None
-    if universe is not None:
-        if universe not in PRESET_UNIVERSES:
-            raise ValueError(
-                f"Unknown preset universe {universe!r}. Available: {sorted(PRESET_UNIVERSES)}"
-            )
-        spec = PRESET_UNIVERSES[universe]
-
-    raw_symbols = list(symbols) if symbols else (list(spec.symbols) if spec else [])
-    deduped_symbols = list(dict.fromkeys(s.strip().upper() for s in raw_symbols if s.strip()))
-    if not deduped_symbols:
-        raise ValueError("Specify either a preset 'universe' or non-empty 'symbols'")
-
-    resolved_sectors: dict[str, str] = {}
-    if spec is not None:
-        resolved_sectors.update(spec.sectors)
-    if sectors:
-        resolved_sectors.update({k.strip().upper(): str(v) for k, v in sectors.items()})
-
-    resolved_market: MarketKind = (
-        market
-        if market is not None
-        else (spec.market if (spec is not None and not symbols) else infer_market(deduped_symbols))
+    now_fn = clock or (lambda: datetime.now(UTC))
+    store = _store_for(market_store, use_market_store)
+    selection = await _select_universe(
+        universe=universe,
+        symbols=symbols,
+        sectors=sectors,
+        market=market,
+        benchmark=benchmark,
+        include_benchmark=include_benchmark,
+        store=store,
+        resolver=universe_resolver or resolve_index_membership,
+        now=now_fn(),
     )
 
-    resolved_bm_ticker = benchmark
-    if resolved_bm_ticker is None and include_benchmark:
-        resolved_bm_ticker = (
-            spec.benchmark
-            if (spec is not None and not symbols)
-            else benchmark_ticker_for(deduped_symbols[0])
-        )
-
-    hist_fn = fetch_history_fn or _fetch_history_with_amount
+    hist_fn: HistoryFetcher = fetch_history_fn or _fetch_history_with_amount
+    stored_history: StoredHistoryFetcher | None = None
+    if fetch_history_fn is None and store is not None:
+        stored_history = StoredHistoryFetcher(store, fetch=hist_fn, clock=now_fn)
+        hist_fn = stored_history
     bm_fn = fetch_benchmark_fn or fetch_benchmark_history
     sem = asyncio.Semaphore(max(1, int(max_concurrency)))
+    deduped_symbols = selection.symbols
+    resolved_sectors = selection.sectors
+    resolved_market = selection.market
+    resolved_bm_ticker = selection.benchmark
 
     async def _fetch_one(sym: str) -> tuple[str, dict[str, Any] | None, str | None]:
         async with sem:
@@ -272,52 +374,9 @@ async def load_market_panel(
 
     fundamentals_meta: dict[str, Any] | None = None
     if include_fundamentals:
-        fund_fn = fetch_fundamentals_fn or fetch_cn_fundamentals_and_valuations
-        try:
-            bundle = await fund_fn(list(panel.symbols))
-        except Exception:  # noqa: BLE001 - preserve price panel when fundamentals fail
-            bundle = FundamentalBundle(
-                records_by_symbol={},
-                valuations_by_symbol={},
-                failed_symbols=list(panel.symbols),
-            )
-        aligned_mcaps = align_market_caps_to_panel(
-            panel.dates, panel.symbols, bundle.valuations_by_symbol
+        panel, fundamentals_meta = await _attach_fundamentals(
+            panel, pit_lag_days=pit_lag_days, fetch_fundamentals_fn=fetch_fundamentals_fn
         )
-        aligned_funds = (
-            align_fundamentals_to_panel(
-                panel.dates,
-                panel.symbols,
-                bundle.records_by_symbol,
-                lag_days=pit_lag_days,
-            )
-            if bundle.records_by_symbol
-            else {}
-        )
-        if aligned_mcaps is not None or aligned_funds:
-            panel = MarketPanel(
-                open=panel.open,
-                high=panel.high,
-                low=panel.low,
-                close=panel.close,
-                volume=panel.volume,
-                amount=panel.amount,
-                market_caps=aligned_mcaps,
-                fundamentals=aligned_funds,
-                benchmark_close=panel.benchmark_close,
-                sectors=panel.sectors,
-                market=panel.market,
-            )
-        fundamentals_meta = {
-            "enabled": True,
-            "pit_lag_days": pit_lag_days,
-            "loaded_symbols": sorted(bundle.records_by_symbol.keys()),
-            "failed_symbols": sorted(bundle.failed_symbols),
-            "market_caps_symbols": sorted(bundle.valuations_by_symbol.keys()),
-            "fields": sorted(panel.fundamentals.keys()),
-            "restated_records_count": bundle.restated_records_count,
-            "restatement_caveat": bundle.restatement_caveat,
-        }
 
     meta: dict[str, Any] = {
         "universe": universe,
@@ -334,4 +393,63 @@ async def load_market_panel(
     }
     if fundamentals_meta is not None:
         meta["fundamentals"] = fundamentals_meta
+    if selection.membership is not None:
+        meta["membership"] = selection.membership.as_meta()
+    if stored_history is not None:
+        meta["history_store"] = stored_history.stats()
     return panel, meta
+
+
+async def _attach_fundamentals(
+    panel: MarketPanel, *, pit_lag_days: int, fetch_fundamentals_fn: FundamentalsFetcher | None
+) -> tuple[MarketPanel, dict[str, Any]]:
+    """Align point-in-time fundamentals and market caps onto ``panel``.
+
+    A failed fetch leaves the price panel as it is and says so in the metadata.
+    """
+    fund_fn = fetch_fundamentals_fn or fetch_cn_fundamentals_and_valuations
+    try:
+        bundle = await fund_fn(list(panel.symbols))
+    except Exception:  # noqa: BLE001 - preserve price panel when fundamentals fail
+        bundle = FundamentalBundle(
+            records_by_symbol={},
+            valuations_by_symbol={},
+            failed_symbols=list(panel.symbols),
+        )
+    aligned_mcaps = align_market_caps_to_panel(
+        panel.dates, panel.symbols, bundle.valuations_by_symbol
+    )
+    aligned_funds = (
+        align_fundamentals_to_panel(
+            panel.dates,
+            panel.symbols,
+            bundle.records_by_symbol,
+            lag_days=pit_lag_days,
+        )
+        if bundle.records_by_symbol
+        else {}
+    )
+    if aligned_mcaps is not None or aligned_funds:
+        panel = MarketPanel(
+            open=panel.open,
+            high=panel.high,
+            low=panel.low,
+            close=panel.close,
+            volume=panel.volume,
+            amount=panel.amount,
+            market_caps=aligned_mcaps,
+            fundamentals=aligned_funds,
+            benchmark_close=panel.benchmark_close,
+            sectors=panel.sectors,
+            market=panel.market,
+        )
+    return panel, {
+        "enabled": True,
+        "pit_lag_days": pit_lag_days,
+        "loaded_symbols": sorted(bundle.records_by_symbol.keys()),
+        "failed_symbols": sorted(bundle.failed_symbols),
+        "market_caps_symbols": sorted(bundle.valuations_by_symbol.keys()),
+        "fields": sorted(panel.fundamentals.keys()),
+        "restated_records_count": bundle.restated_records_count,
+        "restatement_caveat": bundle.restatement_caveat,
+    }

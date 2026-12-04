@@ -24,6 +24,13 @@ from app.quant.data.loader import (
     load_market_panel,
 )
 from app.quant.data.panel import MarketPanel, cn_price_limit_pct
+from app.quant.data.universe import (
+    INDEX_UNIVERSES,
+    MEMBERSHIP_CAVEAT,
+    IndexUniverseSpec,
+    UniverseMembership,
+    resolve_index_membership,
+)
 
 __all__ = [
     "DEFAULT_PIT_LAG_DAYS",
@@ -31,9 +38,13 @@ __all__ = [
     "FUNDAMENTAL_FIELDS",
     "FundamentalBundle",
     "FundamentalRecord",
+    "INDEX_UNIVERSES",
+    "IndexUniverseSpec",
+    "MEMBERSHIP_CAVEAT",
     "MarketPanel",
     "PRESET_UNIVERSES",
     "SymbolValuationHistory",
+    "UniverseMembership",
     "UniverseSpec",
     "align_fundamentals_to_panel",
     "align_market_caps_to_panel",
@@ -42,5 +53,6 @@ __all__ = [
     "fetch_cn_fundamentals_and_valuations",
     "infer_market",
     "load_market_panel",
+    "resolve_index_membership",
     "to_eastmoney_secucode",
 ]

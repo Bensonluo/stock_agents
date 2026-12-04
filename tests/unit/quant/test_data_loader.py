@@ -1,20 +1,35 @@
-"""Tests for async universe data loader and preset universes."""
+"""Tests for async universe data loader and preset universes.
+
+Three kinds of load are pinned here. A preset lists its symbols. An index
+universe has its members read from the provider, together with their
+sectors, by an injected resolver. And on the default history path the
+completed bars of an A-share are kept in the market data store, so a second
+load reads them back instead of asking the source again.
+"""
 
 from __future__ import annotations
+
+from datetime import UTC, datetime
 
 import numpy as np
 import pandas as pd
 import pytest
 
 import app.quant.data.loader as loader_mod
+from app.config import get_settings
+from app.quant.data import store as store_mod
 from app.quant.data.loader import PRESET_UNIVERSES, infer_market, load_market_panel
+from app.quant.data.store import MarketDataStore
+from app.quant.data.universe import MEMBERSHIP_CAVEAT, UniverseMembership
+
+# A Saturday small hours: Friday's close has settled and Saturday prints no bar.
+_FIXED_NOW = datetime(2026, 12, 5, 2, 0, tzinfo=UTC)
 
 
-def _fake_history(symbol: str, n_bars: int = 120, seed_offset: int = 0) -> dict:
-    rng = np.random.default_rng(42 + seed_offset)
-    dates = pd.bdate_range("2024-01-02", periods=n_bars)
-    close = 100.0 * np.exp(np.cumsum(rng.normal(0.0005, 0.015, size=n_bars)))
-    return {
+def _bars(symbol: str, dates: pd.DatetimeIndex, seed: int, *, with_amount: bool = False) -> dict:
+    rng = np.random.default_rng(seed)
+    close = 100.0 * np.exp(np.cumsum(rng.normal(0.0005, 0.015, size=len(dates))))
+    history = {
         "symbol": symbol,
         "period": "1y",
         "dates": [d.strftime("%Y-%m-%d") for d in dates],
@@ -22,8 +37,55 @@ def _fake_history(symbol: str, n_bars: int = 120, seed_offset: int = 0) -> dict:
         "high": (close * 1.01).tolist(),
         "low": (close * 0.99).tolist(),
         "close": close.tolist(),
-        "volume": np.full(n_bars, 1_500_000.0).tolist(),
+        "volume": np.full(len(dates), 1_500_000.0).tolist(),
     }
+    if with_amount:
+        history["amount"] = (close * 1_500_000.0).tolist()
+    return history
+
+
+def _fake_history(symbol: str, n_bars: int = 120, seed_offset: int = 0) -> dict:
+    return _bars(symbol, pd.bdate_range("2024-01-02", periods=n_bars), 42 + seed_offset)
+
+
+def _fresh_history(symbol: str, n_bars: int = 120) -> dict:
+    """Bars that end at the latest settled close, so the store finds them fresh."""
+    seed = sum(ord(char) for char in symbol)
+    return _bars(symbol, pd.bdate_range(end="2026-12-04", periods=n_bars), seed, with_amount=True)
+
+
+def _membership(
+    members: tuple[str, ...] = ("600036", "000001", "600519"),
+    sectors: dict[str, str] | None = None,
+) -> UniverseMembership:
+    return UniverseMembership(
+        universe_id="cn_csi300_index",
+        index_code="000300",
+        members=members,
+        sectors=sectors if sectors is not None else {"600036": "Banks", "000001": "Banks"},
+        as_of="2026-12-04",
+        fetched_at=_FIXED_NOW,
+        resolved_at=_FIXED_NOW,
+        sector_source="shenwan_level1",
+    )
+
+
+class _Resolver:
+    """Stands in for the index membership resolver and records how it was asked."""
+
+    def __init__(self, membership: UniverseMembership | Exception) -> None:
+        self.membership = membership
+        self.calls: list[dict] = []
+
+    async def __call__(self, universe_id: str, **kwargs) -> UniverseMembership:
+        self.calls.append({"universe": universe_id, **kwargs})
+        if isinstance(self.membership, Exception):
+            raise self.membership
+        return self.membership
+
+
+async def _no_benchmark(ticker: str) -> None:
+    return None
 
 
 class TestUniverseLoader:
@@ -111,3 +173,334 @@ async def test_the_loader_asks_for_the_traded_value_of_each_bar(monkeypatch) -> 
         {"symbol": "600519", "period": "2y", "include_amount": True},
         {"symbol": "600036", "period": "2y", "include_amount": True},
     ]
+
+
+class TestIndexUniverses:
+    @pytest.mark.asyncio
+    async def test_an_index_universe_loads_its_members_with_their_sectors(self, tmp_path) -> None:
+        resolver = _Resolver(_membership())
+        store = MarketDataStore(tmp_path / "market.db")
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            return _fake_history(symbol, seed_offset=sum(ord(char) for char in symbol))
+
+        benchmark_asked: list[str] = []
+
+        async def _benchmark(ticker: str) -> None:
+            benchmark_asked.append(ticker)
+            return None
+
+        panel, meta = await load_market_panel(
+            universe="cn_csi300_index",
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_benchmark,
+            universe_resolver=resolver,
+            market_store=store,
+            clock=lambda: _FIXED_NOW,
+        )
+
+        assert list(panel.symbols) == ["000001", "600036", "600519"]  # the panel sorts them
+        assert dict(panel.sectors) == {"600036": "Banks", "000001": "Banks"}
+        assert panel.market == "cn"
+        assert benchmark_asked == ["000001.SS"]  # the index's own default
+        assert meta["universe"] == "cn_csi300_index"
+        assert meta["membership"]["universe"] == "cn_csi300_index"
+        assert meta["membership"]["members"] == 3
+        assert meta["membership"]["point_in_time"] is False
+        assert meta["membership"]["caveat"] == MEMBERSHIP_CAVEAT
+        # The resolver gets the load's store, to keep the lists in, and its clock.
+        assert resolver.calls == [
+            {"universe": "cn_csi300_index", "store": store, "now": _FIXED_NOW}
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_sectors_of_the_request_override_the_index_map(self) -> None:
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            return _fake_history(symbol)
+
+        panel, _meta = await load_market_panel(
+            universe="cn_csi300_index",
+            sectors={"600036": "Financials", " 600519": "Food & Beverage"},
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_no_benchmark,
+            universe_resolver=_Resolver(_membership()),
+            use_market_store=False,
+        )
+
+        # A key of the request is used once trimmed and upper-cased.
+        assert dict(panel.sectors) == {
+            "600036": "Financials",
+            "000001": "Banks",
+            "600519": "Food & Beverage",
+        }
+
+    @pytest.mark.asyncio
+    async def test_explicit_symbols_are_loaded_as_given_without_resolving_the_index(self) -> None:
+        """As with a preset: symbols narrow the load, and nothing is read from the provider."""
+        resolver = _Resolver(_membership())
+        asked: list[str] = []
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            asked.append(symbol)
+            return _fake_history(symbol)
+
+        panel, meta = await load_market_panel(
+            universe="cn_csi300_index",
+            symbols=["600519"],
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_no_benchmark,
+            universe_resolver=resolver,
+            use_market_store=False,
+        )
+
+        assert asked == ["600519"]
+        assert list(panel.symbols) == ["600519"]
+        assert dict(panel.sectors) == {}
+        assert resolver.calls == []
+        assert "membership" not in meta
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_universe_lists_presets_and_index_universes(self) -> None:
+        with pytest.raises(ValueError, match="Unknown universe") as raised:
+            await load_market_panel(universe="cn_csi300", use_market_store=False)
+
+        assert "cn_csi300_leaders" in str(raised.value)
+        assert "cn_csi1000_index" in str(raised.value)
+
+    @pytest.mark.asyncio
+    async def test_without_an_injected_resolver_the_module_one_is_used(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The default resolver is read from the module, so a test can stand in for it."""
+        default = _Resolver(_membership())
+        monkeypatch.setattr(loader_mod, "resolve_index_membership", default)
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            return _fake_history(symbol)
+
+        panel, _meta = await load_market_panel(
+            universe="cn_csi300_index",
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_no_benchmark,
+            use_market_store=False,
+        )
+
+        assert [call["universe"] for call in default.calls] == ["cn_csi300_index"]
+        assert list(panel.symbols) == ["000001", "600036", "600519"]
+
+    @pytest.mark.asyncio
+    async def test_an_index_universe_keeps_its_declared_market_and_benchmark(self) -> None:
+        """Members come from the provider; the market rules and the benchmark are the index's."""
+        benchmark_asked: list[str] = []
+
+        async def _benchmark(ticker: str) -> None:
+            benchmark_asked.append(ticker)
+            return None
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            return _fake_history(symbol)
+
+        panel, _meta = await load_market_panel(
+            universe="cn_csi300_index",
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_benchmark,
+            universe_resolver=_Resolver(_membership(members=("AAPL", "600036"))),
+            use_market_store=False,
+        )
+
+        assert panel.market == "cn"
+        assert benchmark_asked == ["000001.SS"]
+
+    @pytest.mark.asyncio
+    async def test_an_explicit_market_and_benchmark_win_over_the_list(self) -> None:
+        benchmark_asked: list[str] = []
+
+        async def _benchmark(ticker: str) -> None:
+            benchmark_asked.append(ticker)
+            return None
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            return _fake_history(symbol)
+
+        panel, _meta = await load_market_panel(
+            universe="cn_csi300_leaders",
+            market="hk",
+            benchmark="^HSI",
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_benchmark,
+            use_market_store=False,
+        )
+
+        assert panel.market == "hk"
+        assert benchmark_asked == ["^HSI"]
+
+    @pytest.mark.asyncio
+    async def test_unresolvable_members_stop_the_load_before_any_history_is_fetched(self) -> None:
+        asked: list[str] = []
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            asked.append(symbol)
+            return _fake_history(symbol)
+
+        with pytest.raises(ValueError, match="could not be loaded"):
+            await load_market_panel(
+                universe="cn_csi300_index",
+                fetch_history_fn=_history,
+                fetch_benchmark_fn=_no_benchmark,
+                universe_resolver=_Resolver(ValueError("the member list could not be loaded")),
+                use_market_store=False,
+            )
+
+        assert asked == []
+
+
+class TestListedUniverseRules:
+    """What a universe name contributes when symbols of the request come with it."""
+
+    @pytest.mark.asyncio
+    async def test_explicit_symbols_keep_their_own_market_under_a_preset(self) -> None:
+        """A preset's market and benchmark belong to its list, not to symbols passed with it."""
+        benchmark_asked: list[str] = []
+
+        async def _benchmark(ticker: str) -> None:
+            benchmark_asked.append(ticker)
+            return None
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            return _fake_history(symbol)
+
+        panel, _meta = await load_market_panel(
+            universe="cn_csi300_leaders",
+            symbols=["AAPL"],
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_benchmark,
+            use_market_store=False,
+        )
+
+        assert list(panel.symbols) == ["AAPL"]
+        assert panel.market == "us"
+        assert benchmark_asked == ["^GSPC"]
+
+    @pytest.mark.asyncio
+    async def test_a_preset_load_carries_its_sector_map(self) -> None:
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            return _fake_history(symbol)
+
+        panel, _meta = await load_market_panel(
+            universe="cn_csi300_leaders",
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_no_benchmark,
+            use_market_store=False,
+        )
+
+        listed = PRESET_UNIVERSES["cn_csi300_leaders"].sectors
+        assert dict(panel.sectors) == {symbol: listed[symbol] for symbol in panel.symbols}
+
+        # A load narrowed to a few of its members keeps their labels.
+        narrowed, _meta = await load_market_panel(
+            universe="cn_csi300_leaders",
+            symbols=["600519", "600036"],
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_no_benchmark,
+            use_market_store=False,
+        )
+        assert dict(narrowed.sectors) == {"600519": "Consumer Staples", "600036": "Financials"}
+
+
+class TestStoredHistory:
+    """The default history path keeps completed A-share bars in the market data store."""
+
+    @pytest.fixture
+    def spy(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """Replaces the repository history fetch and records every symbol asked of it."""
+        asked: list[str] = []
+
+        async def _fetch(symbol: str, period: str = "2y", **kwargs) -> dict:
+            asked.append(symbol)
+            return _fresh_history(symbol)
+
+        monkeypatch.setattr(loader_mod, "fetch_historical", _fetch)
+        return asked
+
+    async def _load(self, **kwargs) -> tuple:
+        return await load_market_panel(
+            symbols=["600777", "600888"],
+            fetch_benchmark_fn=_no_benchmark,
+            clock=lambda: _FIXED_NOW,
+            **kwargs,
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_second_load_reads_completed_bars_from_the_store(
+        self, tmp_path, spy: list[str]
+    ) -> None:
+        store = MarketDataStore(tmp_path / "market.db")
+
+        first, first_meta = await self._load(market_store=store)
+        second, second_meta = await self._load(market_store=store)
+
+        assert spy == ["600777", "600888"]  # asked once, then served
+        assert first_meta["history_store"] == {"cached": 0, "fetched": 2, "stored": 2}
+        assert second_meta["history_store"] == {"cached": 2, "fetched": 0, "stored": 0}
+        assert second_meta["data_sha256"] == first_meta["data_sha256"]
+        assert list(second.symbols) == list(first.symbols)
+        # The load's clock, not the wall clock, stamps what is kept.
+        stored = await store.get("bars/2y/600777")
+        assert stored is not None and stored.fetched_at == _FIXED_NOW
+
+    @pytest.mark.asyncio
+    async def test_the_store_can_be_switched_off(self, tmp_path, spy: list[str]) -> None:
+        store = MarketDataStore(tmp_path / "market.db")
+
+        _, first_meta = await self._load(market_store=store, use_market_store=False)
+        await self._load(market_store=store, use_market_store=False)
+
+        assert spy == ["600777", "600888", "600777", "600888"]
+        assert "history_store" not in first_meta
+
+    @pytest.mark.asyncio
+    async def test_an_injected_history_fetch_is_passed_through_untouched(self, tmp_path) -> None:
+        """An injected fetch is the caller's: the loader neither caches nor rewrites it."""
+        store = MarketDataStore(tmp_path / "market.db")
+        asked: list[str] = []
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            asked.append(symbol)
+            return _fresh_history(symbol)
+
+        kwargs = {
+            "symbols": ["600777"],
+            "market_store": store,
+            "fetch_history_fn": _history,
+            "fetch_benchmark_fn": _no_benchmark,
+        }
+        _, meta = await load_market_panel(**kwargs)
+        await load_market_panel(**kwargs)
+
+        assert asked == ["600777", "600777"]
+        assert "history_store" not in meta
+
+    @pytest.mark.asyncio
+    async def test_without_a_store_argument_the_shared_store_is_used(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch, spy: list[str]
+    ) -> None:
+        monkeypatch.setattr(store_mod, "_market_store", MarketDataStore(tmp_path / "shared.db"))
+
+        _, meta = await self._load()
+
+        assert meta["history_store"]["stored"] == 2
+        assert (tmp_path / "shared.db").exists()
+
+    @pytest.mark.asyncio
+    async def test_with_the_store_setting_off_nothing_is_stored(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch, spy: list[str]
+    ) -> None:
+        monkeypatch.setattr(store_mod, "_market_store", MarketDataStore(tmp_path / "shared.db"))
+        monkeypatch.setattr(get_settings(), "quant_market_store_enabled", False)
+
+        _, meta = await self._load()
+        await self._load()
+
+        assert spy == ["600777", "600888", "600777", "600888"]
+        assert "history_store" not in meta
+        assert not (tmp_path / "shared.db").exists()
