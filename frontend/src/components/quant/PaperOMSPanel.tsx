@@ -18,7 +18,7 @@ import {
 } from '@/lib/quant-api'
 import { fmtMoney, fmtPct } from './format'
 import { PaperAutomationCard } from './PaperAutomationCard'
-import { EquityBenchmarkChart } from './QuantCharts'
+import { PaperPerformanceCard } from './PaperPerformanceCard'
 
 const ACCOUNT_MARKETS: ReadonlyArray<{ value: 'us' | 'cn' | 'hk'; label: string }> = [
   { value: 'us', label: 'US' },
@@ -196,11 +196,12 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
   const currency = activeAccount
     ? (MARKET_CURRENCY[activeAccount.market] ?? activeAccount.market.toUpperCase())
     : ''
-  const navSeries =
-    detail?.nav_history.map((snap) => ({ date: snap.as_of, equity: snap.equity })) ?? []
   const navRows = (detail?.nav_history ?? []).slice(-NAV_TABLE_ROWS).reverse()
   const fillRows = (detail?.fills ?? []).slice(0, FILLS_TABLE_ROWS)
   const actionRows = (detail?.corporate_actions ?? []).slice(0, ACTIONS_TABLE_ROWS)
+  const perfRefreshKey = detail
+    ? `${detail.nav_history.length}:${detail.fills.length}:${detail.corporate_actions?.length ?? 0}:${detail.account.equity}`
+    : ''
   const targetChips = Object.entries(lastReport?.target_weights ?? {})
     .sort((a, b) => b[1] - a[1])
     .slice(0, TARGET_WEIGHT_CHIPS)
@@ -467,6 +468,13 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                 onMandateSaved={applyMandate}
               />
 
+              <PaperPerformanceCard
+                key={`perf-${activeAccount.account_id}`}
+                accountId={activeAccount.account_id}
+                currency={currency}
+                refreshKey={perfRefreshKey}
+              />
+
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">Open Positions &amp; Execution Ledger</CardTitle>
@@ -511,40 +519,37 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                     </table>
                   </div>
 
-                  {navSeries.length >= 2 && (
-                    <>
-                      <EquityBenchmarkChart data={navSeries} title="Paper Account NAV History" />
-                      <div className="overflow-x-auto rounded-lg border border-border">
-                        <table className="w-full text-xs">
-                          <thead className="bg-muted/50">
-                            <tr>
-                              <th className="px-3 py-2 text-left font-medium">As of</th>
-                              <th className="px-2.5 py-2 text-right font-medium">Equity</th>
-                              <th className="px-2.5 py-2 text-right font-medium">Cash</th>
-                              <th className="px-2.5 py-2 text-right font-medium">Mkt Value</th>
-                              <th className="px-2.5 py-2 text-right font-medium">Drawdown</th>
-                              <th className="px-2.5 py-2 text-right font-medium">Daily Ret</th>
-                              <th className="px-2.5 py-2 text-right font-medium">Positions</th>
+                  {navRows.length >= 2 && (
+                    <div className="overflow-x-auto rounded-lg border border-border">
+                      <table className="w-full text-xs">
+                        <thead className="bg-muted/50">
+                          <tr>
+                            <th className="px-3 py-2 text-left font-medium">As of</th>
+                            <th className="px-2.5 py-2 text-right font-medium">Equity</th>
+                            <th className="px-2.5 py-2 text-right font-medium">Cash</th>
+                            <th className="px-2.5 py-2 text-right font-medium">Mkt Value</th>
+                            <th className="px-2.5 py-2 text-right font-medium">Drawdown</th>
+                            <th className="px-2.5 py-2 text-right font-medium">Daily Ret</th>
+                            <th className="px-2.5 py-2 text-right font-medium">Positions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {navRows.map((snap) => (
+                            <tr key={snap.as_of} className="border-t border-border">
+                              <td className="px-3 py-2 font-mono">{snap.as_of}</td>
+                              <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.equity)}</td>
+                              <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.cash)}</td>
+                              <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.market_value)}</td>
+                              <td className="px-2.5 py-2 text-right font-mono">{fmtPct(snap.drawdown, 2)}</td>
+                              <td className={`px-2.5 py-2 text-right font-mono ${pnlClass(snap.daily_return ?? 0)}`}>
+                                {fmtPct(snap.daily_return, 2)}
+                              </td>
+                              <td className="px-2.5 py-2 text-right font-mono">{snap.positions_count}</td>
                             </tr>
-                          </thead>
-                          <tbody>
-                            {navRows.map((snap) => (
-                              <tr key={snap.as_of} className="border-t border-border">
-                                <td className="px-3 py-2 font-mono">{snap.as_of}</td>
-                                <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.equity)}</td>
-                                <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.cash)}</td>
-                                <td className="px-2.5 py-2 text-right font-mono">{fmtMoney(snap.market_value)}</td>
-                                <td className="px-2.5 py-2 text-right font-mono">{fmtPct(snap.drawdown, 2)}</td>
-                                <td className={`px-2.5 py-2 text-right font-mono ${pnlClass(snap.daily_return ?? 0)}`}>
-                                  {fmtPct(snap.daily_return, 2)}
-                                </td>
-                                <td className="px-2.5 py-2 text-right font-mono">{snap.positions_count}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
 
                   {fillRows.length > 0 && (

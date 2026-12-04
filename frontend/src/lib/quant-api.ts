@@ -1,4 +1,20 @@
 import { apiErrorMessage } from './api-error'
+import type { PaperPerformanceResponse } from './quant-performance-types'
+
+export type {
+  PaperBenchmarkComparison,
+  PaperBenchmarkSource,
+  PaperBenchmarkStatus,
+  PaperExecutionActivity,
+  PaperLedgerHistory,
+  PaperLedgerTable,
+  PaperPerformanceCurvePoint,
+  PaperPerformanceResponse,
+  PaperPnlBridge,
+  PaperPortfolioMetrics,
+  PaperSymbolAttribution,
+  PaperSymbolAttributionItem,
+} from './quant-performance-types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
@@ -696,4 +712,19 @@ export const QUANT_API = {
       },
       'Failed to apply corporate actions'
     ),
+
+  getAccountPerformance: (
+    accountId: string,
+    params?: { benchmark?: string; top_symbols?: number }
+  ) => {
+    const query = new URLSearchParams()
+    if (params?.benchmark) query.set('benchmark', params.benchmark)
+    if (params?.top_symbols !== undefined) query.set('top_symbols', String(params.top_symbols))
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return requestJson<PaperPerformanceResponse>(
+      `/api/quant/oms/accounts/${encodeURIComponent(accountId)}/performance${suffix}`,
+      undefined,
+      'Failed to load account performance attribution'
+    )
+  },
 }

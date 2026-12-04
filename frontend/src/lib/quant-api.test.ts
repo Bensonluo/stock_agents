@@ -212,4 +212,25 @@ describe('QUANT_API client', () => {
       '/api/quant/oms/daily-cycle/history?limit=5&account_id=desk-1&trigger_source=scheduled'
     )
   })
+
+  it('fetches paper account performance attribution with optional benchmark and symbol cap', async () => {
+    const stub = { account_id: 'desk-1', market: 'us' }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(stub), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(stub), { status: 200 }))
+
+    const bare = await QUANT_API.getAccountPerformance('desk-1')
+    const custom = await QUANT_API.getAccountPerformance('desk-1', {
+      benchmark: '^HSI',
+      top_symbols: 10,
+    })
+
+    expect(bare.account_id).toBe('desk-1')
+    expect(custom.account_id).toBe('desk-1')
+    expect(fetchSpy.mock.calls[0]?.[0]).toMatch(/\/api\/quant\/oms\/accounts\/desk-1\/performance$/)
+    expect(fetchSpy.mock.calls[1]?.[0]).toContain(
+      '/api/quant/oms/accounts/desk-1/performance?benchmark=%5EHSI&top_symbols=10'
+    )
+  })
 })

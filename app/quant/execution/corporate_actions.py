@@ -256,7 +256,7 @@ class CorporateActionStore:
         self, account_id: str, *, limit: int = _DEFAULT_HISTORY_LIMIT
     ) -> list[dict[str, Any]]:
         """Return applied corporate-action audit rows for ``account_id``, newest first."""
-        capped = max(1, min(int(limit), 500))
+        capped = max(1, min(int(limit), 5_000))
         with self._connect() as conn:  # type: ignore[attr-defined]
             rows = conn.execute(
                 """

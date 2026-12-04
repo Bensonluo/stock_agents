@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.api.routes.quant import get_panel_loader, get_quant_ledger
 from app.api.routes.quant_automation import (
+    get_benchmark_fetcher,
     get_corporate_actions_fetcher,
     get_marks_fetcher,
 )
@@ -20,6 +21,7 @@ from app.quant.execution import daily_cycle
 from app.quant.execution.corporate_actions import CorporateActionEvent
 from app.quant.execution.daily_cycle import PaperCycleState
 from app.quant.execution.ledger import QuantLedger
+from app.quant.execution.performance import MAX_ANALYTICS_ROWS
 
 
 def _synthetic_api_panel(n_bars: int = 280, seed: int = 314) -> MarketPanel:
@@ -72,9 +74,17 @@ def quant_client(tmp_path):
     async def _no_actions(symbols, **kwargs):
         return {sym: [] for sym in symbols}
 
+    async def _fake_benchmark(ticker: str):
+        return {
+            "symbol": ticker,
+            "dates": [d.strftime("%Y-%m-%d") for d in panel.dates],
+            "close": [float(v) for v in panel.benchmark_close.values],
+        }
+
     app.dependency_overrides[get_quant_ledger] = lambda: ledger
     app.dependency_overrides[get_panel_loader] = lambda: _fake_loader
     app.dependency_overrides[get_corporate_actions_fetcher] = lambda: _no_actions
+    app.dependency_overrides[get_benchmark_fetcher] = lambda: _fake_benchmark
     try:
         with TestClient(app) as client:
             yield client
@@ -82,6 +92,7 @@ def quant_client(tmp_path):
         app.dependency_overrides.pop(get_quant_ledger, None)
         app.dependency_overrides.pop(get_panel_loader, None)
         app.dependency_overrides.pop(get_corporate_actions_fetcher, None)
+        app.dependency_overrides.pop(get_benchmark_fetcher, None)
 
 
 class TestQuantResearchEndpoints:
@@ -671,3 +682,101 @@ class TestQuantPaperAutomationEndpoints:
         # Invalid query bounds return 422.
         assert quant_client.get("/api/quant/oms/daily-cycle/history?limit=0").status_code == 422
         assert quant_client.get("/api/quant/oms/daily-cycle/history?limit=101").status_code == 422
+
+    def test_account_performance_attribution_and_graceful_benchmark_outage(self, quant_client):
+        # Unknown account -> 404.
+        assert quant_client.get("/api/quant/oms/accounts/missing/performance").status_code == 404
+
+        self._create_account(quant_client, "perf-1")
+        # Rebalance into 2 symbols on day 1 and mark across 6 business days so beta/alpha compute.
+        reb = quant_client.post(
+            "/api/quant/oms/accounts/perf-1/rebalance",
+            json={
+                "rebalance_id": "reb-init",
+                "as_of": "2024-02-01",
+                "target_weights": {"AAPL": 0.20, "MSFT": 0.15},
+                "prices": {"AAPL": 100.0, "MSFT": 200.0},
+            },
+        )
+        assert reb.status_code == 200
+
+        marks = [
+            ("2024-02-02", {"AAPL": 102.0, "MSFT": 203.0}),
+            ("2024-02-05", {"AAPL": 101.0, "MSFT": 201.0}),
+            ("2024-02-06", {"AAPL": 104.5, "MSFT": 206.0}),
+            ("2024-02-07", {"AAPL": 105.0, "MSFT": 209.0}),
+            ("2024-02-08", {"AAPL": 106.5, "MSFT": 211.0}),
+            ("2024-02-09", {"AAPL": 108.0, "MSFT": 215.0}),
+        ]
+        for day, px in marks:
+            r = quant_client.post(
+                "/api/quant/oms/accounts/perf-1/mark-to-market",
+                json={"as_of": day, "prices": px, "reset_t_plus_1": True},
+            )
+            assert r.status_code == 200
+
+        resp = quant_client.get("/api/quant/oms/accounts/perf-1/performance")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["account_id"] == "perf-1"
+        assert body["portfolio_metrics"]["observations"] == 7
+        assert body["portfolio_metrics"]["total_return"] > 0.0
+        assert body["benchmark_comparison"]["status"] == "ok"
+        assert body["benchmark_comparison"]["benchmark_ticker"] == "^GSPC"
+        assert body["benchmark_comparison"]["benchmark_source"] == "market_default"
+        assert body["benchmark_comparison"]["overlap_observations"] == 6
+        assert body["benchmark_comparison"]["beta"] is not None
+        assert body["benchmark_comparison"]["tracking_error"] is not None
+        assert body["pnl_bridge"]["reconciliation_residual"] == pytest.approx(0.0, abs=0.05)
+        assert body["cost_attribution"]["total_trades_sides"] == 2
+        assert body["symbol_attribution"]["total_symbols"] == 2
+        # Bounded ledger reads disclose their row cap so aggregates are never silently truncated.
+        assert body["ledger_history"] == {
+            "rows_limit": MAX_ANALYTICS_ROWS,
+            "complete": True,
+            "truncated_tables": [],
+        }
+        assert body["equity_curve"][0]["benchmark"] == pytest.approx(
+            body["equity_curve"][0]["equity"], abs=0.05
+        )
+
+        # Benchmark override and top_symbols bound are respected.
+        override = quant_client.get(
+            "/api/quant/oms/accounts/perf-1/performance?benchmark=xlk&top_symbols=1"
+        )
+        assert override.status_code == 200
+        ov = override.json()
+        assert ov["benchmark_comparison"]["benchmark_ticker"] == "XLK"
+        assert ov["benchmark_comparison"]["benchmark_source"] == "override"
+        assert len(ov["symbol_attribution"]["items"]) == 1
+        assert ov["symbol_attribution"]["omitted_symbols"] == 1
+
+        # Invalid top_symbols bounds return 422.
+        assert (
+            quant_client.get("/api/quant/oms/accounts/perf-1/performance?top_symbols=0").status_code
+            == 422
+        )
+        assert (
+            quant_client.get(
+                "/api/quant/oms/accounts/perf-1/performance?top_symbols=51"
+            ).status_code
+            == 422
+        )
+
+        # Upstream benchmark outage degrades gracefully to 200 with benchmark_unavailable=True.
+        async def _broken_benchmark(ticker: str):
+            raise RuntimeError("upstream down")
+
+        prev_bm = app.dependency_overrides.get(get_benchmark_fetcher)
+        app.dependency_overrides[get_benchmark_fetcher] = lambda: _broken_benchmark
+        try:
+            degraded = quant_client.get("/api/quant/oms/accounts/perf-1/performance")
+            assert degraded.status_code == 200
+            dg = degraded.json()
+            assert dg["benchmark_comparison"]["status"] == "unavailable"
+            assert dg["benchmark_comparison"]["benchmark_unavailable"] is True
+            assert dg["portfolio_metrics"]["observations"] == 7
+            assert dg["pnl_bridge"]["reconciliation_residual"] == pytest.approx(0.0, abs=0.05)
+        finally:
+            if prev_bm is not None:
+                app.dependency_overrides[get_benchmark_fetcher] = prev_bm

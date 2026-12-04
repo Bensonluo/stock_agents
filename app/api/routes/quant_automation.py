@@ -9,10 +9,14 @@ research and manual order endpoints. Exposes:
   freshly fetched closes instead of operator-supplied prices
 - ``POST /oms/daily-cycle`` — run one daily cycle now
 - ``GET /oms/daily-cycle/status`` — scheduler configuration and the last cycle's report
+- ``GET /oms/daily-cycle/history`` — bounded persisted audit log of daily cycles
+- ``GET /oms/accounts/{account_id}/performance`` — live performance attribution, P&L bridge,
+  cost decomposition, and benchmark comparison
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Literal
@@ -52,12 +56,22 @@ from app.quant.execution.daily_cycle import (
 from app.quant.execution.daily_loop import next_paper_cycle_at
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.mandate import DEFAULT_MANDATE_STRATEGIES, PaperMandate
+from app.quant.execution.performance import (
+    DEFAULT_TOP_SYMBOLS,
+    MAX_ANALYTICS_ROWS,
+    MAX_TOP_SYMBOLS,
+    compute_paper_performance,
+    resolve_account_benchmark,
+)
 from app.quant.service import STRATEGY_CATALOG, sanitize_json
+from app.tools.data.fetcher import fetch_benchmark_history
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
 router = APIRouter()
+
+BenchmarkFetcher = Callable[[str], Awaitable[dict[str, Any] | None]]
 
 # ``static`` allocation needs fixed weights the cycle has no way to supply, and a
 # biweekly schedule has no stable phase across universes, so neither is offered.
@@ -73,6 +87,11 @@ def get_marks_fetcher() -> MarksFetcher:
 def get_corporate_actions_fetcher() -> CorporateActionsFetcher:
     """Dependency providing the corporate-action fetcher (overridable in tests)."""
     return fetch_corporate_actions
+
+
+def get_benchmark_fetcher() -> BenchmarkFetcher:
+    """Dependency providing the benchmark index history fetcher (overridable in tests)."""
+    return fetch_benchmark_history
 
 
 def _tidy(items: list[Any], *, upper: bool) -> list[Any]:
@@ -446,3 +465,52 @@ async def daily_cycle_history(
             "limit": limit,
         }
     )
+
+
+@router.get("/oms/accounts/{account_id}/performance")
+async def account_performance_attribution(
+    account_id: str,
+    benchmark: str | None = Query(default=None, min_length=1, max_length=24),
+    top_symbols: int = Query(default=DEFAULT_TOP_SYMBOLS, ge=1, le=MAX_TOP_SYMBOLS),
+    ledger: QuantLedger = Depends(get_quant_ledger),
+    benchmark_fetcher: BenchmarkFetcher = Depends(get_benchmark_fetcher),
+) -> dict[str, Any]:
+    """Live portfolio performance, P&L bridge, friction attribution, and benchmark comparison.
+
+    Upstream benchmark outages degrade gracefully (``benchmark_comparison.status="unavailable"``)
+    so operators still see full account metrics, P&L reconciliation, and symbol attribution.
+    """
+    account = ledger.get_account(account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail=f"Unknown account_id: {account_id!r}")
+
+    mandate = ledger.get_mandate(account_id)
+    bm_ticker, bm_source = resolve_account_benchmark(account, mandate, override=benchmark)
+
+    bm_history: dict[str, Any] | None = None
+    bm_unavailable = False
+    try:
+        bm_history = await benchmark_fetcher(bm_ticker)
+        if not bm_history:
+            bm_unavailable = True
+    except Exception as exc:  # noqa: BLE001 - degrade gracefully instead of failing the report
+        logger.warning(
+            f"[QuantAPI] benchmark history fetch failed for {bm_ticker!r} (account {account_id!r}): {exc}"
+        )
+        bm_unavailable = True
+
+    report = compute_paper_performance(
+        account=account,
+        nav_history=ledger.list_nav_history(account_id),
+        fills=ledger.list_fills(account_id, limit=MAX_ANALYTICS_ROWS),
+        orders=ledger.list_orders(account_id, limit=MAX_ANALYTICS_ROWS),
+        corporate_actions=ledger.list_corporate_actions(account_id, limit=MAX_ANALYTICS_ROWS),
+        benchmark_history=bm_history,
+        benchmark_ticker=bm_ticker,
+        benchmark_source=bm_source,
+        benchmark_unavailable=bm_unavailable,
+        risk_free_rate_annual=settings.risk_free_rate_annual,
+        top_symbols_limit=top_symbols,
+        history_rows_limit=MAX_ANALYTICS_ROWS,
+    )
+    return sanitize_json(report)

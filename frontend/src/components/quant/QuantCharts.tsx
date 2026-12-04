@@ -95,7 +95,7 @@ export function EquityBenchmarkChart({
   )
 }
 
-export function DrawdownChart({ data }: { data: EquityPoint[] }) {
+export function DrawdownChart({ data }: { data: Array<{ date: string; drawdown: number }> }) {
   if (!data.length) return null
   const chartData = data.map((pt) => ({ date: pt.date, drawdownPct: Number((pt.drawdown * 100).toFixed(2)) }))
 
