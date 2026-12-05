@@ -5,6 +5,8 @@ import {
   lotFitLines,
   lotFitRun,
   lotsHeldNamesBack,
+  minimumHeldNamesBack,
+  minimumTradeLines,
   readLotFit,
   type LotFitRun,
 } from './lot-fit'
@@ -36,6 +38,27 @@ function summary(overrides: Partial<LotFitSummary> = {}): LotFitSummary {
 
 const BOARD_LOTS: LotFitRun = { lotSize: 100, initialCash: 1_000_000 }
 
+// What a minimum trade amount of 500 kept out of the same run, as a backend that takes
+// the rule writes it: two averages and three fields on the last reading.
+const MINIMUM = {
+  avg_below_min_names: 4.6,
+  avg_below_min_weight: 0.0062,
+  last: {
+    date: '2026-12-01',
+    target_names: 300,
+    target_gross: 0.92,
+    below_lot_names: 149,
+    below_lot_weight: 0.102,
+    capital_full_fit: 752_056_714,
+    capital_fit_share: 3_404_308,
+    min_trade_notional: 500,
+    below_min_names: 3,
+    below_min_weight: 0.0041,
+  },
+}
+
+const underMinimum = (overrides: Partial<LotFitSummary> = {}) => summary({ ...MINIMUM, ...overrides })
+
 describe('readLotFit', () => {
   it('is null without a readout', () => {
     for (const absent of [null, undefined, {}, 'lot_fit', 7, [], { rebalances: 24 }]) {
@@ -64,6 +87,27 @@ describe('readLotFit', () => {
       { ...base, last: { date: '2026-12-01' } },
       { ...base, last: { ...base.last, below_lot_names: '149' } },
       { ...base, last: '2026-12-01' },
+    ]
+    for (const value of broken) expect(readLotFit(value)).toBeNull()
+  })
+
+  it('reads what a minimum trade amount kept out where the backend wrote it', () => {
+    expect(readLotFit(underMinimum())).toEqual(underMinimum())
+  })
+
+  it('leaves out a readout whose minimum trade amount is written only in part', () => {
+    const base = summary()
+    const full = underMinimum()
+    const broken: unknown[] = [
+      { ...base, avg_below_min_names: 4.6 },
+      { ...base, avg_below_min_names: 4.6, avg_below_min_weight: 0.0062 },
+      { ...full, avg_below_min_names: -1 },
+      { ...full, avg_below_min_weight: '0.0062' },
+      { ...full, last: { ...base.last, min_trade_notional: 500 } },
+      { ...full, last: { ...full.last, below_min_names: '3' } },
+      { ...full, last: { ...full.last, below_min_weight: Number.NaN } },
+      // The last reading's three without the two averages.
+      { ...base, last: full.last },
     ]
     for (const value of broken) expect(readLotFit(value)).toBeNull()
   })
@@ -120,6 +164,49 @@ describe('lotsHeldNamesBack', () => {
     expect(lotsHeldNamesBack(summary({ avg_below_lot_names: 188.1 }))).toBe(true)
     expect(lotsHeldNamesBack(summary({ avg_below_lot_names: 0.99 }))).toBe(false)
     expect(lotsHeldNamesBack(summary({ avg_below_lot_names: 0 }))).toBe(false)
+  })
+})
+
+describe('minimumHeldNamesBack', () => {
+  it('is true from one target name per rebalance on average', () => {
+    expect(minimumHeldNamesBack(underMinimum({ avg_below_min_names: 1 }))).toBe(true)
+    expect(minimumHeldNamesBack(underMinimum())).toBe(true)
+    expect(minimumHeldNamesBack(underMinimum({ avg_below_min_names: 0.99 }))).toBe(false)
+  })
+
+  it('is false where the readout does not state a minimum trade amount', () => {
+    expect(minimumHeldNamesBack(summary())).toBe(false)
+  })
+})
+
+describe('minimumTradeLines', () => {
+  it('states what the minimum trade amount kept out, and the weight that left in cash', () => {
+    expect(minimumTradeLines(underMinimum())).toEqual([
+      'Minimum Trade Amount 500 · 4 of 299 target names below it',
+      'Their target weight, 0.62% of equity on average over the 18 rebalances that had a target, stays in cash where the name is not held: a position worth less than the minimum trade amount is not opened.',
+    ])
+  })
+
+  it('counts every rebalance in the average when each had a target', () => {
+    const lines = minimumTradeLines(underMinimum({ rebalances: 18, idle_rebalances: 0 }))
+    expect(lines[1]).toContain('on average over 18 rebalances, stays in cash')
+  })
+
+  it('names one target name in the singular', () => {
+    expect(minimumTradeLines(underMinimum({ avg_target_names: 1.2, avg_below_min_names: 1 }))[0]).toBe(
+      'Minimum Trade Amount 500 · 1 of 1 target name below it'
+    )
+  })
+
+  it('is empty while the minimum trade amount held less than one target name out per rebalance', () => {
+    const few = underMinimum({ avg_below_min_names: 0.99, avg_below_min_weight: 0.0001 })
+    expect(minimumTradeLines(few)).toEqual([])
+  })
+
+  it('is empty where the readout does not state the minimum trade amount', () => {
+    expect(minimumTradeLines(summary())).toEqual([])
+    // The averages without the amount on the last reading: nothing to name the rule by.
+    expect(minimumTradeLines({ ...underMinimum(), last: summary().last })).toEqual([])
   })
 })
 

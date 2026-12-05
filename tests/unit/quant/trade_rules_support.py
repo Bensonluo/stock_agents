@@ -82,16 +82,21 @@ def schedule_frame(panel: MarketPanel, schedule: dict[int, dict[str, float]]) ->
     )
 
 
-def rule_config(cash: float = 100_000.0, **knobs: float | None) -> PortfolioBacktestConfig:
-    """An engine config with costs and market rules off, so only the rules under test decide."""
+def rule_config(cash: float = 100_000.0, **knobs: Any) -> PortfolioBacktestConfig:
+    """An engine config with costs and market rules off, so only the rules under test decide.
+
+    ``knobs`` are passed on to the config and override what this function sets.
+    """
     return PortfolioBacktestConfig(
-        initial_cash=cash,
-        cost_model=ZERO,
-        impact_coeff=0.0,
-        lot_size=LOT,
-        enforce_price_limits=False,
-        max_adv_participation=None,
-        **knobs,
+        **{
+            "initial_cash": cash,
+            "cost_model": ZERO,
+            "impact_coeff": 0.0,
+            "lot_size": LOT,
+            "enforce_price_limits": False,
+            "max_adv_participation": None,
+            **knobs,
+        }
     )
 
 

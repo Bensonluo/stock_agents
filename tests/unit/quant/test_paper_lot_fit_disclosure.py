@@ -246,6 +246,9 @@ def test_reading_block_starts_with_what_the_reading_was_measured_at():
         "below_lot_weight",
         "capital_full_fit",
         "capital_fit_share",
+        "min_trade_notional",
+        "below_min_names",
+        "below_min_weight",
     ]
     assert block["fit_share"] == FIT_SHARE
     assert block["lot_size"] == 100
@@ -277,6 +280,9 @@ class TestExecutionReport:
             "below_lot_weight": pytest.approx(0.005),
             "capital_full_fit": pytest.approx(30_000_000.0),
             "capital_fit_share": pytest.approx(5_000.0),
+            "min_trade_notional": 500.0,
+            "below_min_names": 0,
+            "below_min_weight": 0.0,
         }
 
     def test_reading_is_null_when_nothing_was_measured(self, tmp_path):
@@ -348,6 +354,9 @@ class TestRebalanceEndpoint:
             "below_lot_weight": pytest.approx(0.005),
             "capital_full_fit": pytest.approx(30_000_000.0),
             "capital_fit_share": pytest.approx(5_000.0),
+            "min_trade_notional": 500.0,
+            "below_min_names": 0,
+            "below_min_weight": 0.0,
         }
 
     def test_lot_size_on_the_wire_is_the_one_the_slate_was_planned_with(self, client):
@@ -377,6 +386,9 @@ class TestRebalanceEndpoint:
             "below_lot_weight": 0.0,
             "capital_full_fit": 0.0,
             "capital_fit_share": 0.0,
+            "min_trade_notional": 500.0,
+            "below_min_names": 0,
+            "below_min_weight": 0.0,
         }
 
     def test_a_rebalance_with_nothing_to_measure_states_no_reading(self, client):

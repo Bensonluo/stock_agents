@@ -26,6 +26,8 @@ SUMMARY_KEYS = {
     "avg_target_names",
     "avg_below_lot_names",
     "avg_below_lot_weight",
+    "avg_below_min_names",
+    "avg_below_min_weight",
     "capital_fit_share_max",
     "fit_share",
     "last",
@@ -38,6 +40,9 @@ LAST_KEYS = {
     "below_lot_weight",
     "capital_full_fit",
     "capital_fit_share",
+    "min_trade_notional",
+    "below_min_names",
+    "below_min_weight",
 }
 
 

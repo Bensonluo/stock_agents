@@ -2,10 +2,12 @@
 
 A target weight is held through a whole number of lots. When a name's target
 notional, ``weight * equity``, is smaller than the price of one lot, the name
-cannot be held and its weight stays in cash. On a book of many small names that
-leaves a large part of the target unheld, without any order being rejected.
-This module measures that gap for one target portfolio, and over the
-rebalances of a simulation, so that it can be stated next to the result.
+cannot be held and its weight stays in cash. Under a minimum trade amount the
+same goes for a name whose lots are together worth less than the minimum. On a
+book of many small names that leaves a large part of the target unheld, without
+any order being rejected. This module measures that gap for one target
+portfolio, and over the rebalances of a simulation, so that it can be stated
+next to the result.
 """
 
 from __future__ import annotations
@@ -27,7 +29,12 @@ _EMPTY = (0, 0.0, 0, 0.0, 0.0, 0.0)
 
 @dataclass(frozen=True)
 class LotFit:
-    """One target portfolio measured against one equity level."""
+    """One target portfolio measured against one equity level.
+
+    The last three fields read the target under a minimum trade amount: the
+    minimum the reading was taken under, and the target names whose whole lots
+    it keeps out of a book built from cash.
+    """
 
     target_names: int
     target_gross: float
@@ -35,6 +42,9 @@ class LotFit:
     below_lot_weight: float
     capital_full_fit: float
     capital_fit_share: float
+    min_trade_notional: float = 0.0
+    below_min_names: int = 0
+    below_min_weight: float = 0.0
 
     def as_dict(self) -> dict[str, float | int]:
         return dict(asdict(self))
@@ -63,6 +73,7 @@ def lot_fit(
     equity: float,
     *,
     lot_size: int,
+    min_trade_notional: float = 0.0,
 ) -> LotFit:
     """Measure ``target_weights`` at ``equity`` under lots of ``lot_size`` shares.
 
@@ -71,19 +82,25 @@ def lot_fit(
     the rounding tolerance of ``floor_lots``, which is how a slate is rounded:
     the weight of a position the turnover deadband keeps is its share count
     turned into a weight and back, and reads as that count, not as a lot under
-    it. ``capital_full_fit`` is the equity at which every target name buys at
-    least one lot; ``capital_fit_share`` the equity at which names holding
-    ``FIT_SHARE`` of the target weight do.
+    it. Under a ``min_trade_notional`` a name is below the minimum when the
+    whole lots its target notional buys are together worth less than the
+    minimum: a book built from cash cannot open it. The reading measures the
+    target, not the orders, so a trim or a top-up of a held position that comes
+    to less than the minimum is not in it. ``capital_full_fit`` is the equity at
+    which every target name buys at least one lot; ``capital_fit_share`` the
+    equity at which names holding ``FIT_SHARE`` of the target weight do.
     """
     if lot_size <= 0:
         raise ValueError(f"lot_size must be positive, got {lot_size}")
+    if min_trade_notional < 0:
+        raise ValueError("min_trade_notional must be non-negative")
 
     target = pd.Series(target_weights, dtype=float)
     price = pd.Series(prices, dtype=float).reindex(target.index)
     # A missing price reads as NaN, which is not above zero.
     valid = target[(target > 0.0) & (price > 0.0)]
     if valid.empty or equity <= 0.0:
-        return LotFit(*_EMPTY)
+        return LotFit(*_EMPTY, min_trade_notional=float(min_trade_notional))
 
     weights = valid.to_numpy(dtype=float)
     prices = price.loc[valid.index].to_numpy(dtype=float)
@@ -92,6 +109,9 @@ def lot_fit(
     # a target notional a rounding step under its lot is held.
     lots = np.floor_divide((weights * equity) / prices * (1.0 + LOT_TOLERANCE), lot_size)
     below = lots == 0
+    # What the lots are worth at the price the slate would trade at, multiplied
+    # in the order the planner multiplies an order's notional.
+    below_min = ~below & ((lots * lot_size) * prices < min_trade_notional)
     return LotFit(
         target_names=int(valid.size),
         target_gross=float(weights.sum()),
@@ -99,6 +119,9 @@ def lot_fit(
         below_lot_weight=float(weights[below].sum()),
         capital_full_fit=float(needed.max()),
         capital_fit_share=capital_for_share(weights, needed, FIT_SHARE),
+        min_trade_notional=float(min_trade_notional),
+        below_min_names=int(below_min.sum()),
+        below_min_weight=float(weights[below_min].sum()),
     )
 
 
@@ -119,7 +142,10 @@ def lot_fit_summary(rows: Sequence[tuple[str, LotFit]]) -> dict[str, Any]:
     it executed. Averages are taken over the rebalances that had a target; a
     rebalance whose target was all cash is counted in ``idle_rebalances`` only.
     ``capital_fit_share_max`` is the equity at which ``FIT_SHARE`` of the
-    target weight was affordable at every rebalance that had a target.
+    target weight was affordable at every rebalance that had a target. The
+    ``avg_below_min_*`` averages count the names the minimum trade amount kept
+    out, over the rebalances that had a target; a run without a minimum reads
+    zeros.
     """
     summary: dict[str, Any] = {
         "rebalances": len(rows),
@@ -134,6 +160,8 @@ def lot_fit_summary(rows: Sequence[tuple[str, LotFit]]) -> dict[str, Any]:
             "avg_target_names": 0.0,
             "avg_below_lot_names": 0.0,
             "avg_below_lot_weight": 0.0,
+            "avg_below_min_names": 0.0,
+            "avg_below_min_weight": 0.0,
             "capital_fit_share_max": 0.0,
             "last": None,
         }
@@ -146,6 +174,8 @@ def lot_fit_summary(rows: Sequence[tuple[str, LotFit]]) -> dict[str, Any]:
         "avg_target_names": round(float(np.mean([fit.target_names for fit in fits])), 4),
         "avg_below_lot_names": round(float(np.mean([fit.below_lot_names for fit in fits])), 4),
         "avg_below_lot_weight": round(float(np.mean([fit.below_lot_weight for fit in fits])), 6),
+        "avg_below_min_names": round(float(np.mean([fit.below_min_names for fit in fits])), 4),
+        "avg_below_min_weight": round(float(np.mean([fit.below_min_weight for fit in fits])), 6),
         "capital_fit_share_max": round(max(fit.capital_fit_share for fit in fits), 2),
         "last": {"date": last_date, **last.as_dict()},
     }

@@ -217,6 +217,10 @@ export interface QuantBacktestRequest {
   target_vol?: number | null
   initial_cash?: number
   impact_coeff?: number
+  // The two order rules a paper account trades under. Left out, a backtest runs
+  // without them: no minimum trade amount and no cash buffer.
+  min_trade_notional?: number
+  cash_buffer_pct?: number
   turnover_deadband?: number
   soft_drawdown?: number | null
   hard_drawdown?: number | null

@@ -188,6 +188,8 @@ class TestQuantResearchEndpoints:
             "avg_target_names",
             "avg_below_lot_names",
             "avg_below_lot_weight",
+            "avg_below_min_names",
+            "avg_below_min_weight",
             "capital_fit_share_max",
             "fit_share",
             "last",

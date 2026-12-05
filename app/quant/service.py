@@ -393,8 +393,15 @@ def run_backtest_on_panel(
     hard_drawdown: float | None = 0.20,
     max_single_weight: float = 0.25,
     max_sector_weight: float | None = 0.40,
+    min_trade_notional: float = 0.0,
+    cash_buffer_pct: float = 0.0,
 ) -> dict[str, Any]:
-    """Run causal multi-strategy backtest and format a bounded JSON response."""
+    """Run causal multi-strategy backtest and format a bounded JSON response.
+
+    ``min_trade_notional`` and ``cash_buffer_pct`` are the two order rules a
+    paper account trades under. Both default to off: a request that does not
+    name them gets the run it had before they were taken.
+    """
     allocator = build_allocator(
         strategy_ids,
         allocation_method=allocation_method,
@@ -409,6 +416,8 @@ def run_backtest_on_panel(
         turnover_deadband=turnover_deadband,
         soft_drawdown=soft_drawdown,
         hard_drawdown=hard_drawdown,
+        min_trade_notional=min_trade_notional,
+        cash_buffer_pct=cash_buffer_pct,
     )
     res = backtest_multi_strategy(panel, allocator, rebalance_freq=rebalance_freq, config=bt_cfg)
 

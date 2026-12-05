@@ -19,6 +19,7 @@ import { CashTargetNote } from './CashTargetNote'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { LotFitNote } from './LotFitNote'
+import { MinimumTradeNote } from './MinimumTradeNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
@@ -29,6 +30,49 @@ import {
   SleeveWeightsChart,
 } from './QuantCharts'
 import { fmtNum, fmtPct, parseSymbols } from './format'
+
+// The backtest form's number fields as text, as the form holds them.
+interface NumberFields {
+  initialCash: string
+  targetVol: string
+  impactCoeff: string
+  minTrade: string
+  cashBuffer: string
+}
+
+/** The same fields as numbers, once each is a value the backend takes. */
+interface Numbers {
+  cash: number
+  vol: number
+  impact: number
+  minTrade: number
+  cashBuffer: number
+}
+
+/**
+ * The form's number fields read once, or the line that says why one of them cannot
+ * run. The request sends what was checked.
+ */
+function readNumberFields(fields: NumberFields): Numbers | string {
+  const cash = Number.parseFloat(fields.initialCash)
+  const vol = Number.parseFloat(fields.targetVol)
+  const impact = Number.parseFloat(fields.impactCoeff)
+  if (!Number.isFinite(cash) || cash <= 0) return 'Initial capital must be a positive number.'
+  if (!Number.isFinite(vol) || vol < 0.02 || vol > 1) {
+    return 'Target annualized volatility must be between 0.02 and 1.00.'
+  }
+  if (!Number.isFinite(impact) || impact < 0 || impact > 5) {
+    return 'Square-root impact coefficient must be between 0 and 5.'
+  }
+  // The two order rules a paper account trades under; 0 leaves a backtest without them.
+  const minTrade = Number.parseFloat(fields.minTrade)
+  const cashBuffer = Number.parseFloat(fields.cashBuffer)
+  if (!Number.isFinite(minTrade) || minTrade < 0) return 'Minimum trade amount must be 0 or more.'
+  if (!Number.isFinite(cashBuffer) || cashBuffer < 0 || cashBuffer >= 1) {
+    return 'Cash buffer must be at least 0 and below 1.'
+  }
+  return { cash, vol, impact, minTrade, cashBuffer }
+}
 
 export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const universeIds = Object.keys(catalog.universes)
@@ -49,6 +93,8 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [targetVol, setTargetVol] = useState('0.12')
   const [impactCoeff, setImpactCoeff] = useState('0.5')
   const [initialCash, setInitialCash] = useState('1000000')
+  const [minTrade, setMinTrade] = useState('0')
+  const [cashBuffer, setCashBuffer] = useState('0')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<QuantBacktestResponse | null>(null)
@@ -65,19 +111,9 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
       setError('Select at least one strategy sleeve.')
       return
     }
-    const cash = Number.parseFloat(initialCash)
-    const vol = Number.parseFloat(targetVol)
-    const impact = Number.parseFloat(impactCoeff)
-    if (!Number.isFinite(cash) || cash <= 0) {
-      setError('Initial capital must be a positive number.')
-      return
-    }
-    if (!Number.isFinite(vol) || vol < 0.02 || vol > 1) {
-      setError('Target annualized volatility must be between 0.02 and 1.00.')
-      return
-    }
-    if (!Number.isFinite(impact) || impact < 0 || impact > 5) {
-      setError('Square-root impact coefficient must be between 0 and 5.')
+    const numbers = readNumberFields({ initialCash, targetVol, impactCoeff, minTrade, cashBuffer })
+    if (typeof numbers === 'string') {
+      setError(numbers)
       return
     }
     const parsedSymbols = parseSymbols(customSymbols)
@@ -96,9 +132,11 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         allocation_method: allocationMethod,
         rebalance_freq: rebalanceFreq,
         regime_tilts: regimeTilts,
-        target_vol: vol,
-        initial_cash: cash,
-        impact_coeff: impact,
+        target_vol: numbers.vol,
+        initial_cash: numbers.cash,
+        impact_coeff: numbers.impact,
+        min_trade_notional: numbers.minTrade,
+        cash_buffer_pct: numbers.cashBuffer,
       })
       setResult(res)
     } catch (err) {
@@ -228,6 +266,32 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
             </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-min-trade">Minimum Trade Amount</Label>
+                <Input
+                  id="ms-min-trade"
+                  type="number"
+                  min={0}
+                  step={100}
+                  value={minTrade}
+                  onChange={(e) => setMinTrade(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-cash-buffer">Cash Buffer (0.01 = 1%)</Label>
+                <Input
+                  id="ms-cash-buffer"
+                  type="number"
+                  min={0}
+                  max={0.99}
+                  step={0.001}
+                  value={cashBuffer}
+                  onChange={(e) => setCashBuffer(e.target.value)}
+                />
+              </div>
+            </div>
+
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium leading-none">
@@ -286,6 +350,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
           <LotFitNote lotFit={result.lot_fit} manifest={result.manifest} />
+          <MinimumTradeNote lotFit={result.lot_fit} />
           <CashTargetNote lotFit={result.lot_fit} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[

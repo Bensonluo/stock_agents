@@ -105,6 +105,9 @@ class QuantBacktestRequest(UniverseSelection):
     hard_drawdown: float | None = Field(default=0.20, gt=0.0, lt=1.0)
     max_single_weight: float = Field(default=0.25, gt=0.0, le=1.0)
     max_sector_weight: float | None = Field(default=0.40, gt=0.0, le=1.0)
+    # The two order rules a paper account trades under. Both are off unless asked for.
+    min_trade_notional: float = Field(default=0.0, ge=0.0)
+    cash_buffer_pct: float = Field(default=0.0, ge=0.0, lt=1.0)
 
 
 class WalkForwardRequest(UniverseSelection):
@@ -277,6 +280,8 @@ async def quant_backtest_endpoint(
             hard_drawdown=req.hard_drawdown,
             max_single_weight=req.max_single_weight,
             max_sector_weight=req.max_sector_weight,
+            min_trade_notional=req.min_trade_notional,
+            cash_buffer_pct=req.cash_buffer_pct,
         )
         return {"data_meta": sanitize_json(data_meta), **result}
     except ValueError as exc:

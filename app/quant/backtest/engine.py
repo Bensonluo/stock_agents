@@ -9,6 +9,9 @@ metrics (``app.backtest.metrics.compute_metrics``), and git commit tracking
 - Explicit commission/stamp-tax/slippage + square-root market impact
   ``Y * sigma_daily * sqrt(notional / ADV)`` + ADV participation limits.
 - Live portfolio drawdown de-risking and turnover deadband overlays.
+- The order rules a paper account trades under, read from the module its
+  planner reads them from (``app.quant.portfolio.trade_rules``): a minimum
+  trade amount, a cash buffer and the turnover deadband.
 """
 
 from __future__ import annotations
@@ -27,7 +30,12 @@ from app.quant.backtest.attribution import compute_cost_attribution, compute_sle
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.portfolio.lot_fit import LotFit, lot_fit, lot_fit_summary
 from app.quant.portfolio.risk_overlay import apply_turnover_deadband, drawdown_risk_scale
-from app.quant.portfolio.trade_rules import floor_lots, target_lots
+from app.quant.portfolio.trade_rules import (
+    cap_gross,
+    floor_lots,
+    left_out_by_minimum,
+    target_lots,
+)
 from app.quant.strategies.allocator import MultiStrategyAllocator, run_multi_strategy_schedule
 from app.quant.strategies.base import Strategy, generate_weight_schedule
 
@@ -42,6 +50,13 @@ class PortfolioBacktestConfig:
     stays in the schedule: the position keeps its current weight when its target
     moved by less than the band. A name that enters or leaves the schedule is
     traded whatever its weight.
+
+    ``min_trade_notional`` and ``cash_buffer_pct`` are the two rules a paper
+    account trades under (see ``RebalanceConfig``), so that a backtest can be
+    run under the desk's own rules: an order worth less than the minimum is not
+    placed, unless it closes a position, and the buffer is held back as cash,
+    the target being cut down to what is left. Both are off by default, which is
+    the run a backtest had before they were taken.
     """
 
     initial_cash: float = 1_000_000.0
@@ -55,6 +70,8 @@ class PortfolioBacktestConfig:
     soft_drawdown: float | None = None
     hard_drawdown: float | None = None
     min_drawdown_exposure: float = 0.25
+    min_trade_notional: float = 0.0
+    cash_buffer_pct: float = 0.0
 
     def __post_init__(self) -> None:
         if self.initial_cash <= 0:
@@ -63,6 +80,10 @@ class PortfolioBacktestConfig:
             raise ValueError(f"impact_coeff must be non-negative, got {self.impact_coeff}")
         if self.lot_size is not None and self.lot_size <= 0:
             raise ValueError(f"lot_size must be positive, got {self.lot_size}")
+        if self.min_trade_notional < 0:
+            raise ValueError("min_trade_notional must be non-negative")
+        if not (0.0 <= self.cash_buffer_pct < 1.0):
+            raise ValueError("cash_buffer_pct must be in [0, 1)")
 
 
 @dataclass(frozen=True)
@@ -202,9 +223,14 @@ def run_portfolio_backtest(
                 raw_target = raw_target * dd_mult
 
             cur_w = pd.Series((shares * open_px) / pre_equity, index=symbols, dtype=float)
+            # The rules a paper desk applies to a target, in its order: the cash
+            # buffer cuts the target down, the deadband then keeps held positions
+            # where they are without carrying the book over what is left to invest.
+            max_invested = 1.0 - cfg.cash_buffer_pct
+            raw_target = cap_gross(raw_target, max_invested)
             if cfg.turnover_deadband > 0.0:
                 raw_target = apply_turnover_deadband(
-                    raw_target, cur_w, threshold=cfg.turnover_deadband
+                    raw_target, cur_w, threshold=cfg.turnover_deadband, max_gross=max_invested
                 )
             # Measured on the target this rebalance goes on to execute
             fit_rows.append(
@@ -215,6 +241,7 @@ def run_portfolio_backtest(
                         pd.Series(open_px, index=symbols, dtype=float),
                         pre_equity,
                         lot_size=lot_size,
+                        min_trade_notional=cfg.min_trade_notional,
                     ),
                 )
             )
@@ -290,6 +317,21 @@ def run_portfolio_backtest(
                         )
                         qty = adv_cap
                 if qty <= 0:
+                    continue
+                # The minimum trade amount is read on what would trade. A sale
+                # that closes the position is placed whatever it is worth.
+                if left_out_by_minimum(
+                    qty * px, cfg.min_trade_notional, closing=target_shares[i] == 0
+                ):
+                    blocked_orders.append(
+                        {
+                            "date": dt_str,
+                            "symbol": sym,
+                            "side": "sell",
+                            "shares": qty,
+                            "reason": "min_trade_notional",
+                        }
+                    )
                     continue
 
                 raw_gross = qty * px
@@ -394,6 +436,17 @@ def run_portfolio_backtest(
 
                 if qty <= 0:
                     continue
+                if left_out_by_minimum(qty * px, cfg.min_trade_notional, closing=False):
+                    blocked_orders.append(
+                        {
+                            "date": dt_str,
+                            "symbol": sym,
+                            "side": "buy",
+                            "shares": qty,
+                            "reason": "min_trade_notional",
+                        }
+                    )
+                    continue
 
                 raw_gross = qty * px
                 imp_rate = _impact_rate(
@@ -495,6 +548,9 @@ def run_portfolio_backtest(
             "enforce_price_limits": enforce_price_limits,
             "impact_coeff": cfg.impact_coeff,
             "max_adv_participation": cfg.max_adv_participation,
+            "turnover_deadband": cfg.turnover_deadband,
+            "min_trade_notional": cfg.min_trade_notional,
+            "cash_buffer_pct": cfg.cash_buffer_pct,
         },
         "params": params or {},
         "configs_tested": configs_tested,

@@ -53,9 +53,10 @@ class RebalancePlan:
 
     ``lot_fit`` measures the target the slate was planned from: after the cash
     buffer and the deadband were applied to it, at ``equity``, under lots of
-    ``lot_size`` shares. It is ``None`` when nothing was measured — the account
-    has no equity, or the target named positions and none of them had a price.
-    A target of cash alone is measured, and reads as no target name.
+    ``lot_size`` shares and the minimum trade amount the slate is held to. It is
+    ``None`` when nothing was measured — the account has no equity, or the
+    target named positions and none of them had a price. A target of cash alone
+    is measured, and reads as no target name.
     """
 
     orders: list[OrderRequest]
@@ -65,7 +66,12 @@ class RebalancePlan:
 
 
 def _planned_target_lot_fit(
-    aligned_target: pd.Series, prices: Mapping[str, float], equity: float, *, lot_size: int
+    aligned_target: pd.Series,
+    prices: Mapping[str, float],
+    equity: float,
+    *,
+    lot_size: int,
+    min_trade_notional: float,
 ) -> LotFit | None:
     """Measure the target the slate is planned from, unless there is nothing to read.
 
@@ -73,7 +79,9 @@ def _planned_target_lot_fit(
     a target none of whose names has a price. The second is not a target of cash
     alone, so it gets no reading rather than one that would say it is.
     """
-    fit = lot_fit(aligned_target, prices, equity, lot_size=lot_size)
+    fit = lot_fit(
+        aligned_target, prices, equity, lot_size=lot_size, min_trade_notional=min_trade_notional
+    )
     if fit.target_names == 0 and bool((aligned_target > 0.0).any()):
         return None
     return fit
@@ -125,7 +133,9 @@ def plan_rebalance(
             max_gross=max_invested,
         )
 
-    fit = _planned_target_lot_fit(aligned_target, prices, equity, lot_size=lot_size)
+    fit = _planned_target_lot_fit(
+        aligned_target, prices, equity, lot_size=lot_size, min_trade_notional=cfg.min_trade_notional
+    )
     ts = as_of or datetime.now(UTC).isoformat()
     sells: list[OrderRequest] = []
     buys: list[OrderRequest] = []

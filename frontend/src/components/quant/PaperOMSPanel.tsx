@@ -21,6 +21,7 @@ import { backoffInSignalMeta } from '@/lib/provider-backoff'
 import { fmtMoney, fmtPct } from './format'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { PaperLotFitNote } from './PaperLotFitNote'
+import { PaperMinimumTradeNote } from './MinimumTradeNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { UniverseSelect } from './UniverseSelect'
 import { PaperAutomationCard } from './PaperAutomationCard'
@@ -507,6 +508,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                     </div>
                   )}
                   <PaperLotFitNote lotFit={lastReport?.lot_fit} />
+                  <PaperMinimumTradeNote lotFit={lastReport?.lot_fit} />
                   <IndexMembershipNote
                     membership={membershipInSignalMeta(lastReport?.signal_meta)}
                   />

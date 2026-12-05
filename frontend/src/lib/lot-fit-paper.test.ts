@@ -3,6 +3,9 @@ import {
   paperLotFitLine,
   paperLotFitLines,
   paperLotsHeldNamesBack,
+  paperMinimumHeldNamesBack,
+  paperMinimumTradeLine,
+  paperMinimumTradeLines,
   readPaperLotFit,
   type PaperLotFit,
 } from './lot-fit'
@@ -26,6 +29,13 @@ function reading(overrides: Partial<PaperLotFit> = {}): PaperLotFit {
 
 // Nothing below one lot: the reading of a rebalance lots left alone.
 const NOTHING_HELD_BACK = { below_lot_names: 0, below_lot_weight: 0 }
+
+// What a minimum trade amount of 500 kept out of the same book, as a backend that takes
+// the rule writes it.
+const MINIMUM = { min_trade_notional: 500, below_min_names: 5, below_min_weight: 0.005 }
+
+// Nothing below the minimum trade amount.
+const NOTHING_BELOW_MINIMUM = { below_min_names: 0, below_min_weight: 0 }
 
 const CASH_ALONE: PaperLotFit = {
   fit_share: 0.95,
@@ -78,6 +88,23 @@ describe('readPaperLotFit', () => {
   it('reads a target of cash alone, and a lot of one share', () => {
     expect(readPaperLotFit(CASH_ALONE)).toEqual(CASH_ALONE)
     expect(readPaperLotFit(reading({ lot_size: 1 }))).toEqual(reading({ lot_size: 1 }))
+  })
+
+  it('reads what a minimum trade amount kept out where the backend wrote it', () => {
+    const withMinimum = reading(MINIMUM)
+    expect(readPaperLotFit(withMinimum)).toEqual(withMinimum)
+  })
+
+  it('leaves out a reading whose minimum trade amount is written only in part', () => {
+    const base = reading()
+    const broken: unknown[] = [
+      { ...base, min_trade_notional: 500 },
+      { ...base, min_trade_notional: 500, below_min_names: 5 },
+      { ...base, below_min_names: 5 },
+      { ...base, ...MINIMUM, min_trade_notional: '500' },
+      { ...base, ...MINIMUM, below_min_weight: -1 },
+    ]
+    for (const value of broken) expect(readPaperLotFit(value)).toBeNull()
   })
 })
 
@@ -142,6 +169,75 @@ describe('paperLotFitLines', () => {
       'All-cash Target',
       'No name carried a target weight, so nothing was bought.',
     ])
+  })
+})
+
+describe('paperMinimumHeldNamesBack', () => {
+  it('is true from one target name the minimum trade amount kept out', () => {
+    expect(paperMinimumHeldNamesBack(reading({ ...MINIMUM, below_min_names: 1 }))).toBe(true)
+    expect(paperMinimumHeldNamesBack(reading(MINIMUM))).toBe(true)
+    expect(paperMinimumHeldNamesBack(reading({ ...MINIMUM, ...NOTHING_BELOW_MINIMUM }))).toBe(false)
+  })
+
+  it('is false where the reading does not state a minimum trade amount', () => {
+    expect(paperMinimumHeldNamesBack(reading())).toBe(false)
+  })
+})
+
+describe('paperMinimumTradeLines', () => {
+  it('states what the minimum trade amount kept out of the book, and the weight that left in cash', () => {
+    expect(paperMinimumTradeLines(reading(MINIMUM))).toEqual([
+      'Minimum Trade Amount 500 · 5 of 300 target names below it',
+      'Their target weight, 0.50% of equity, stays in cash where the name is not held: a position worth less than the minimum trade amount is not opened.',
+    ])
+  })
+
+  it('is stated on its own where lots kept nothing out of the book', () => {
+    const alone = reading({ ...NOTHING_HELD_BACK, ...MINIMUM })
+    expect(paperLotFitLines(alone)).toEqual([])
+    expect(paperMinimumTradeLines(alone)).toHaveLength(2)
+  })
+
+  it('names one target name in the singular', () => {
+    expect(paperMinimumTradeLines(reading({ ...MINIMUM, target_names: 1, below_min_names: 1 }))[0]).toBe(
+      'Minimum Trade Amount 500 · 1 of 1 target name below it'
+    )
+  })
+
+  it('is empty while the minimum trade amount kept no target name out, and without a reading it can read', () => {
+    expect(paperMinimumTradeLines(reading({ ...MINIMUM, ...NOTHING_BELOW_MINIMUM }))).toEqual([])
+    for (const absent of [null, undefined, {}, { ...reading(), equity: 0 }]) {
+      expect(paperMinimumTradeLines(readPaperLotFit(absent))).toEqual([])
+    }
+  })
+
+  it('is empty for a target of cash alone', () => {
+    expect(paperMinimumTradeLines({ ...CASH_ALONE, ...MINIMUM, ...NOTHING_BELOW_MINIMUM })).toEqual([])
+  })
+})
+
+describe('paperMinimumTradeLine', () => {
+  it('states in one line what the minimum trade amount kept out of the book', () => {
+    expect(paperMinimumTradeLine(reading(MINIMUM))).toBe(
+      'The minimum trade amount of 500 kept 5 of 300 target names out of the book where they were not held; 0.50% of equity stayed in cash.'
+    )
+  })
+
+  it('names one target name in the singular', () => {
+    expect(paperMinimumTradeLine(reading({ ...MINIMUM, target_names: 1, below_min_names: 1 }))).toBe(
+      'The minimum trade amount of 500 kept 1 of 1 target name out of the book where they were not held; 0.50% of equity stayed in cash.'
+    )
+  })
+
+  it("is '' while the minimum trade amount kept no target name out, and without a reading it can read", () => {
+    expect(paperMinimumTradeLine(reading({ ...MINIMUM, ...NOTHING_BELOW_MINIMUM }))).toBe('')
+    for (const absent of [null, undefined, {}, { ...reading(), lot_size: 0 }]) {
+      expect(paperMinimumTradeLine(readPaperLotFit(absent))).toBe('')
+    }
+  })
+
+  it("is '' for a target of cash alone", () => {
+    expect(paperMinimumTradeLine(CASH_ALONE)).toBe('')
   })
 })
 

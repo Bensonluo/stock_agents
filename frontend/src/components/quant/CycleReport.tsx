@@ -5,7 +5,7 @@ import type {
   PaperCycleResult,
   PaperCycleStatusKind,
 } from '@/lib/quant-api'
-import { paperLotFitLine, readPaperLotFit } from '@/lib/lot-fit'
+import { paperLotFitLine, paperMinimumTradeLine, readPaperLotFit } from '@/lib/lot-fit'
 import { cycleSummaryLine, describeCycleReason } from './automation-format'
 import { cycleDataLines } from './cycle-data'
 import { fmtMoney, fmtPct } from './format'
@@ -49,6 +49,8 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   }
   const lotFit = paperLotFitLine(readPaperLotFit(report.lot_fit))
   if (lotFit !== '') notes.push(lotFit)
+  const minimum = paperMinimumTradeLine(readPaperLotFit(report.lot_fit))
+  if (minimum !== '') notes.push(minimum)
   if (report.rebalance_trigger === 'mandate_saved') {
     notes.push('Built to match the saved mandate, outside its rebalance schedule.')
   }

@@ -13,6 +13,7 @@ import {
 import type { PaperLotFit } from '@/lib/lot-fit'
 import { CycleReport } from './CycleReport'
 import { PaperLotFitNote } from './PaperLotFitNote'
+import { PaperMinimumTradeNote } from './MinimumTradeNote'
 import { PaperOMSPanel } from './PaperOMSPanel'
 
 const CATALOG: QuantCatalog = {
@@ -80,6 +81,25 @@ const CASH_ALONE: PaperLotFit = {
 }
 
 const NOTHING_HELD_BACK: PaperLotFit = { ...HELD_BACK, below_lot_names: 0, below_lot_weight: 0 }
+
+// What the desk's minimum trade amount of 500 kept out of the same book.
+const UNDER_MINIMUM: PaperLotFit = {
+  ...HELD_BACK,
+  min_trade_notional: 500,
+  below_min_names: 5,
+  below_min_weight: 0.005,
+}
+
+// A book wide enough for every name to hold one lot, so only the minimum's note has
+// anything to state.
+const MINIMUM_ALONE: PaperLotFit = {
+  ...NOTHING_HELD_BACK,
+  capital_full_fit: 0,
+  capital_fit_share: 0,
+  min_trade_notional: 500,
+  below_min_names: 5,
+  below_min_weight: 0.005,
+}
 
 function rebalanceResponse(lotFit: PaperLotFit | null | undefined): OMSRebalanceResponse {
   return {
@@ -155,7 +175,9 @@ function cycleResult(overrides: Partial<PaperCycleAccountReport>): PaperCycleRes
 
 const REBALANCED: Partial<PaperCycleAccountReport> = { status: 'rebalanced', rebalance_due: true, fills: 13 }
 const lotNote = () => screen.queryByRole('note', { name: 'Lot fit at the last rebalance' })
-const anyLotLine = /Lots kept|No name carried a target weight/
+const minimumNote = () =>
+  screen.queryByRole('note', { name: 'Minimum trade amount at the last rebalance' })
+const anyLotLine = /Lots kept|No name carried a target weight|minimum trade amount/
 
 afterEach(() => {
   cleanup()
@@ -200,6 +222,45 @@ describe('PaperLotFitNote', () => {
   })
 })
 
+describe('PaperMinimumTradeNote', () => {
+  it('stays hidden without a reading it can read, and where the reading states no minimum', () => {
+    const { container, rerender } = render(<PaperMinimumTradeNote lotFit={null} />)
+    expect(container.firstChild).toBeNull()
+
+    for (const absent of [undefined, {}, HELD_BACK, { ...UNDER_MINIMUM, below_min_weight: '0.005' }]) {
+      rerender(<PaperMinimumTradeNote lotFit={absent} />)
+      expect(container.firstChild).toBeNull()
+    }
+  })
+
+  it('stays hidden while the minimum trade amount kept no target name out', () => {
+    const nothing = { ...UNDER_MINIMUM, below_min_names: 0, below_min_weight: 0 }
+    const { container } = render(<PaperMinimumTradeNote lotFit={nothing} />)
+
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('stays hidden for a target of cash alone', () => {
+    const { container } = render(
+      <PaperMinimumTradeNote
+        lotFit={{ ...CASH_ALONE, min_trade_notional: 500, below_min_names: 0, below_min_weight: 0 }}
+      />
+    )
+
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('states what the minimum trade amount kept out of the book, on its own', () => {
+    render(<PaperMinimumTradeNote lotFit={MINIMUM_ALONE} />)
+
+    const note = screen.getByRole('note', { name: 'Minimum trade amount at the last rebalance' })
+    expect(note.textContent).toContain('Minimum Trade Amount 500 · 5 of 300 target names below it')
+    expect(note.textContent).toContain(
+      'Their target weight, 0.50% of equity, stays in cash where the name is not held: a position worth less than the minimum trade amount is not opened.'
+    )
+  })
+})
+
 describe('CycleReport', () => {
   it('states in the account row what the lots kept out of the book', () => {
     render(<CycleReport result={cycleResult({ ...REBALANCED, lot_fit: HELD_BACK })} />)
@@ -217,6 +278,16 @@ describe('CycleReport', () => {
     ).toBeTruthy()
   })
 
+  it('states in the account row what the minimum trade amount kept out of the book', () => {
+    render(<CycleReport result={cycleResult({ ...REBALANCED, lot_fit: UNDER_MINIMUM })} />)
+
+    expect(
+      screen.getByText(
+        'The minimum trade amount of 500 kept 5 of 300 target names out of the book where they were not held; 0.50% of equity stayed in cash.'
+      )
+    ).toBeTruthy()
+  })
+
   it('states nothing about lots on a row that carries no reading to state', () => {
     const rows: Array<Partial<PaperCycleAccountReport>> = [
       // A cycle that only marked the account.
@@ -227,6 +298,8 @@ describe('CycleReport', () => {
       { ...REBALANCED, lot_fit: null },
       // Lots kept no target name out.
       { ...REBALANCED, lot_fit: NOTHING_HELD_BACK },
+      // The minimum trade amount kept no target name out either.
+      { ...REBALANCED, lot_fit: { ...MINIMUM_ALONE, below_min_names: 0, below_min_weight: 0 } },
       // A reading that does not read.
       { ...REBALANCED, lot_fit: { ...HELD_BACK, equity: 0 } },
     ]
@@ -262,5 +335,30 @@ describe('PaperOMSPanel', () => {
     await screen.findByText(/Rebalance reb-cn-4:/)
     await waitFor(() => expect(QUANT_API.rebalanceAccount).toHaveBeenCalledTimes(1))
     expect(lotNote()).toBeNull()
+  })
+
+  it('states what the minimum trade amount kept out beside the note on lots', async () => {
+    stubDesk(rebalanceResponse(UNDER_MINIMUM))
+    render(<PaperOMSPanel catalog={CATALOG} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /execute signal rebalance/i }))
+
+    const note = await screen.findByRole('note', { name: 'Minimum trade amount at the last rebalance' })
+    expect(note.textContent).toContain('5 of 300 target names below it')
+    expect(note.textContent).toContain('0.50% of equity, stays in cash')
+    // The two notes keep their own roles, so neither hides the other.
+    expect(screen.getByRole('note', { name: 'Lot fit at the last rebalance' })).toBeTruthy()
+  })
+
+  it('states nothing about the minimum trade amount where the rebalance states none', async () => {
+    // Lots kept names out, and the reading carries no minimum trade amount: a
+    // response written by a backend that predates the rule.
+    stubDesk(rebalanceResponse(HELD_BACK))
+    render(<PaperOMSPanel catalog={CATALOG} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /execute signal rebalance/i }))
+
+    await screen.findByRole('note', { name: 'Lot fit at the last rebalance' })
+    expect(minimumNote()).toBeNull()
   })
 })

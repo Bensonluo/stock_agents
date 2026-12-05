@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { LotFitLast } from '@/lib/lot-fit'
 import {
   QUANT_API,
   type LotFitSummary,
@@ -10,6 +11,7 @@ import {
 } from '@/lib/quant-api'
 import { CashTargetNote } from './CashTargetNote'
 import { LotFitNote } from './LotFitNote'
+import { MinimumTradeNote } from './MinimumTradeNote'
 import { MultiStrategyPanel } from './MultiStrategyPanel'
 
 const CATALOG: QuantCatalog = {
@@ -37,6 +39,17 @@ const CATALOG: QuantCatalog = {
   },
 }
 
+// The reading at the last rebalance that had a target.
+const LAST: LotFitLast = {
+  date: '2026-12-01',
+  target_names: 300,
+  target_gross: 0.92,
+  below_lot_names: 149,
+  below_lot_weight: 0.102,
+  capital_full_fit: 752_056_714,
+  capital_fit_share: 3_404_308,
+}
+
 // The readout of the default monthly run on a 300-name index universe, as the backend
 // writes it: every average covers the 18 rebalances that had a target.
 const LOT_FIT: LotFitSummary = {
@@ -48,15 +61,16 @@ const LOT_FIT: LotFitSummary = {
   avg_below_lot_names: 188.1,
   avg_below_lot_weight: 0.156,
   capital_fit_share_max: 14_072_915,
-  last: {
-    date: '2026-12-01',
-    target_names: 300,
-    target_gross: 0.92,
-    below_lot_names: 149,
-    below_lot_weight: 0.102,
-    capital_full_fit: 752_056_714,
-    capital_fit_share: 3_404_308,
-  },
+  last: LAST,
+}
+
+// What a minimum trade amount of 500 kept out of the same run, as a backend that takes
+// the rule writes it: two averages and three fields on the last reading.
+const UNDER_MINIMUM: LotFitSummary = {
+  ...LOT_FIT,
+  avg_below_min_names: 4.6,
+  avg_below_min_weight: 0.0062,
+  last: { ...LAST, min_trade_notional: 500, below_min_names: 3, below_min_weight: 0.0041 },
 }
 
 // The run started from 250,000: less than the panel's form offers, so a note that reads
@@ -100,6 +114,7 @@ const BACKTEST_RESPONSE: QuantBacktestResponse = {
 
 const lotNote = () => screen.getByRole('note', { name: /lot fit/i })
 const cashNote = () => screen.getByRole('note', { name: /all-cash targets/i })
+const minimumNote = () => screen.getByRole('note', { name: 'Minimum trade amount' })
 
 afterEach(() => {
   cleanup()
@@ -188,6 +203,42 @@ describe('CashTargetNote', () => {
   })
 })
 
+describe('MinimumTradeNote', () => {
+  it('stays hidden without a readout it can read, and where the backend states no minimum', () => {
+    const { container, rerender } = render(<MinimumTradeNote lotFit={null} />)
+    expect(container.firstChild).toBeNull()
+
+    for (const absent of [undefined, {}, LOT_FIT, { ...LOT_FIT, avg_below_lot_weight: '0.156' }]) {
+      rerender(<MinimumTradeNote lotFit={absent} />)
+      expect(container.firstChild).toBeNull()
+    }
+  })
+
+  it('stays hidden while the minimum trade amount held less than one target name out per rebalance', () => {
+    const rounding = { ...UNDER_MINIMUM, avg_below_min_names: 0.07, avg_below_min_weight: 0.00001 }
+    const { container } = render(<MinimumTradeNote lotFit={rounding} />)
+
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('stays hidden where the averages state a minimum the last reading does not', () => {
+    // One group without the other does not read, so there is no amount to state.
+    const half = { ...LOT_FIT, avg_below_min_names: 4.6, avg_below_min_weight: 0.0062 }
+    const { container } = render(<MinimumTradeNote lotFit={half} />)
+
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('states the minimum trade amount, the names it kept out and the weight that left in cash', () => {
+    render(<MinimumTradeNote lotFit={UNDER_MINIMUM} />)
+
+    expect(minimumNote().textContent).toContain('Minimum Trade Amount 500 · 4 of 299 target names below it')
+    expect(minimumNote().textContent).toContain(
+      'Their target weight, 0.62% of equity on average over the 18 rebalances that had a target, stays in cash where the name is not held: a position worth less than the minimum trade amount is not opened.'
+    )
+  })
+})
+
 describe('panel wiring', () => {
   const run = () => fireEvent.click(screen.getByRole('button', { name: /run portfolio backtest/i }))
 
@@ -230,5 +281,83 @@ describe('panel wiring', () => {
     // Edited after the run, the form does not reach the note on the run already made.
     fireEvent.change(screen.getByLabelText('Initial Capital'), { target: { value: '5000000' } })
     expect(lotNote().textContent).toContain('this run started from 250,000')
+  })
+
+  it('MultiStrategyPanel states the minimum trade amount beside the other two after a run that carries it', async () => {
+    vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue({ ...BACKTEST_RESPONSE, lot_fit: UNDER_MINIMUM })
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+
+    run()
+
+    expect((await screen.findByRole('note', { name: 'Minimum trade amount' })).textContent).toContain(
+      '4 of 299 target names below it'
+    )
+    // Each disclosure keeps its own role, so none hides another.
+    expect(screen.getAllByRole('note')).toHaveLength(3)
+  })
+
+  it('sends the two order rules as the form holds them', async () => {
+    const runBacktest = vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue(BACKTEST_RESPONSE)
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+
+    // At 0 a rule leaves the backtest on the run it had before the form asked for it.
+    expect(screen.getByLabelText('Minimum Trade Amount')).toHaveProperty('value', '0')
+    expect(screen.getByLabelText('Cash Buffer (0.01 = 1%)')).toHaveProperty('value', '0')
+
+    run()
+    await waitFor(() => expect(runBacktest).toHaveBeenCalledTimes(1))
+    expect(runBacktest).toHaveBeenCalledWith(
+      expect.objectContaining({ min_trade_notional: 0, cash_buffer_pct: 0 })
+    )
+
+    fireEvent.change(screen.getByLabelText('Minimum Trade Amount'), { target: { value: '500' } })
+    fireEvent.change(screen.getByLabelText('Cash Buffer (0.01 = 1%)'), { target: { value: '0.01' } })
+    run()
+    await waitFor(() => expect(runBacktest).toHaveBeenCalledTimes(2))
+    // The rules a paper account trades under.
+    expect(runBacktest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ min_trade_notional: 500, cash_buffer_pct: 0.01 })
+    )
+  })
+
+  it('sends nothing while a rule is left blank, and says what the field takes', async () => {
+    const runBacktest = vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue(BACKTEST_RESPONSE)
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+
+    const blank: Array<[string, RegExp]> = [
+      ['Minimum Trade Amount', /Minimum trade amount must be 0 or more\./],
+      ['Cash Buffer (0.01 = 1%)', /Cash buffer must be at least 0 and below 1\./],
+    ]
+    for (const [label, alert] of blank) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '' } })
+      run()
+      expect((await screen.findByRole('alert')).textContent).toMatch(alert)
+      // Back at its default, the field stands clear of the next one.
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '0' } })
+    }
+    expect(runBacktest).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing while a rule is outside what the backend takes', async () => {
+    const runBacktest = vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue(BACKTEST_RESPONSE)
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+
+    const outside: Array<[string, string, RegExp]> = [
+      ['Minimum Trade Amount', '-1', /Minimum trade amount must be 0 or more\./],
+      ['Cash Buffer (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
+    ]
+    for (const [label, value, alert] of outside) {
+      // A browser stops such a value at the field's own bounds, so the request never
+      // leaves. With the bounds taken off the field, the form's own check is what
+      // stands between the value and the request.
+      const field = screen.getByLabelText(label)
+      for (const attribute of ['max', 'min', 'step']) field.removeAttribute(attribute)
+      fireEvent.change(field, { target: { value } })
+      run()
+      expect((await screen.findByRole('alert')).textContent).toMatch(alert)
+      // Back at its default, the field stands clear of the next one.
+      fireEvent.change(field, { target: { value: '0' } })
+    }
+    expect(runBacktest).not.toHaveBeenCalled()
   })
 })
