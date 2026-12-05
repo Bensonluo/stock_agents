@@ -180,6 +180,19 @@ class TestQuantResearchEndpoints:
         assert body["cost_attribution"]["total_trades_sides"] >= 1
         assert len(body["sleeve_attribution"]["sleeves"]) == 4
         assert body["manifest"]["data_sha256"]
+        # The lot-fit readout reaches the page as the engine wrote it.
+        assert set(body["lot_fit"]) == {
+            "rebalances",
+            "idle_rebalances",
+            "first_target_date",
+            "avg_target_names",
+            "avg_below_lot_names",
+            "avg_below_lot_weight",
+            "capital_fit_share_max",
+            "fit_share",
+            "last",
+        }
+        assert body["lot_fit"]["rebalances"] >= 1
 
     def test_purged_walkforward_endpoint_returns_folds_oos_metrics_and_dsr(self, quant_client):
         resp = quant_client.post(

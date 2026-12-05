@@ -1,0 +1,132 @@
+"""What whole lots do to a target portfolio at one equity level.
+
+A target weight is held through a whole number of lots. When a name's target
+notional, ``weight * equity``, is smaller than the price of one lot, the name
+cannot be held and its weight stays in cash. On a book of many small names that
+leaves a large part of the target unheld, without any order being rejected.
+This module measures that gap for one target portfolio, and over the
+rebalances of a simulation, so that it can be stated next to the result.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+# Share of the target weight that ``LotFit.capital_fit_share`` makes affordable.
+FIT_SHARE = 0.95
+
+_EMPTY = (0, 0.0, 0, 0.0, 0.0, 0.0)
+
+
+@dataclass(frozen=True)
+class LotFit:
+    """One target portfolio measured against one equity level."""
+
+    target_names: int
+    target_gross: float
+    below_lot_names: int
+    below_lot_weight: float
+    capital_full_fit: float
+    capital_fit_share: float
+
+    def as_dict(self) -> dict[str, float | int]:
+        return dict(asdict(self))
+
+
+def capital_for_share(weights: np.ndarray, capital_needed: np.ndarray, share: float) -> float:
+    """Smallest equity at which names holding ``share`` of ``weights`` are affordable.
+
+    ``capital_needed[i]`` is the equity at which name ``i`` buys its first lot.
+    Names are taken in the order in which they become affordable, until their
+    weight reaches ``share`` of the total. The share is compared with a tolerance
+    of ``1e-12``, so that a sum left a hair short by rounding still counts as reached.
+    """
+    total = float(weights.sum())
+    if total <= 0.0:
+        return 0.0
+    order = np.argsort(capital_needed, kind="stable")
+    held = np.cumsum(weights[order])
+    index = int(np.searchsorted(held, share * total - 1e-12, side="left"))
+    return float(capital_needed[order[min(index, order.size - 1)]])
+
+
+def lot_fit(
+    target_weights: pd.Series | Mapping[str, float],
+    prices: pd.Series | Mapping[str, float],
+    equity: float,
+    *,
+    lot_size: int,
+) -> LotFit:
+    """Measure ``target_weights`` at ``equity`` under lots of ``lot_size`` shares.
+
+    A name is a target name when it carries a positive weight and a positive
+    price. It is below one lot when its target notional is smaller than the
+    price of one lot. ``capital_full_fit`` is the equity at which every target
+    name buys at least one lot; ``capital_fit_share`` the equity at which names
+    holding ``FIT_SHARE`` of the target weight do.
+    """
+    if lot_size <= 0:
+        raise ValueError(f"lot_size must be positive, got {lot_size}")
+
+    target = pd.Series(target_weights, dtype=float)
+    price = pd.Series(prices, dtype=float).reindex(target.index)
+    # A missing price reads as NaN, which is not above zero.
+    valid = target[(target > 0.0) & (price > 0.0)]
+    if valid.empty or equity <= 0.0:
+        return LotFit(*_EMPTY)
+
+    weights = valid.to_numpy(dtype=float)
+    needed = price.loc[valid.index].to_numpy(dtype=float) * lot_size / weights
+    below = needed > equity
+    return LotFit(
+        target_names=int(valid.size),
+        target_gross=float(weights.sum()),
+        below_lot_names=int(below.sum()),
+        below_lot_weight=float(weights[below].sum()),
+        capital_full_fit=float(needed.max()),
+        capital_fit_share=capital_for_share(weights, needed, FIT_SHARE),
+    )
+
+
+def lot_fit_summary(rows: Sequence[tuple[str, LotFit]]) -> dict[str, Any]:
+    """Summarise the lot fit over the rebalances a simulation executed.
+
+    Each row is the execution date of one rebalance and the fit of the target
+    it executed. Averages are taken over the rebalances that had a target; a
+    rebalance whose target was all cash is counted in ``idle_rebalances`` only.
+    ``capital_fit_share_max`` is the equity at which ``FIT_SHARE`` of the
+    target weight was affordable at every rebalance that had a target.
+    """
+    summary: dict[str, Any] = {
+        "rebalances": len(rows),
+        "idle_rebalances": sum(1 for _, fit in rows if fit.target_names == 0),
+        "fit_share": FIT_SHARE,
+    }
+    with_target = [(date, fit) for date, fit in rows if fit.target_names > 0]
+    if not with_target:
+        return {
+            **summary,
+            "first_target_date": None,
+            "avg_target_names": 0.0,
+            "avg_below_lot_names": 0.0,
+            "avg_below_lot_weight": 0.0,
+            "capital_fit_share_max": 0.0,
+            "last": None,
+        }
+
+    fits = [fit for _, fit in with_target]
+    last_date, last = with_target[-1]
+    return {
+        **summary,
+        "first_target_date": with_target[0][0],
+        "avg_target_names": round(float(np.mean([fit.target_names for fit in fits])), 4),
+        "avg_below_lot_names": round(float(np.mean([fit.below_lot_names for fit in fits])), 4),
+        "avg_below_lot_weight": round(float(np.mean([fit.below_lot_weight for fit in fits])), 6),
+        "capital_fit_share_max": round(max(fit.capital_fit_share for fit in fits), 2),
+        "last": {"date": last_date, **last.as_dict()},
+    }

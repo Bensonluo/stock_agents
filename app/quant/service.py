@@ -478,6 +478,7 @@ def run_backtest_on_panel(
             "blocked_orders_total": len(res.blocked_orders),
             "manifest": res.manifest,
             "sector_neutralization": sector_summary,
+            "lot_fit": res.lot_fit,
         }
     )
 

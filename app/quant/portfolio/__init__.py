@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.quant.portfolio.covariance import correlation_from_covariance, estimate_covariance
+from app.quant.portfolio.lot_fit import LotFit, lot_fit, lot_fit_summary
 from app.quant.portfolio.optimizer import (
     hierarchical_risk_parity_weights,
     inverse_volatility_weights,
@@ -26,6 +27,9 @@ __all__ = [
     "estimate_covariance",
     "hierarchical_risk_parity_weights",
     "inverse_volatility_weights",
+    "LotFit",
+    "lot_fit",
+    "lot_fit_summary",
     "mean_variance_weights",
     "risk_contributions",
     "risk_parity_weights",

@@ -15,8 +15,10 @@ import {
   type QuantBacktestResponse,
   type QuantCatalog,
 } from '@/lib/quant-api'
+import { CashTargetNote } from './CashTargetNote'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
+import { LotFitNote } from './LotFitNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
@@ -283,6 +285,8 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <IndexMembershipNote membership={result.data_meta.membership} />
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
+          <LotFitNote lotFit={result.lot_fit} manifest={result.manifest} />
+          <CashTargetNote lotFit={result.lot_fit} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
               { label: 'Total Return', value: fmtPct(result.metrics.total_return, 2) },

@@ -13,7 +13,7 @@ metrics (``app.backtest.metrics.compute_metrics``), and git commit tracking
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,6 +25,7 @@ from app.backtest.manifest import current_commit
 from app.backtest.metrics import TRADING_DAYS_PER_YEAR, compute_metrics
 from app.quant.backtest.attribution import compute_cost_attribution, compute_sleeve_attribution
 from app.quant.data.panel import MarketPanel, RebalanceFreq
+from app.quant.portfolio.lot_fit import LotFit, lot_fit, lot_fit_summary
 from app.quant.portfolio.risk_overlay import apply_turnover_deadband, drawdown_risk_scale
 from app.quant.strategies.allocator import MultiStrategyAllocator, run_multi_strategy_schedule
 from app.quant.strategies.base import Strategy, generate_weight_schedule
@@ -80,6 +81,8 @@ class PortfolioBacktestResult:
     sleeve_weights_history: pd.DataFrame | None = None
     sleeve_returns: pd.DataFrame | None = None
     sleeve_attribution: dict[str, Any] | None = None
+    # What whole lots did to the target at each executed rebalance; see lot_fit.py
+    lot_fit: dict[str, Any] = field(default_factory=dict)
 
 
 def _resolve_defaults(
@@ -169,6 +172,7 @@ def run_portfolio_backtest(
 
     trades: list[dict[str, Any]] = []
     blocked_orders: list[dict[str, Any]] = []
+    fit_rows: list[tuple[str, LotFit]] = []
     total_cost = 0.0
     peak_equity = float(cfg.initial_cash)
 
@@ -207,6 +211,18 @@ def run_portfolio_backtest(
                 raw_target = apply_turnover_deadband(
                     raw_target, cur_w, threshold=cfg.turnover_deadband
                 )
+            # Measured on the target this rebalance goes on to execute
+            fit_rows.append(
+                (
+                    dt_str,
+                    lot_fit(
+                        raw_target,
+                        pd.Series(open_px, index=symbols, dtype=float),
+                        pre_equity,
+                        lot_size=lot_size,
+                    ),
+                )
+            )
 
             target_shares = np.zeros(n_syms, dtype=int)
             for i, sym in enumerate(symbols):
@@ -500,6 +516,7 @@ def run_portfolio_backtest(
         trades=trades,
         blocked_orders=blocked_orders,
         metrics=metrics,
+        lot_fit=lot_fit_summary(fit_rows),
         cost_attribution=cost_attr,
         manifest=manifest,
     )
@@ -561,4 +578,5 @@ def backtest_multi_strategy(
         sleeve_weights_history=ms.sleeve_weights_history,
         sleeve_returns=ms.sleeve_returns,
         sleeve_attribution=sleeve_attr,
+        lot_fit=base.lot_fit,
     )

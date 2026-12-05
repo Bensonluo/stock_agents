@@ -153,6 +153,32 @@ export interface SectorNeutralizationSummary {
   pooled_symbols: string[]
 }
 
+// What whole lots did to the target at the last rebalance that had one.
+export interface LotFitLast {
+  date: string
+  target_names: number
+  target_gross: number
+  below_lot_names: number
+  below_lot_weight: number
+  capital_full_fit: number
+  capital_fit_share: number
+}
+
+// The lot-fit readout of a backtest, as the backend writes it. Its averages cover the
+// rebalances whose target held a position; the others are counted in `idle_rebalances`.
+// It sits beside `metrics` rather than inside it because `metrics` holds numbers only.
+export interface LotFitSummary {
+  rebalances: number
+  idle_rebalances: number
+  fit_share: number
+  first_target_date: string | null
+  avg_target_names: number
+  avg_below_lot_names: number
+  avg_below_lot_weight: number
+  capital_fit_share_max: number
+  last: LotFitLast | null
+}
+
 export interface FactorEvalResponse {
   data_meta: QuantDataMeta
   tearsheets: Record<string, FactorTearsheet>
@@ -235,6 +261,8 @@ export interface QuantBacktestResponse {
   blocked_orders_total: number
   manifest: Record<string, unknown>
   sector_neutralization?: SectorNeutralizationSummary | null
+  // Read through `readLotFit` before it is shown: the wire shape is checked there.
+  lot_fit?: LotFitSummary | null
 }
 
 export interface WalkForwardRequest {
