@@ -9,6 +9,10 @@ and em-news-cn fire per-run regardless of outcome (a failed fetch still
 counts as wired); akshare-cn-events only when EVENTS_ENABLED is on;
 em-us-quarterly is US-only and out of scope for a CN run.
 
+The same response carries the legs the provider back-off holds. A held leg
+is the designed answer to a provider limit, not a deployment fault, so the
+check stays PASS and names the legs; a block it cannot read is a FAIL.
+
 All pins are offline: requests.get is stubbed at module scope, Settings via
 the app.config.get_settings patch point the sibling smoke tests established.
 """
@@ -44,8 +48,23 @@ def _entry() -> dict:
     }
 
 
-def _body(providers: dict) -> dict:
-    return {"providers": providers, "generated_at": "2026-10-22T23:00:00"}
+def _body(providers: dict, backoff: dict | None = None) -> dict:
+    return {
+        "providers": providers,
+        "generated_at": "2026-10-22T23:00:00",
+        "backoff": {} if backoff is None else backoff,
+    }
+
+
+def _held_row(state: str = "paused") -> dict:
+    return {
+        "state": state,
+        "paused_until": "2026-10-22T23:05:00" if state == "paused" else None,
+        "cooldown_seconds": 300.0,
+        "consecutive_failures": 3,
+        "escalations": 0,
+        "skipped": 12,
+    }
 
 
 def _settings(**overrides):
@@ -54,7 +73,7 @@ def _settings(**overrides):
     return SimpleNamespace(**flags)
 
 
-def _patch(monkeypatch, smoke, *, providers, settings=None):
+def _patch(monkeypatch, smoke, *, providers, settings=None, backoff=None):
     import app.config as config_mod
 
     if settings is None:
@@ -62,7 +81,7 @@ def _patch(monkeypatch, smoke, *, providers, settings=None):
     monkeypatch.setattr(config_mod, "get_settings", lambda: settings)
 
     def _get(_url, timeout=0):
-        return SimpleNamespace(status_code=200, json=lambda: _body(providers))
+        return SimpleNamespace(status_code=200, json=lambda: _body(providers, backoff))
 
     monkeypatch.setattr(smoke, "requests", SimpleNamespace(get=_get))
 
@@ -142,3 +161,66 @@ def test_pre_deploy_settings_without_events_flag_treated_as_off(smoke, monkeypat
     _patch(monkeypatch, smoke, providers=providers, settings=SimpleNamespace())
     status, _detail = smoke.check_provider_health_endpoint()
     assert status == "PASS"
+
+
+def _seams() -> dict:
+    """Every seam the default test settings expect after a full CN analysis."""
+    return {name: _entry() for name in ("yfinance-news", "em-news-cn", "akshare-cn-events")}
+
+
+def test_a_leg_the_back_off_holds_keeps_pass_and_is_named(smoke, monkeypatch):
+    """A held leg is the designed answer to a provider limit, not a fault."""
+    backoff = {"yfinance-hist": _held_row("paused"), "akshare-cn-hist": _held_row("probing")}
+    _patch(monkeypatch, smoke, providers=_seams(), backoff=backoff)
+
+    status, detail = smoke.check_provider_health_endpoint()
+
+    assert status == "PASS"
+    assert "back-off holding: ['akshare-cn-hist', 'yfinance-hist']" in detail
+
+
+def test_a_reopened_leg_with_skips_is_not_reported_as_held(smoke, monkeypatch):
+    """A leg that answers again is history, named by its skip count only."""
+    _patch(monkeypatch, smoke, providers=_seams(), backoff={"yfinance-hist": _held_row("closed")})
+
+    status, detail = smoke.check_provider_health_endpoint()
+
+    assert status == "PASS"
+    assert "back-off holding" not in detail
+
+
+def test_fail_on_backoff_row_shape_drift(smoke, monkeypatch):
+    row = _held_row("paused")
+    del row["escalations"]
+    _patch(monkeypatch, smoke, providers=_seams(), backoff={"yfinance-hist": row})
+
+    status, detail = smoke.check_provider_health_endpoint()
+
+    assert status == "FAIL"
+    assert "back-off row shape drift: yfinance-hist" in detail
+
+
+def test_fail_on_unknown_backoff_state(smoke, monkeypatch):
+    _patch(
+        monkeypatch, smoke, providers=_seams(), backoff={"yfinance-hist": _held_row("half-open")}
+    )
+
+    status, detail = smoke.check_provider_health_endpoint()
+
+    assert status == "FAIL"
+    assert "back-off state drift: yfinance-hist=half-open" in detail
+
+
+def test_fail_when_the_backoff_block_is_not_an_object(smoke, monkeypatch):
+    def _get(_url, timeout=0):
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {**_body(_seams()), "backoff": None},
+        )
+
+    monkeypatch.setattr(smoke, "requests", SimpleNamespace(get=_get))
+
+    status, detail = smoke.check_provider_health_endpoint()
+
+    assert status == "FAIL"
+    assert "back-off block is not an object" in detail

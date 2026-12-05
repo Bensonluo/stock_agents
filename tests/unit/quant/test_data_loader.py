@@ -30,9 +30,15 @@ from app.quant.data.loader import (
 )
 from app.quant.data.store import MarketDataStore
 from app.quant.data.universe import INDEX_UNIVERSES, MEMBERSHIP_CAVEAT, UniverseMembership
+from app.tools.data.provider_backoff import note_provider_failure
 
 # A Saturday small hours: Friday's close has settled and Saturday prints no bar.
 _FIXED_NOW = datetime(2026, 12, 5, 2, 0, tzinfo=UTC)
+
+
+async def _async_fake_history(symbol: str, period: str = "2y") -> dict:
+    """The fake history behind the loader's usual injection point."""
+    return _fake_history(symbol, seed_offset=sum(ord(c) for c in symbol))
 
 
 def _bars(symbol: str, dates: pd.DatetimeIndex, seed: int, *, with_amount: bool = False) -> dict:
@@ -563,3 +569,96 @@ class TestStoredHistory:
         assert spy == ["600777", "600888", "600777", "600888"]
         assert "history_store" not in meta
         assert not (tmp_path / "shared.db").exists()
+
+
+def _held(state: str, skipped: int = 0) -> dict:
+    """A snapshot row of a history leg, in the shape the back-off serves it."""
+    return {
+        "state": state,
+        "paused_until": "2026-12-05T08:30:00+08:00" if state == "paused" else None,
+        "cooldown_seconds": 300.0 if state != "closed" else 0.0,
+        "consecutive_failures": 3,
+        "escalations": 0,
+        "skipped": skipped,
+    }
+
+
+class TestBackoffDisclosure:
+    """A load says when the provider back-off kept it from asking a leg."""
+
+    async def _load(self, history) -> dict:
+        _, meta = await load_market_panel(
+            symbols=["600777", "600888", "600999"],
+            fetch_history_fn=history,
+            fetch_benchmark_fn=_no_benchmark,
+        )
+        return meta
+
+    def test_the_loads_own_skips_are_the_difference_of_two_readings(self) -> None:
+        before = {"yfinance-hist": _held("closed", skipped=40)}
+        after = {
+            "yfinance-hist": _held("paused", skipped=94),
+            "akshare-cn-hist": _held("closed", skipped=7),
+        }
+
+        rows = loader_mod._backoff_meta(before, after)
+
+        assert rows == {
+            "yfinance-hist": _held("paused", skipped=54),
+            "akshare-cn-hist": _held("closed", skipped=7),  # reopened, with skips to name
+        }
+
+    def test_skips_of_an_earlier_load_are_not_this_loads(self) -> None:
+        earlier = {"yfinance-hist": _held("closed", skipped=12)}
+
+        assert loader_mod._backoff_meta(earlier, earlier) == {}
+
+    def test_a_leg_still_held_is_reported_even_without_skips(self) -> None:
+        after = {"yfinance-hist": _held("probing")}
+
+        assert loader_mod._backoff_meta({}, after) == after
+
+    def test_nothing_paused_and_nothing_skipped_is_an_empty_block(self) -> None:
+        assert loader_mod._backoff_meta({}, {}) == {}
+
+    @pytest.mark.asyncio
+    async def test_a_load_that_never_met_the_back_off_carries_no_block(self) -> None:
+        meta = await self._load(_async_fake_history)
+
+        assert "provider_backoff" not in meta
+
+    @pytest.mark.asyncio
+    async def test_the_meta_names_the_legs_skipped_during_the_fetch(self, monkeypatch) -> None:
+        """Two readings of the registry bracket the history fetches."""
+        readings = iter(
+            [
+                {"yfinance-hist": _held("paused", skipped=10)},
+                {
+                    "yfinance-hist": _held("paused", skipped=13),
+                    "akshare-cn-hist": _held("paused", skipped=300),
+                },
+            ]
+        )
+        monkeypatch.setattr(loader_mod, "provider_backoff_snapshot", lambda: next(readings))
+
+        meta = await self._load(_async_fake_history)
+
+        assert meta["provider_backoff"] == {
+            "yfinance-hist": _held("paused", skipped=3),
+            "akshare-cn-hist": _held("paused", skipped=300),
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_leg_paused_by_the_fetches_is_named_as_paused(self) -> None:
+        """The fetcher reports its failures to the back-off itself; the load
+        finds the leg held when it ends."""
+
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            note_provider_failure("yfinance-hist", ConnectionError("dropped"))
+            return _fake_history(symbol, seed_offset=sum(ord(c) for c in symbol))
+
+        meta = await self._load(_history)
+
+        row = meta["provider_backoff"]["yfinance-hist"]
+        assert (row["state"], row["skipped"]) == ("paused", 0)
+        assert datetime.fromisoformat(row["paused_until"]).utcoffset() is not None

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 
 from app.monitoring import AlertSeverity, get_monitor
 from app.resilience import get_circuit_breaker_registry, get_retry_manager, get_time_limiter
+from app.tools.data.provider_backoff import provider_backoff_snapshot
 from app.tools.data.provider_health import provider_health_snapshot
 from app.utils.logging import get_logger
 
@@ -27,13 +28,15 @@ async def get_system_health():
 
 @router.get("/data-sources")
 async def get_data_source_health():
-    """Get data-source provider outcome counters.
+    """Get data-source provider outcome counters and the legs paused by back-off.
 
     Returns:
         Per-provider ok/fail/fallback counts and recency for the data
-        chain's fallback seams (in-process state, resets on restart)
+        chain's fallback seams, and under ``backoff`` every leg the provider
+        back-off has paused, is probing or has skipped attempts for
+        (in-process state, resets on restart)
     """
-    return provider_health_snapshot()
+    return {**provider_health_snapshot(), "backoff": provider_backoff_snapshot()}
 
 
 @router.get("/metrics")

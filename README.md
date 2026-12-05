@@ -46,7 +46,7 @@ The system combines a structured LangGraph research pipeline and an autonomous R
 |---|---|
 | Shared research engines | Pipeline + ReAct use the same calculations and evidence contracts; parity tests prevent path drift |
 | Parallel orchestration | Technical/fundamental/sentiment fan out, join before risk; synthesis and decision fan out, join at report generation |
-| Data-source resilience | Market-specific provider fallbacks, coverage gates, provider-health counters; missing core data suppresses directional calls |
+| Data-source resilience | Market-specific provider fallbacks, coverage gates, provider-health counters, provider back-off; missing core data suppresses directional calls |
 | Measured signal quality | Rank IC/ICIR, Newey-West statistics, regime buckets, Brier calibration, top-k replay and formula-vintage isolation |
 | Reproducible backtesting | Five strategies, next-bar fills, transaction costs, walk-forward, DSR, random-entry benchmark and data/parameter/commit manifest |
 | Bounded operations | Per-client rate limits, global analysis capacity, symbol-count caps, tool/run timeouts, WebSocket monitoring and persisted report history |
@@ -252,7 +252,7 @@ curl "http://localhost:8000/api/history/ic?horizon_bars=20"
 | `GET /api/monitoring/metrics` | Agent execution metrics |
 | `GET /api/monitoring/alerts` | Alert history |
 | `GET /api/monitoring/circuit-breakers` | Circuit breaker status |
-| `GET /api/monitoring/data-sources` | Per-provider ok/fail/fallback counters for the data chain's fallback seams (in-process state, resets on restart) |
+| `GET /api/monitoring/data-sources` | Per-provider ok/fail/fallback counters for the data chain's fallback seams, and under `backoff` the history legs the provider back-off holds or has skipped attempts for (in-process state, resets on restart) |
 | `WS  /api/ws/monitoring` | Real-time event stream |
 
 ---
@@ -318,6 +318,14 @@ page — provider outages are visible without log archaeology. Statements
 become visible only after a reporting lag (point-in-time), and `as_of` gates
 every metric.
 
+A history leg that keeps meeting a rate limit or dropped connections is
+paused by the provider back-off (`app/tools/data/provider_backoff.py`) after
+three provider-level failures in a row: the remaining symbols of a load go
+straight to the fallback, one probe is let through after five minutes, and a
+failed probe doubles the pause up to thirty minutes. Paused legs are listed
+under `backoff` of the same endpoint, and a quant load reports under
+`data_meta.provider_backoff` how many attempts it skipped.
+
 ### Configuration
 
 | Variable | Description | Default |
@@ -326,6 +334,7 @@ every metric.
 | `OPENAI_API_KEY` | OpenAI API key (fallback) | — |
 | `PRIMARY_LLM_MODEL` | LLM model for analysis | `glm-5.3-flash` |
 | `FINNHUB_ENABLED` | Enable Finnhub snapshots, candles, news and analyst ratings; when false, skip collection and provider-health records while other sources continue | `true` |
+| `PROVIDER_BACKOFF_ENABLED` | Provider back-off for the history chain: a leg is paused after `PROVIDER_BACKOFF_FAILURE_THRESHOLD` (3) provider-level failures in a row, for `PROVIDER_BACKOFF_COOLDOWN_SECONDS` (300), doubling per failed probe up to `PROVIDER_BACKOFF_MAX_COOLDOWN_SECONDS` (1800); when false every leg is attempted | `true` |
 | `DATABASE_URL` | Optional PostgreSQL checkpoint-manager connection | `postgresql://...` |
 | `MAX_RETRIES` | Max retry attempts per agent | `3` |
 | `TIMEOUT_PER_AGENT` | Timeout per agent (seconds) | `300` |
@@ -410,6 +419,7 @@ stock_agents/
 - [x] Parallel-analysis join barrier — straggler retries no longer re-run downstream
 - [x] Data-source resilience: Tencent fallbacks for A-share daily bars, spot table and dual-market benchmarks
 - [x] Provider health observability: in-process ok/fail/fallback counters + `GET /api/monitoring/data-sources` + frontend panel
+- [x] Provider back-off: a history leg that keeps meeting a rate limit is paused instead of being attempted for every symbol of a load
 - [x] Decision gate: hold at zero conviction when core market data is missing — no directional call
 - [x] Opt-in daily watchlist auto-run feeding the IC evidence base (exactly-once per day, restart-safe)
 - [x] Post-deploy data-chain smoke script (`scripts/smoke_data_chain.py`)

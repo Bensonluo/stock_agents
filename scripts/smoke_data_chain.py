@@ -79,6 +79,18 @@ EM_SPOT_COLUMNS = [
 
 ANALYZE_SYNC_URL = "http://localhost:8000/api/analysis/analyze/sync"
 
+# Row contract of the provider back-off block of /api/monitoring/data-sources
+# -- kept local for the same reason as EM_SPOT_COLUMNS.
+PROVIDER_BACKOFF_ROW_KEYS = {
+    "state",
+    "paused_until",
+    "cooldown_seconds",
+    "consecutive_failures",
+    "escalations",
+    "skipped",
+}
+PROVIDER_BACKOFF_STATES = {"closed", "probing", "paused"}
+
 
 def check_tencent_daily_k() -> tuple[str, str]:
     """Tencent A-share daily bars for 600000 over the last 30 days."""
@@ -473,6 +485,22 @@ def check_full_analysis() -> tuple[str, str]:
     return "PASS", f"HTTP 200 with decisions after {elapsed:.0f}s; {suffix}"
 
 
+def _backoff_shape_problem(backoff: object) -> str | None:
+    """Why the back-off block cannot be read, else None.
+
+    A leg the back-off holds is not a deployment fault -- it is the designed
+    answer to a provider limit -- so only the shape of the block is checked.
+    """
+    if not isinstance(backoff, dict):
+        return "back-off block is not an object"
+    for name, row in backoff.items():
+        if not isinstance(row, dict) or set(row) != PROVIDER_BACKOFF_ROW_KEYS:
+            return f"back-off row shape drift: {name}"
+        if row["state"] not in PROVIDER_BACKOFF_STATES:
+            return f"back-off state drift: {name}={row['state']}"
+    return None
+
+
 def check_provider_health_endpoint() -> tuple[str, str]:
     """GET /api/monitoring/data-sources -- provider outcome counters live.
 
@@ -483,7 +511,9 @@ def check_provider_health_endpoint() -> tuple[str, str]:
     silently dark (the other providers keep the dict non-empty), so the
     CN-run seams are pinned by name: yfinance-news and em-news-cn record
     per-run regardless of outcome, akshare-cn-events only when
-    EVENTS_ENABLED is on; em-us-quarterly is US-only, out of scope here."""
+    EVENTS_ENABLED is on; em-us-quarterly is US-only, out of scope here.
+    The response also carries the legs the provider back-off holds (paused
+    or probing); their shape is pinned and their names go into the PASS line."""
     try:
         resp = requests.get("http://localhost:8000/api/monitoring/data-sources", timeout=10)
     except Exception as e:
@@ -491,8 +521,12 @@ def check_provider_health_endpoint() -> tuple[str, str]:
     if resp.status_code != 200:
         return "FAIL", f"HTTP {resp.status_code}"
     body = resp.json()
-    if set(body) != {"providers", "generated_at"}:
+    if set(body) != {"providers", "generated_at", "backoff"}:
         return "FAIL", f"unexpected shape: {sorted(body)}"
+    problem = _backoff_shape_problem(body["backoff"])
+    if problem:
+        return "FAIL", problem
+    backoff = body["backoff"]
     providers = body["providers"]
     n = len(providers)
     if n == 0:
@@ -523,7 +557,9 @@ def check_provider_health_endpoint() -> tuple[str, str]:
     missing = expected_seams - set(providers)
     if missing:
         return "FAIL", f"seams silent after a full CN analysis: {sorted(missing)}"
-    return "PASS", f"{n} providers recorded incl. {sorted(expected_seams)}"
+    held = sorted(name for name, row in backoff.items() if row["state"] != "closed")
+    suffix = f"; back-off holding: {held}" if held else ""
+    return "PASS", f"{n} providers recorded incl. {sorted(expected_seams)}{suffix}"
 
 
 def main() -> int:

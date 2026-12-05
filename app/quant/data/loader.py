@@ -43,6 +43,7 @@ from app.tools.data.fetcher import (
     fetch_benchmark_history,
     fetch_historical,
 )
+from app.tools.data.provider_backoff import provider_backoff_snapshot
 
 HistoryFetcher = Callable[[str, str], Awaitable[dict[str, Any]]]
 BenchmarkFetcher = Callable[[str], Awaitable[dict[str, Any] | None]]
@@ -324,6 +325,10 @@ async def load_market_panel(
     none. Only the default history fetch is cached: an injected
     ``fetch_history_fn`` is called as given on every load. ``universe_resolver``
     and ``clock`` are injection points for tests.
+
+    ``provider_backoff`` appears in the metadata when the provider back-off
+    kept this load from asking a history leg, or holds one when the load
+    ends; see ``_backoff_meta``.
     """
     now_fn = clock or (lambda: datetime.now(UTC))
     store = _store_for(market_store, use_market_store)
@@ -365,7 +370,11 @@ async def load_market_panel(
             return sym, None, f"insufficient bars ({len(dates)} < {min_bars})"
         return sym, payload, None
 
+    # The histories are what the back-off gates; the benchmark and the
+    # fundamentals follow their own chains.
+    backoff_before = provider_backoff_snapshot()
     results = await asyncio.gather(*(_fetch_one(sym) for sym in deduped_symbols))
+    backoff_meta = _backoff_meta(backoff_before, provider_backoff_snapshot())
 
     histories: dict[str, dict[str, Any]] = {}
     failed: dict[str, str] = {}
@@ -419,7 +428,29 @@ async def load_market_panel(
         meta["membership"] = selection.membership.as_meta()
     if stored_history is not None:
         meta["history_store"] = stored_history.stats()
+    if backoff_meta:
+        meta["provider_backoff"] = backoff_meta
     return panel, meta
+
+
+def _backoff_meta(
+    before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """What the provider back-off did while a load fetched its histories.
+
+    The registry counts skipped attempts per process, so a load's own share
+    is the difference of two readings. A leg is reported when the load
+    skipped attempts of it, or when it is still held when the load ends; its
+    row is the registry's with ``skipped`` narrowed to this load. The
+    registry is process-wide: two loads running at once cannot tell their
+    skips apart.
+    """
+    rows: dict[str, dict[str, Any]] = {}
+    for provider, row in after.items():
+        skipped = row["skipped"] - before.get(provider, {}).get("skipped", 0)
+        if skipped > 0 or row["state"] != "closed":
+            rows[provider] = {**row, "skipped": skipped}
+    return rows
 
 
 async def _attach_fundamentals(
