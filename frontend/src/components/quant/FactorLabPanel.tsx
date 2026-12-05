@@ -16,6 +16,7 @@ import {
 import { CorrelationMatrixTable } from './QuantCharts'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
+import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
 import { fmtNum, fmtPct, parseSymbols } from './format'
@@ -239,6 +240,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
           <CardContent className="space-y-6">
             <FundamentalsMetaBanner dataMeta={result.data_meta} />
             <IndexMembershipNote membership={result.data_meta.membership} />
+            <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
             <SectorNeutralizationNote summary={result.sector_neutralization} />
 
             <div className="overflow-x-auto rounded-lg border border-border">

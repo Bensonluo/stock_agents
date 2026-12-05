@@ -17,6 +17,7 @@ import {
 } from '@/lib/quant-api'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
+import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
 import {
@@ -280,6 +281,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         <>
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
+          <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[

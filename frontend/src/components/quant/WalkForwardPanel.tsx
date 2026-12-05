@@ -15,6 +15,7 @@ import {
 } from '@/lib/quant-api'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
+import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { UniverseSelect } from './UniverseSelect'
 import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtNum, fmtPct } from './format'
@@ -211,6 +212,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         <>
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
+          <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               { label: 'OOS Return', value: fmtPct(result.oos_metrics.total_return, 2) },

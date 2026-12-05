@@ -12,6 +12,7 @@ import {
   type QuantMembershipMeta,
   type WalkForwardResponse,
 } from '@/lib/quant-api'
+import type { ProviderBackoffRow } from '@/lib/provider-backoff'
 import { formFromMandate } from './automation-format'
 import { MultiStrategyPanel } from './MultiStrategyPanel'
 import { PaperOMSPanel } from './PaperOMSPanel'
@@ -192,6 +193,17 @@ const MEMBERSHIP: QuantMembershipMeta = {
   sector_stale_reason: null,
   caveat: CSI300.caveat,
 }
+
+// One leg the provider back-off paused, with this rebalance's share of its skips.
+const BACKOFF_ROW: ProviderBackoffRow = {
+  state: 'paused',
+  paused_until: '2026-12-05T08:04:00+08:00',
+  cooldown_seconds: 300,
+  consecutive_failures: 3,
+  escalations: 0,
+  skipped: 234,
+}
+const BACKOFF = { 'yfinance-hist': BACKOFF_ROW }
 
 const AFTER_SALES = afterEach(() => {
   cleanup()
@@ -482,5 +494,36 @@ describe('fundamental strategy defaults and UI wiring', () => {
     expect(rebSpy.mock.calls[0]?.[1]).toMatchObject({ universe: 'cn_csi300_index' })
     const note = await screen.findByRole('note', { name: /index membership/i })
     expect(note.textContent).toContain('300 members')
+  })
+
+  it('PaperOMSPanel states what the back-off skipped during a rebalance', async () => {
+    const account = stubCnPaperDesk()
+    vi.spyOn(QUANT_API, 'rebalanceAccount').mockResolvedValue({
+      rebalance_id: 'reb-cn-3',
+      account,
+      target_weights: {},
+      planned_orders: [],
+      fills: [],
+      rejected: [],
+      nav_snapshot: {
+        account_id: 'cn-paper',
+        as_of: '2026-12-04',
+        equity: 1_000_000,
+        cash: 1_000_000,
+        market_value: 0,
+        drawdown: 0,
+        daily_return: null,
+        positions_count: 0,
+        turnover: 0,
+      },
+      signal_meta: { data_meta: { ...BACKTEST_RESPONSE.data_meta, provider_backoff: BACKOFF } },
+    })
+    render(<PaperOMSPanel catalog={CATALOG} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /execute signal rebalance/i }))
+
+    const note = await screen.findByRole('note', { name: /provider back-off/i })
+    expect(note.textContent).toContain('234 attempts skipped by this load · 1 leg held when it ended')
+    expect(note.textContent).toContain('yfinance-hist: 234 attempts skipped · paused when the load ended')
   })
 })

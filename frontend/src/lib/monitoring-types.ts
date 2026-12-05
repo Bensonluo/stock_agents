@@ -3,6 +3,8 @@
 // counters are in-process: an entry appears once it records its first call, and
 // everything resets when the backend restarts.
 
+import type { ProviderBackoffRow } from './provider-backoff'
+
 // Per-provider outcome counters for the data chain's fallback seams.
 // In-process state: providers appear only after their first recorded call,
 // and every counter resets when the backend process restarts.
@@ -19,6 +21,9 @@ export interface ProviderHealthStats {
 export interface DataSourceHealthResponse {
   providers: Record<string, ProviderHealthStats>
   generated_at: string
+  // Every leg the provider back-off holds, or has skipped attempts for. Absent from
+  // a backend that predates the provider back-off.
+  backoff?: Record<string, ProviderBackoffRow>
 }
 
 // System-wide agent monitor overview (GET /api/monitoring/health — the

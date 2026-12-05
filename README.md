@@ -324,7 +324,10 @@ three provider-level failures in a row: the remaining symbols of a load go
 straight to the fallback, one probe is let through after five minutes, and a
 failed probe doubles the pause up to thirty minutes. Paused legs are listed
 under `backoff` of the same endpoint, and a quant load reports under
-`data_meta.provider_backoff` how many attempts it skipped.
+`data_meta.provider_backoff` how many attempts it skipped. The monitoring page's
+data-source health card lists the paused legs with the time left before each next
+probe; the quant research panels and the paper desk state how many attempts a load
+skipped.
 
 ### Configuration
 

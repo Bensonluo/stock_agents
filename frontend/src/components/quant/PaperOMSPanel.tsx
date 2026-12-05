@@ -17,8 +17,10 @@ import {
   type PaperMandate,
   type QuantCatalog,
 } from '@/lib/quant-api'
+import { backoffInSignalMeta } from '@/lib/provider-backoff'
 import { fmtMoney, fmtPct } from './format'
 import { IndexMembershipNote } from './IndexMembershipNote'
+import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { UniverseSelect } from './UniverseSelect'
 import { PaperAutomationCard } from './PaperAutomationCard'
 import { PaperPerformanceCard } from './PaperPerformanceCard'
@@ -506,6 +508,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                   <IndexMembershipNote
                     membership={membershipInSignalMeta(lastReport?.signal_meta)}
                   />
+                  <ProviderBackoffNote backoff={backoffInSignalMeta(lastReport?.signal_meta)} />
                 </CardContent>
               </Card>
 

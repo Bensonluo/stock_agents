@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { relativeTime } from '@/lib/format'
 import { providerTone, type ProviderTone } from '@/lib/verdicts'
 import type { DataSourceHealthResponse } from '@/lib/utils'
+import { DataSourceBackoffNote } from './DataSourceBackoffNote'
 import { Database } from 'lucide-react'
 
 const TONE_DOT: Record<ProviderTone, string> = {
@@ -65,6 +66,7 @@ export function DataSourceHealthPanel({ health }: { health: DataSourceHealthResp
             })}
           </div>
         )}
+        <DataSourceBackoffNote backoff={health?.backoff} />
         <p className="pt-2 text-[10px] text-muted-foreground">进程内计数，重启后清零</p>
       </CardContent>
     </Card>

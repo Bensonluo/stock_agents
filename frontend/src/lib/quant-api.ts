@@ -1,5 +1,6 @@
 import { apiErrorMessage } from './api-error'
 import type { PaperPerformanceResponse } from './quant-performance-types'
+import type { ProviderBackoffRow } from './provider-backoff'
 import type { QuantIndexUniverseSpec, QuantMembershipMeta } from './quant-universe-types'
 
 export type {
@@ -90,6 +91,9 @@ export interface QuantDataMeta {
   fundamentals?: QuantFundamentalsMeta | null
   // Present when the panel was loaded from an index universe.
   membership?: QuantMembershipMeta | null
+  // Present when the provider back-off skipped attempts of a leg during the load, or
+  // holds one when the load ends.
+  provider_backoff?: Record<string, ProviderBackoffRow> | null
 }
 
 export interface FactorICSummary {
