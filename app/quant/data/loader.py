@@ -367,6 +367,11 @@ async def load_market_panel(
         dates = payload.get("dates") or []
         closes = payload.get("close") or []
         if len(dates) < min_bars or len(closes) < min_bars:
+            # The chain states it when no source answered. That is why the
+            # name is missing; a bar count of zero would read as a thin name.
+            stated = payload.get("error")
+            if isinstance(stated, str) and stated.strip():
+                return sym, None, stated
             return sym, None, f"insufficient bars ({len(dates)} < {min_bars})"
         return sym, payload, None
 
