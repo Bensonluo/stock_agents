@@ -19,6 +19,11 @@ class RebalanceConfig:
     ``lot_size=None`` (the default) resolves to the account market's board lot — 100
     shares for CN A-shares, 1 elsewhere — so supplying a config for one knob never
     silently drops the lot rule.
+
+    ``turnover_deadband`` keeps a position that is held and stays in the target at
+    its current weight when its target moved by less than the band. A name that
+    enters or leaves the target is always traded; ``lot_size`` and
+    ``min_trade_notional`` then decide which of those trades reach the market.
     """
 
     lot_size: int | None = None

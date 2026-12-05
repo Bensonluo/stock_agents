@@ -34,7 +34,13 @@ _MAX_IMPACT_RATE = 0.05
 
 @dataclass(frozen=True)
 class PortfolioBacktestConfig:
-    """Configuration for multi-asset low-frequency portfolio simulation."""
+    """Configuration for multi-asset low-frequency portfolio simulation.
+
+    ``turnover_deadband`` is a band on the weight of a position that is held and
+    stays in the schedule: the position keeps its current weight when its target
+    moved by less than the band. A name that enters or leaves the schedule is
+    traded whatever its weight.
+    """
 
     initial_cash: float = 1_000_000.0
     cost_model: CostModel | None = None

@@ -90,9 +90,13 @@ def apply_turnover_deadband(
 ) -> pd.Series:
     """Suppress tiny rebalance deltas below ``threshold`` to avoid churn costs.
 
-    Positions whose absolute weight change is strictly smaller than ``threshold``
-    stay at their current weight.  If freezing small drifts causes gross
-    exposure to exceed ``max_gross``, excess is trimmed proportionally.
+    The band holds the drift of a position that is held and stays in the
+    target: when its absolute weight change is strictly smaller than
+    ``threshold``, it keeps its current weight. A name that enters the target
+    is opened and a name that leaves it is closed, however small its weight,
+    so the band never acts as a cap on how many names a book can hold. If
+    keeping small drifts causes gross exposure to exceed ``max_gross``, excess
+    is trimmed proportionally.
     """
     if threshold < 0:
         raise ValueError(f"threshold must be non-negative, got {threshold}")
@@ -104,7 +108,8 @@ def apply_turnover_deadband(
     current = current_weights.reindex(all_syms).fillna(0.0).astype(float)
 
     delta = (target - current).abs()
-    adjusted = target.where(delta >= threshold, current)
+    held_and_kept = (target.abs() > _EPS) & (current.abs() > _EPS)
+    adjusted = target.where(~held_and_kept | (delta >= threshold), current)
 
     gross = float(adjusted.abs().sum())
     if gross > max_gross + 1e-12 and gross > _EPS:

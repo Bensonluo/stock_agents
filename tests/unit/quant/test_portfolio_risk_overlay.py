@@ -69,6 +69,39 @@ class TestTurnoverDeadbandAndExposureLimits:
         assert adjusted["C"] > 0.35
         assert adjusted.sum() <= 1.0 + 1e-9
 
+    def test_turnover_deadband_opens_and_closes_names_however_small_their_weight(self):
+        # A broad portfolio gives each name less weight than the band. The band
+        # holds the resize of a name that is held and stays in the target; a
+        # name that enters or leaves the target is traded in full.
+        current = pd.Series({"STAYS": 0.0040, "RESIZED": 0.0120, "ENTER": 0.0, "EXIT": 0.0030})
+        target = pd.Series({"STAYS": 0.0043, "RESIZED": 0.0020, "ENTER": 0.0020, "EXIT": 0.0})
+
+        adjusted = apply_turnover_deadband(target, current, threshold=0.01)
+
+        assert adjusted["STAYS"] == pytest.approx(0.0040)  # moved 0.0003: kept where it was
+        assert adjusted["RESIZED"] == pytest.approx(0.0020)  # moved 0.0100, the band: traded
+        assert adjusted["ENTER"] == pytest.approx(0.0020)  # entered the target: opened
+        assert adjusted["EXIT"] == pytest.approx(0.0)  # left the target: closed
+
+    def test_turnover_deadband_closes_a_name_that_is_no_longer_in_the_target(self):
+        current = pd.Series({"A": 0.30, "OLD": 0.0020})
+
+        adjusted = apply_turnover_deadband(pd.Series({"A": 0.30}), current, threshold=0.01)
+
+        assert adjusted["A"] == pytest.approx(0.30)
+        assert adjusted["OLD"] == pytest.approx(0.0)
+
+    def test_turnover_deadband_keeps_a_broad_portfolio_whole(self):
+        names = [f"S{i:03d}" for i in range(300)]
+        target = pd.Series(0.003, index=names)
+        flat = pd.Series(0.0, index=names)
+
+        opened = apply_turnover_deadband(target, flat, threshold=0.01)
+        closed = apply_turnover_deadband(flat, target, threshold=0.01)
+
+        assert opened.sum() == pytest.approx(0.9)
+        assert closed.abs().sum() == pytest.approx(0.0)
+
     def test_enforce_exposure_limits_clamps_single_sector_and_gross(self):
         raw = pd.Series({"T1": 0.35, "T2": 0.35, "U1": 0.25, "G1": 0.25})
         sectors = {"T1": "Tech", "T2": "Tech", "U1": "Utilities", "G1": "Gold"}

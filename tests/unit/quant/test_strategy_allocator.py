@@ -218,6 +218,43 @@ class TestMultiStrategyAllocator:
             0.60 * res_ok.combined_weights.sum(), rel=1e-6
         )
 
+    def test_turnover_deadband_trades_names_that_enter_or_leave_the_book(self):
+        # Six names at a tenth each sit below a band of a fifth. The band saves
+        # the trade of a held name whose weight barely moved; it does not keep
+        # a name that joins the book out of it, nor a name that leaves it in.
+        panel = _make_panel_with_benchmark(n_bars=80)
+
+        def allocator(weights: dict[str, float], *, deadband: float) -> MultiStrategyAllocator:
+            return MultiStrategyAllocator(
+                strategies=[_StubStrategy("wide", "defensive", weights)],
+                method="static",
+                static_weights={"wide": 1.0},
+                regime_tilts=False,
+                target_vol=None,
+                max_single_weight=0.50,
+                max_sector_weight=None,
+                turnover_deadband=deadband,
+            )
+
+        full = {sym: 0.10 for sym in "ABCDEF"}
+        slim = {sym: 0.15 for sym in "CDEF"}
+        empty_book = pd.Series(0.0, index=panel.symbols)
+
+        opened = allocator(full, deadband=0.20).allocate(panel, current_weights=empty_book)
+        opened_without_band = allocator(full, deadband=0.0).allocate(panel)
+        pd.testing.assert_series_equal(
+            opened.combined_weights, opened_without_band.combined_weights, atol=1e-12
+        )
+
+        closed = allocator(slim, deadband=0.20).allocate(
+            panel, current_weights=opened.combined_weights
+        )
+        # A and B left the book and are closed. C to F stay where they are:
+        # their move from 0.10 to 0.15 is a resize inside the band.
+        assert closed.combined_weights.to_dict() == pytest.approx(
+            {"A": 0.0, "B": 0.0, "C": 0.10, "D": 0.10, "E": 0.10, "F": 0.10}
+        )
+
 
 class TestMultiStrategyScheduleZeroLookahead:
     def test_end_to_end_four_strategy_schedule_is_point_in_time_invariant(self):

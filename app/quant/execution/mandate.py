@@ -27,6 +27,9 @@ class PaperMandate:
 
     ``soft_drawdown`` / ``hard_drawdown`` mirror the backtest engine's graded
     portfolio-level de-risking (both set, or both ``None`` to disable).
+    ``turnover_deadband`` reaches the rebalancer, which keeps a held position at
+    its weight when its target moved by less than the band; a name that enters or
+    leaves the target is traded whatever its weight.
     """
 
     enabled: bool = True

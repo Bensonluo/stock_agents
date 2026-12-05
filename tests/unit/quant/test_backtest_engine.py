@@ -221,6 +221,36 @@ class TestChinaMicrostructureAndRiskOverlays:
         assert res_dd.weights_history.loc[panel.dates[3], "A"] < 0.30
         assert res_dd.equity_curve.iloc[-1] > res_plain.equity_curve.iloc[-1]
 
+    def test_turnover_deadband_opens_entries_and_closes_exits_on_the_schedule(self):
+        # Each name weighs less than the band. The band saves the small resize
+        # of a name that is already held; it must not keep an empty book empty,
+        # nor keep a name that left the schedule.
+        panel = _simple_panel(prices={"A": [100.0] * 4, "B": [100.0] * 4, "C": [100.0] * 4})
+        dates = panel.dates
+        weights = pd.DataFrame(
+            {"A": [0.004, 0.004], "B": [0.004, 0.004], "C": [0.004, 0.0]},
+            index=[dates[0], dates[1]],
+        )
+        res = run_portfolio_backtest(
+            panel,
+            weights,
+            config=PortfolioBacktestConfig(
+                initial_cash=1_000_000.0,
+                cost_model=ZERO,
+                impact_coeff=0.0,
+                lot_size=1,
+                max_adv_participation=None,
+                turnover_deadband=0.01,
+            ),
+        )
+
+        assert [(t["date"], t["symbol"], t["action"], t["shares"]) for t in res.trades] == [
+            (dates[1].strftime("%Y-%m-%d"), "A", "buy", 40),
+            (dates[1].strftime("%Y-%m-%d"), "B", "buy", 40),
+            (dates[1].strftime("%Y-%m-%d"), "C", "buy", 40),
+            (dates[2].strftime("%Y-%m-%d"), "C", "sell", 40),
+        ]
+
 
 class TestMultiStrategyBacktestAndAttribution:
     def test_end_to_end_multi_strategy_backtest_produces_metrics_and_attribution(self):

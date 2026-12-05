@@ -81,6 +81,35 @@ class TestRebalancer:
         assert orders[0].symbol == "600000"
         assert orders[0].shares == 3000
 
+    def test_deadband_neither_holds_back_an_entry_nor_keeps_an_exit(self):
+        # Equity = 99,300 + 400 + 300 = 100k. HELD is at 0.40% and stays in the
+        # target at 0.41%: a resize below the band, so it is not traded. ENTER
+        # and EXIT sit below the band too, but one joins the target and the
+        # other leaves it, so both are traded. The dust filter is switched off
+        # here so that it cannot answer for the band; it is tested on its own.
+        acct = _sample_account(
+            cash=99_300.0,
+            positions={
+                "HELD": Position(symbol="HELD", shares=4, avg_cost=100.0, last_price=100.0),
+                "EXIT": Position(symbol="EXIT", shares=3, avg_cost=100.0, last_price=100.0),
+            },
+        )
+        target = pd.Series({"HELD": 0.0041, "ENTER": 0.0020, "EXIT": 0.0})
+        prices = {"HELD": 100.0, "ENTER": 100.0, "EXIT": 100.0}
+
+        orders = plan_rebalance_orders(
+            acct,
+            target,
+            prices,
+            rebalance_id="broad-1",
+            config=RebalanceConfig(lot_size=1, min_trade_notional=0.0, turnover_deadband=0.005),
+        )
+
+        assert [(o.side, o.symbol, o.shares) for o in orders] == [
+            ("sell", "EXIT", 3),
+            ("buy", "ENTER", 2),
+        ]
+
 
 class TestPreTradeRiskGate:
     def test_kill_switch_and_drawdown_block_buys_but_allow_risk_reducing_sells(self):

@@ -110,7 +110,13 @@ class MultiStrategySchedule:
 
 @dataclass
 class MultiStrategyAllocator:
-    """Capital allocator across multiple independent low-frequency strategy sleeves."""
+    """Capital allocator across multiple independent low-frequency strategy sleeves.
+
+    ``turnover_deadband`` acts on the combined weights against ``current_weights``:
+    a name that is held and stays in the target keeps its weight when its target
+    moved by less than the band, while a name that enters or leaves the target is
+    traded whatever its weight.
+    """
 
     strategies: Sequence[Strategy]
     method: AllocationMethod = "risk_parity"
