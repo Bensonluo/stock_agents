@@ -27,6 +27,7 @@ from app.quant.backtest.attribution import compute_cost_attribution, compute_sle
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.portfolio.lot_fit import LotFit, lot_fit, lot_fit_summary
 from app.quant.portfolio.risk_overlay import apply_turnover_deadband, drawdown_risk_scale
+from app.quant.portfolio.trade_rules import floor_lots, target_lots
 from app.quant.strategies.allocator import MultiStrategyAllocator, run_multi_strategy_schedule
 from app.quant.strategies.base import Strategy, generate_weight_schedule
 
@@ -96,12 +97,6 @@ def _resolve_defaults(
     t_plus_1 = config.enforce_t_plus_1 if config.enforce_t_plus_1 is not None else is_cn
     price_limits = config.enforce_price_limits if config.enforce_price_limits is not None else is_cn
     return cost_model, lot_size, t_plus_1, price_limits
-
-
-def _floor_lots(shares: float, lot_size: int) -> int:
-    if shares <= 0:
-        return 0
-    return int(shares // lot_size) * lot_size
 
 
 def _impact_rate(
@@ -228,8 +223,7 @@ def run_portfolio_backtest(
             for i, sym in enumerate(symbols):
                 tw = float(raw_target.iloc[i])
                 px = float(open_px[i])
-                if tw > 0.0 and px > 0.0:
-                    target_shares[i] = _floor_lots((tw * pre_equity) / px, lot_size)
+                target_shares[i] = target_lots(tw, px, pre_equity, lot_size=lot_size)
 
             # PASS 1: SELLS FIRST to free cash cleanly
             for i, sym in enumerate(symbols):
@@ -283,7 +277,7 @@ def run_portfolio_backtest(
                     and adv_arr[t, i] > 0
                 ):
                     max_notional = float(adv_arr[t, i]) * cfg.max_adv_participation
-                    adv_cap = _floor_lots(max_notional / px, lot_size)
+                    adv_cap = floor_lots(max_notional / px, lot_size)
                     if adv_cap < qty:
                         blocked_orders.append(
                             {
@@ -362,14 +356,14 @@ def run_portfolio_backtest(
                     continue
 
                 px = float(open_arr[t, i])
-                qty = _floor_lots(want_buy, lot_size)
+                qty = floor_lots(want_buy, lot_size)
                 if (
                     cfg.max_adv_participation is not None
                     and np.isfinite(adv_arr[t, i])
                     and adv_arr[t, i] > 0
                 ):
                     max_notional = float(adv_arr[t, i]) * cfg.max_adv_participation
-                    adv_cap = _floor_lots(max_notional / px, lot_size)
+                    adv_cap = floor_lots(max_notional / px, lot_size)
                     if adv_cap < qty:
                         blocked_orders.append(
                             {
@@ -395,7 +389,7 @@ def run_portfolio_backtest(
                         break
                     # Shrink proportionally by cash ratio, stepping down at least one lot
                     ratio = cash / max(gross_val + comm_tax, 1e-9)
-                    next_qty = _floor_lots(qty * ratio, lot_size)
+                    next_qty = floor_lots(qty * ratio, lot_size)
                     qty = min(next_qty, qty - lot_size)
 
                 if qty <= 0:

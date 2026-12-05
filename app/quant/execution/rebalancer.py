@@ -11,6 +11,12 @@ import pandas as pd
 from app.quant.execution.models import OrderRequest, PortfolioAccount
 from app.quant.portfolio.lot_fit import LotFit, lot_fit
 from app.quant.portfolio.risk_overlay import apply_turnover_deadband
+from app.quant.portfolio.trade_rules import (
+    cap_gross,
+    floor_lots,
+    left_out_by_minimum,
+    target_lots,
+)
 
 
 @dataclass(frozen=True)
@@ -56,12 +62,6 @@ class RebalancePlan:
     lot_fit: LotFit | None
     lot_size: int
     equity: float
-
-
-def _floor_lots(shares: float, lot_size: int) -> int:
-    if shares <= 0:
-        return 0
-    return int(shares // lot_size) * lot_size
 
 
 def _planned_target_lot_fit(
@@ -115,9 +115,7 @@ def plan_rebalance(
     aligned_target = target_ser.reindex(all_syms).fillna(0.0)
 
     max_invested = 1.0 - cfg.cash_buffer_pct
-    gross_target = float(aligned_target.sum())
-    if gross_target > max_invested + 1e-12 and gross_target > 1e-12:
-        aligned_target = aligned_target * (max_invested / gross_target)
+    aligned_target = cap_gross(aligned_target, max_invested)
 
     if cfg.turnover_deadband > 0.0:
         aligned_target = apply_turnover_deadband(
@@ -138,7 +136,7 @@ def plan_rebalance(
             continue
         cur_shares = account.positions[sym].shares if sym in account.positions else 0
         tw = float(aligned_target.get(sym, 0.0))
-        desired_shares = _floor_lots((tw * equity) / px, lot_size) if tw > 1e-9 else 0
+        desired_shares = target_lots(tw, px, equity, lot_size=lot_size)
 
         delta = desired_shares - cur_shares
         if delta == 0:
@@ -146,16 +144,16 @@ def plan_rebalance(
 
         side = "buy" if delta > 0 else "sell"
         qty = abs(delta)
-        if side == "buy":
-            qty = _floor_lots(qty, lot_size)
-        elif desired_shares > 0:
+        if side == "buy" or desired_shares > 0:
             # Partial trims stay lot-aligned; full liquidations may clear odd lots
-            qty = _floor_lots(qty, lot_size)
+            qty = floor_lots(qty, lot_size)
         if qty <= 0:
             continue
 
         notional = qty * px
-        if notional < cfg.min_trade_notional and not (side == "sell" and desired_shares == 0):
+        if left_out_by_minimum(
+            notional, cfg.min_trade_notional, closing=(side == "sell" and desired_shares == 0)
+        ):
             continue
 
         req = OrderRequest(

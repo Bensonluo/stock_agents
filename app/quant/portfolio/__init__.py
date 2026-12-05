@@ -17,16 +17,25 @@ from app.quant.portfolio.risk_overlay import (
     drawdown_risk_scale,
     enforce_exposure_limits,
 )
+from app.quant.portfolio.trade_rules import (
+    cap_gross,
+    floor_lots,
+    left_out_by_minimum,
+    target_lots,
+)
 
 __all__ = [
     "apply_turnover_deadband",
     "apply_volatility_targeting",
+    "cap_gross",
     "correlation_from_covariance",
     "drawdown_risk_scale",
     "enforce_exposure_limits",
     "estimate_covariance",
+    "floor_lots",
     "hierarchical_risk_parity_weights",
     "inverse_volatility_weights",
+    "left_out_by_minimum",
     "LotFit",
     "lot_fit",
     "lot_fit_block",
@@ -34,4 +43,5 @@ __all__ = [
     "mean_variance_weights",
     "risk_contributions",
     "risk_parity_weights",
+    "target_lots",
 ]

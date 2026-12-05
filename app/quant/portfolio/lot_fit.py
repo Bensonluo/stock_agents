@@ -17,6 +17,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from app.quant.portfolio.trade_rules import LOT_TOLERANCE
+
 # Share of the target weight that ``LotFit.capital_fit_share`` makes affordable.
 FIT_SHARE = 0.95
 
@@ -65,10 +67,13 @@ def lot_fit(
     """Measure ``target_weights`` at ``equity`` under lots of ``lot_size`` shares.
 
     A name is a target name when it carries a positive weight and a positive
-    price. It is below one lot when its target notional is smaller than the
-    price of one lot. ``capital_full_fit`` is the equity at which every target
-    name buys at least one lot; ``capital_fit_share`` the equity at which names
-    holding ``FIT_SHARE`` of the target weight do.
+    price. It is below one lot when its target notional buys no lot, read with
+    the rounding tolerance of ``floor_lots``, which is how a slate is rounded:
+    the weight of a position the turnover deadband keeps is its share count
+    turned into a weight and back, and reads as that count, not as a lot under
+    it. ``capital_full_fit`` is the equity at which every target name buys at
+    least one lot; ``capital_fit_share`` the equity at which names holding
+    ``FIT_SHARE`` of the target weight do.
     """
     if lot_size <= 0:
         raise ValueError(f"lot_size must be positive, got {lot_size}")
@@ -81,8 +86,12 @@ def lot_fit(
         return LotFit(*_EMPTY)
 
     weights = valid.to_numpy(dtype=float)
-    needed = price.loc[valid.index].to_numpy(dtype=float) * lot_size / weights
-    below = needed > equity
+    prices = price.loc[valid.index].to_numpy(dtype=float)
+    needed = prices * lot_size / weights
+    # Read with the tolerance of ``floor_lots``, which is how a slate is rounded:
+    # a target notional a rounding step under its lot is held.
+    lots = np.floor_divide((weights * equity) / prices * (1.0 + LOT_TOLERANCE), lot_size)
+    below = lots == 0
     return LotFit(
         target_names=int(valid.size),
         target_gross=float(weights.sum()),
