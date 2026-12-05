@@ -105,6 +105,12 @@ class Settings(BaseSettings):
     circuit_breaker_failure_threshold: int = 5
     circuit_breaker_recovery_timeout: int = 300  # 5 minutes
 
+    # Provider back-off: a data leg pauses after repeated provider-level failures
+    provider_backoff_enabled: bool = True
+    provider_backoff_failure_threshold: int = 3
+    provider_backoff_cooldown_seconds: int = 300  # 5 minutes
+    provider_backoff_max_cooldown_seconds: int = 1800  # 30 minutes
+
     # CORS
     frontend_url: str = "http://localhost:3000"
     allowed_origins: list[str] = [

@@ -344,8 +344,12 @@ def _akshare_names(tree: ast.AST) -> tuple[set[str], set[str]]:
 def _is_guard_call(node: ast.AST) -> bool:
     if not isinstance(node, ast.Call):
         return False
-    name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr
-    return name == _GUARD
+    function = node.func
+    if isinstance(function, ast.Name):
+        return function.id == _GUARD
+    if isinstance(function, ast.Attribute):
+        return function.attr == _GUARD
+    return False  # a call of a call, as in getattr(logger, level)(...)
 
 
 def _unguarded_v8_references(app_dir: Path, v8_names: set[str]) -> tuple[int, list[str]]:
@@ -413,3 +417,22 @@ class TestEveryV8BackedAkShareCallIsGuarded:
             "V8-backed AkShare calls must be passed to "
             f"{_GUARD}(ak.<function>, ...):\n" + "\n".join(offenders)
         )
+
+    @pytest.mark.parametrize("guarded", [True, False], ids=["guarded", "unguarded"])
+    def test_the_scan_survives_a_call_of_a_call(self, tmp_path: Path, guarded: bool) -> None:
+        """A file that mentions akshare may call the result of a call; the scan
+        must neither stop there nor lose the reference that follows it."""
+        call = "run_with_js_engine(ak.stock_us_daily)" if guarded else "ak.stock_us_daily()"
+        (tmp_path / "module.py").write_text(
+            "import akshare as ak\n"
+            "from app.tools.data.js_engine import run_with_js_engine\n"
+            "def go(logger, level):\n"
+            '    getattr(logger, level)("line")\n'
+            f"    return {call}\n",
+            encoding="utf-8",
+        )
+
+        checked, offenders = _unguarded_v8_references(tmp_path, {"stock_us_daily"})
+
+        assert checked == 1
+        assert offenders == ([] if guarded else ["module.py:5 stock_us_daily"])

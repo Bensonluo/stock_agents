@@ -97,6 +97,13 @@ from app.tools.data.fetcher_us import (  # noqa: F401
     _yahoo_api_fetch,  # noqa: F401
 )
 from app.tools.data.fetcher_yfinance import _yfinance_fetch  # noqa: F401
+from app.tools.data.provider_backoff import (
+    SKIPPED_DETAIL,
+    SYMBOL_FAILURE,
+    note_provider_failure,
+    note_provider_result,
+    provider_leg_open,
+)
 from app.tools.data.provider_health import record_provider_outcome
 from app.utils.logging import get_logger
 
@@ -392,7 +399,9 @@ async def fetch_historical(
 
     # yfinance — YFINANCE_ENABLED off skips the leg entirely (no attempt,
     # no yfinance-hist record); the chain below serves, mirroring an outage.
-    if get_settings().yfinance_enabled:
+    # A paused leg (provider back-off) is skipped the same way, and reports
+    # nothing per symbol: the pause itself is logged once.
+    if get_settings().yfinance_enabled and provider_leg_open("yfinance-hist"):
         try:
             import yfinance as yf
 
@@ -412,11 +421,14 @@ async def fetch_historical(
                     "volume": df["Volume"].tolist(),
                 }
                 record_provider_outcome("yfinance-hist", "ok")
+                note_provider_result("yfinance-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)
                 return result
             record_provider_outcome("yfinance-hist", "fail", "empty frame")
+            note_provider_result("yfinance-hist", SYMBOL_FAILURE)  # an answer
         except Exception as e:
             record_provider_outcome("yfinance-hist", "fail", f"{type(e).__name__}: {e}")
+            note_provider_failure("yfinance-hist", e)
             logger.warning(f"[yfinance-hist] failed for {symbol}: {e}")
 
     # finnhub (snapshot only on free tier — /stock/candle is paid)
@@ -505,26 +517,32 @@ async def fetch_historical(
 
         df = None
         if _is_chinese_symbol(symbol):
+            # provider_leg_open is False while the back-off has the leg paused:
+            # East Money is not attempted and the call goes straight to Tencent.
+            em_attempted = provider_leg_open("akshare-cn-hist")
             em_error: str | None = None
-            try:
+            if em_attempted:
+                try:
 
-                def hist_fn():
-                    return ak.stock_zh_a_hist(
-                        symbol=symbol,
-                        period="daily",
-                        start_date=start_date,
-                        end_date=end_date,
-                        adjust="qfq",
-                    )
+                    def hist_fn():
+                        return ak.stock_zh_a_hist(
+                            symbol=symbol,
+                            period="daily",
+                            start_date=start_date,
+                            end_date=end_date,
+                            adjust="qfq",
+                        )
 
-                df = await asyncio.to_thread(hist_fn)
-            except Exception as e:
-                logger.warning(f"[akshare-hist] East Money failed for {symbol}: {e}")
-                em_error = f"{type(e).__name__}: {e}"
+                    df = await asyncio.to_thread(hist_fn)
+                except Exception as e:
+                    logger.warning(f"[akshare-hist] East Money failed for {symbol}: {e}")
+                    em_error = f"{type(e).__name__}: {e}"
+                    note_provider_failure("akshare-cn-hist", e)
             if df is None or df.empty:
-                record_provider_outcome(
-                    "akshare-cn-hist", "fail", em_error or "empty East Money frame"
-                )
+                detail = "empty East Money frame" if em_attempted else SKIPPED_DETAIL
+                record_provider_outcome("akshare-cn-hist", "fail", em_error or detail)
+                if em_attempted and em_error is None:  # an empty frame is an answer
+                    note_provider_result("akshare-cn-hist", SYMBOL_FAILURE)
                 # push2his.eastmoney.com is domain-blocked from the
                 # production CN host (2026-09-27) while Tencent's kline
                 # answers from the same box: same window, same qfq basis,
@@ -535,6 +553,7 @@ async def fetch_historical(
                     df = fallback
             else:
                 record_provider_outcome("akshare-cn-hist", "ok")
+                note_provider_result("akshare-cn-hist", "ok")
 
         elif _is_hk_symbol(symbol):
             hk_error: str | None = None

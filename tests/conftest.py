@@ -21,6 +21,21 @@ def _isolated_market_store(tmp_path_factory: pytest.TempPathFactory) -> Iterator
         yield
 
 
+@pytest.fixture(autouse=True)
+def _isolated_provider_backoff() -> Iterator[None]:
+    """No test inherits a paused data leg from the test before it.
+
+    The provider back-off state is process-wide, and many existing tests raise
+    a connection-level error for a data source to exercise a fallback — the
+    same signal that pauses a leg in production.
+    """
+    from app.tools.data.provider_backoff import reset_provider_backoff
+
+    reset_provider_backoff()
+    yield
+    reset_provider_backoff()
+
+
 @pytest.fixture
 def sample_symbols():
     """Sample stock symbols for testing."""
