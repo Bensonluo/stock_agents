@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from app.quant.portfolio.capital_fit import (
+    DEFAULT_MAX_WEIGHT,
+    CapitalFit,
+    capital_fit_block,
+    capital_fit_summary,
+    fit_target_to_capital,
+)
 from app.quant.portfolio.covariance import correlation_from_covariance, estimate_covariance
 from app.quant.portfolio.lot_fit import LotFit, lot_fit, lot_fit_block, lot_fit_summary
 from app.quant.portfolio.optimizer import (
@@ -27,11 +34,16 @@ from app.quant.portfolio.trade_rules import (
 __all__ = [
     "apply_turnover_deadband",
     "apply_volatility_targeting",
+    "DEFAULT_MAX_WEIGHT",
     "cap_gross",
+    "capital_fit_block",
+    "capital_fit_summary",
+    "CapitalFit",
     "correlation_from_covariance",
     "drawdown_risk_scale",
     "enforce_exposure_limits",
     "estimate_covariance",
+    "fit_target_to_capital",
     "floor_lots",
     "hierarchical_risk_parity_weights",
     "inverse_volatility_weights",

@@ -170,6 +170,7 @@ class OMSRebalanceRequest(BaseModel):
     max_sector_weight: float | None = Field(default=0.40, gt=0.0, le=1.0)
     max_drawdown_kill_switch: float = Field(default=0.20, gt=0.0, lt=1.0)
     turnover_deadband: float = Field(default=0.005, ge=0.0, le=0.25)
+    fit_target_to_capital: bool = Field(default=False)
 
     @model_validator(mode="after")
     def _validate_mode(self) -> OMSRebalanceRequest:
@@ -482,7 +483,11 @@ async def rebalance_oms_account(
                     max_drawdown_kill_switch=req.max_drawdown_kill_switch,
                 )
             ),
-            rebalance_config=RebalanceConfig(turnover_deadband=req.turnover_deadband),
+            rebalance_config=RebalanceConfig(
+                turnover_deadband=req.turnover_deadband,
+                fit_target_to_capital=req.fit_target_to_capital,
+                fit_max_weight=req.max_single_weight,
+            ),
         )
         report = oms.rebalance_to_weights(
             account_id,
@@ -544,6 +549,7 @@ async def rebalance_oms_account(
             "nav_snapshot": report.nav_snapshot,
             "signal_meta": signal_meta,
             "lot_fit": report.lot_fit_reading(),
+            "capital_fit": report.capital_fit_reading(),
         }
     )
 

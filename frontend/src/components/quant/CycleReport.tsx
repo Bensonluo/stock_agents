@@ -5,6 +5,7 @@ import type {
   PaperCycleResult,
   PaperCycleStatusKind,
 } from '@/lib/quant-api'
+import { paperCapitalFitLine, readPaperCapitalFit } from '@/lib/capital-fit'
 import { paperLotFitLine, paperMinimumTradeLine, readPaperLotFit } from '@/lib/lot-fit'
 import { cycleSummaryLine, describeCycleReason } from './automation-format'
 import { cycleDataLines } from './cycle-data'
@@ -47,6 +48,9 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   if (report.fills > 0 || report.rejected > 0) {
     notes.push(`${report.fills} filled, ${report.rejected} blocked by the pre-trade risk gate`)
   }
+  // The fit ran before the lot reading was taken, so its line comes first.
+  const capitalFit = paperCapitalFitLine(readPaperCapitalFit(report.capital_fit))
+  if (capitalFit !== '') notes.push(capitalFit)
   const lotFit = paperLotFitLine(readPaperLotFit(report.lot_fit))
   if (lotFit !== '') notes.push(lotFit)
   const minimum = paperMinimumTradeLine(readPaperLotFit(report.lot_fit))

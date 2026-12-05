@@ -30,6 +30,10 @@ class PaperMandate:
     ``turnover_deadband`` reaches the rebalancer, which keeps a held position at
     its weight when its target moved by less than the band; a name that enters or
     leaves the target is traded whatever its weight.
+    ``fit_target_to_capital`` has each target fitted to the account's equity
+    before any order is drawn, so that a small account holds the names it can
+    carry in lots instead of the ones whose lots happen to be cheap; no kept name
+    then weighs over ``max_single_weight``.
     """
 
     enabled: bool = True
@@ -47,6 +51,7 @@ class PaperMandate:
     max_sector_weight: float | None = 0.40
     max_drawdown_kill_switch: float = 0.20
     turnover_deadband: float = 0.005
+    fit_target_to_capital: bool = False
 
     def __post_init__(self) -> None:
         if bool(self.universe) == bool(self.symbols):

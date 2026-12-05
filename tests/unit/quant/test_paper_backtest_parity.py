@@ -23,6 +23,10 @@ What the books leave out on purpose, because the two paths settle it differently
 The desk's gate keeps its own rules — a price collar, single-order and
 single-weight caps, a turnover cap — and the books here stay inside them: every
 test reads what the desk rejected.
+
+The capital fit (``capital_fit.py``) is read by both paths too, and off on both
+unless asked for. ``TestTheFitOnBothPaths`` hands the two the same rule set with
+it on.
 """
 
 from __future__ import annotations
@@ -38,6 +42,7 @@ from app.quant.execution.broker import PaperBroker
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.rebalancer import RebalanceConfig
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
+from app.quant.portfolio.capital_fit import DEFAULT_MAX_WEIGHT
 from tests.unit.quant.trade_rules_support import LOT, blocked, flat_cn_panel, run_schedule, slate
 
 ACCOUNT = "parity"
@@ -156,6 +161,20 @@ HELD_BY_MINIMUM = [
     ("600941", "buy", 100, "min_trade_notional"),
     ("600941", "buy", 100, "min_trade_notional"),
 ]
+# The first slate at 100,000 under the paper account's rules with the capital fit
+# on, worked out by hand. Three names are passed over — 002594, 000001 and 600941,
+# which a lot of the 0.793 gross has no room for once the others are kept — and
+# the seven kept are scaled up by 0.793 / 0.782, which hands the three largest one
+# more lot each.
+FITTED_BY_HAND = [
+    ("000858", "buy", 1400),
+    ("300750", "buy", 100),
+    ("600000", "buy", 9600),
+    ("600036", "buy", 5500),
+    ("600276", "buy", 100),
+    ("600900", "buy", 300),
+    ("601899", "buy", 12800),
+]
 
 Slate = list[tuple[str, str, int]]
 Rejections = list[tuple[str, tuple[str, ...]]]
@@ -223,11 +242,15 @@ def engine_slates(
     panel: MarketPanel = PANEL,
     schedule: dict[int, dict[str, float]] = SCHEDULE,
     cost_model: CostModel = ZERO,
+    fitted: bool = False,
+    cap: float = DEFAULT_MAX_WEIGHT,
 ) -> tuple[list[Slate], list[tuple[str, str, int, str]]]:
     """Backtest ``schedule``: the trades per rebalance, and every order held back.
 
     Costs, the liquidity cap and price limits are off, as they are on the desk
-    this is compared with; the T+1 lock is on, as it is on a CN account.
+    this is compared with; the T+1 lock is on, as it is on a CN account. With
+    ``fitted`` the target is fitted to the equity at each rebalance, and no kept
+    name weighs over ``cap``.
     """
     result, by_signal_bar = run_schedule(
         panel,
@@ -243,6 +266,8 @@ def engine_slates(
             turnover_deadband=deadband,
             min_trade_notional=minimum,
             cash_buffer_pct=buffer,
+            fit_target_to_capital=fitted,
+            fit_max_weight=cap,
         ),
     )
     return [slate(by_signal_bar[bar]) for bar in sorted(schedule)], blocked(result)
@@ -259,14 +284,22 @@ def both_paths(
     panel: MarketPanel = PANEL,
     schedule: dict[int, dict[str, float]] = SCHEDULE,
     cost_model: CostModel = ZERO,
+    fitted: bool = False,
+    cap: float = DEFAULT_MAX_WEIGHT,
 ) -> tuple[list[Slate], list[Slate], list[Rejections], list[tuple[str, str, int, str]]]:
     """One book on both paths under one rule set.
 
     Returns the desk's slates, the engine's slates, what the desk rejected and
-    what the engine held back.
+    what the engine held back. ``fitted`` and ``cap`` are the capital fit and the
+    weight it cuts a kept name to.
     """
     config = RebalanceConfig(
-        lot_size=LOT, min_trade_notional=minimum, turnover_deadband=deadband, cash_buffer_pct=buffer
+        lot_size=LOT,
+        min_trade_notional=minimum,
+        turnover_deadband=deadband,
+        cash_buffer_pct=buffer,
+        fit_target_to_capital=fitted,
+        fit_max_weight=cap,
     )
     desk, rejections = paper_slates(
         path,
@@ -285,6 +318,8 @@ def both_paths(
         panel=panel,
         schedule=schedule,
         cost_model=cost_model,
+        fitted=fitted,
+        cap=cap,
     )
     return desk, engine, rejections, held_back
 
@@ -369,6 +404,105 @@ class TestEachRuleBites:
         # two positions where they are on the second rebalance; the buffer cuts
         # the third target, which asks for 99.5 % of the equity, down to 99 %.
         assert with_rule[1] != without[1]
+
+
+class TestTheFitOnBothPaths:
+    """The capital fit, asked for on both paths under one rule set."""
+
+    PAPER_RULES = {"minimum": 500.0, "buffer": 0.01}
+    # Ten names at 10.0 that each ask for one per cent of a 20,000 book: a lot of
+    # any of them is five per cent, and the fit keeps the first two.
+    TEN_FLAT = {f"{600000 + index}": 0.01 for index in range(10)}
+
+    @pytest.mark.parametrize("cash", CAPITALS)
+    @pytest.mark.parametrize("deadband", DEADBANDS)
+    def test_under_the_rules_a_paper_account_trades_with_the_fit_on(self, tmp_path, deadband, cash):
+        desk, engine, rejections, _ = both_paths(
+            tmp_path, cash, deadband=deadband, fitted=True, **self.PAPER_RULES
+        )
+
+        assert rejections == [[], [], []]
+        assert desk == engine
+
+    def test_the_fit_moves_both_slates_alike(self, tmp_path):
+        without = both_paths(tmp_path / "without", 100_000.0, deadband=0.005, **self.PAPER_RULES)
+        with_fit = both_paths(
+            tmp_path / "with", 100_000.0, deadband=0.005, fitted=True, **self.PAPER_RULES
+        )
+
+        for desk, engine, rejections, _ in (without, with_fit):
+            assert rejections == [[], [], []]
+            assert desk == engine
+        assert without[0][0] == HAND_COMPUTED[0]
+        assert with_fit[0][0] == FITTED_BY_HAND
+        assert with_fit[0] != without[0]
+
+    def test_a_named_cap_reaches_both_paths(self, tmp_path):
+        wider = both_paths(tmp_path / "wider", 100_000.0, fitted=True, cap=0.25, **self.PAPER_RULES)
+        narrower = both_paths(
+            tmp_path / "narrower", 100_000.0, fitted=True, cap=0.12, **self.PAPER_RULES
+        )
+
+        for desk, engine, rejections, _ in (wider, narrower):
+            assert rejections == [[], [], []]
+            assert desk == engine
+        assert wider[0][0] == FITTED_BY_HAND
+        assert narrower[0] != wider[0]
+
+    def test_a_small_book_holds_two_names_on_both_paths_and_none_without_the_fit(self, tmp_path):
+        panel = flat_cn_panel({symbol: [10.0] * 4 for symbol in self.TEN_FLAT})
+        rules = {
+            **self.PAPER_RULES,
+            "deadband": 0.005,
+            "panel": panel,
+            "schedule": {0: self.TEN_FLAT},
+        }
+
+        without = both_paths(tmp_path / "without", 20_000.0, **rules)
+        with_fit = both_paths(tmp_path / "with", 20_000.0, fitted=True, **rules)
+
+        assert without[0] == without[1] == [[]]
+        assert with_fit[2] == [[]]
+        assert with_fit[3] == []
+        assert with_fit[0] == with_fit[1] == [[("600000", "buy", 100), ("600001", "buy", 100)]]
+
+    def test_a_held_name_the_fit_passes_over_leaves_the_book_on_both_paths(self, tmp_path):
+        # The first target can be held as asked for, so both names are bought. The
+        # second asks 0.4 % for the name held at 0.52 %, inside the deadband. The
+        # fit has no room for it once the other name, at 1.96 lots, is kept: it is
+        # sold, and the other name takes a second lot. Without the fit the deadband
+        # keeps both names where they are, and nothing trades.
+        panel = flat_cn_panel({"600000": [200.0] * 3, "600036": [10.4] * 3})
+        rules = {
+            **self.PAPER_RULES,
+            "deadband": 0.005,
+            "panel": panel,
+            "schedule": {
+                0: {"600000": 0.196, "600036": 0.0052},
+                1: {"600000": 0.196, "600036": 0.004},
+            },
+        }
+
+        without = both_paths(tmp_path / "without", 200_000.0, **rules)
+        with_fit = both_paths(tmp_path / "with", 200_000.0, fitted=True, **rules)
+
+        assert without[2] == with_fit[2] == [[], []]
+        assert (
+            without[0]
+            == without[1]
+            == [
+                [("600000", "buy", 100), ("600036", "buy", 100)],
+                [],
+            ]
+        )
+        assert (
+            with_fit[0]
+            == with_fit[1]
+            == [
+                [("600000", "buy", 100), ("600036", "buy", 100)],
+                [("600000", "buy", 100), ("600036", "sell", 100)],
+            ]
+        )
 
 
 class TestStatedDifferences:

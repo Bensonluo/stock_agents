@@ -19,6 +19,8 @@ import {
 } from '@/lib/quant-api'
 import { backoffInSignalMeta } from '@/lib/provider-backoff'
 import { fmtMoney, fmtPct } from './format'
+import { PaperCapitalFitNote } from './CapitalFitNote'
+import { FitTargetCheckbox } from './FitTargetCheckbox'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { PaperLotFitNote } from './PaperLotFitNote'
 import { PaperMinimumTradeNote } from './MinimumTradeNote'
@@ -79,6 +81,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
   const [allocationMethod, setAllocationMethod] = useState(
     allocationMethods.includes('risk_parity') ? 'risk_parity' : (allocationMethods[0] ?? 'equal')
   )
+  const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
 
   const toggleStrategy = (id: string) => {
     setSelectedStrategies((prev) =>
@@ -200,6 +203,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
         allocation_method: allocationMethod,
         regime_tilts: true,
         target_vol: 0.12,
+        fit_target_to_capital: fitTargetToCapital,
       })
       setLastReport(report)
       await loadDetail(accountId)
@@ -465,6 +469,11 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                         })}
                       </div>
                     </div>
+                    <FitTargetCheckbox
+                      id="oms-fit"
+                      checked={fitTargetToCapital}
+                      onChecked={setFitTargetToCapital}
+                    />
                     <Button type="submit" disabled={busy}>
                       {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
                       Execute Signal Rebalance
@@ -507,6 +516,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                       ))}
                     </div>
                   )}
+                  <PaperCapitalFitNote capitalFit={lastReport?.capital_fit} />
                   <PaperLotFitNote lotFit={lastReport?.lot_fit} />
                   <PaperMinimumTradeNote lotFit={lastReport?.lot_fit} />
                   <IndexMembershipNote

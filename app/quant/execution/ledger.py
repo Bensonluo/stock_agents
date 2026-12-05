@@ -44,6 +44,7 @@ from app.quant.execution.models import (
 )
 from app.quant.execution.rebalancer import RebalanceConfig, plan_rebalance
 from app.quant.execution.risk_gate import PreTradeRiskGate
+from app.quant.portfolio.capital_fit import CapitalFit, capital_fit_block
 from app.quant.portfolio.lot_fit import LotFit, lot_fit_block
 
 DEFAULT_QUANT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "quant_oms.db"
@@ -97,7 +98,9 @@ class RebalanceExecutionReport:
 
     ``lot_fit`` is the reading of what whole lots keep out of the book, taken
     before trading at ``pre_equity`` under lots of ``lot_size`` shares. It is
-    ``None`` when nothing was measured.
+    ``None`` when nothing was measured. ``capital_fit`` is the fit of the target
+    to ``pre_equity`` the desk's rules asked for; ``None`` when they asked for
+    none, or when there was nothing to fit.
     """
 
     rebalance_id: str
@@ -111,12 +114,19 @@ class RebalanceExecutionReport:
     lot_fit: LotFit | None
     lot_size: int
     pre_equity: float
+    capital_fit: CapitalFit | None = None
 
     def lot_fit_reading(self) -> dict[str, float | int] | None:
         """``lot_fit`` as the block that goes on the wire, or ``None``."""
         if self.lot_fit is None:
             return None
         return lot_fit_block(self.lot_fit, equity=self.pre_equity, lot_size=self.lot_size)
+
+    def capital_fit_reading(self) -> dict[str, float | int] | None:
+        """``capital_fit`` as the block that goes on the wire, or ``None``."""
+        if self.capital_fit is None:
+            return None
+        return capital_fit_block(self.capital_fit, equity=self.pre_equity, lot_size=self.lot_size)
 
 
 class QuantLedger(MandateStore, CorporateActionStore, CycleRunStore):
@@ -741,4 +751,5 @@ class PaperOMS:
             lot_fit=plan.lot_fit,
             lot_size=plan.lot_size,
             pre_equity=pre_equity,
+            capital_fit=plan.capital_fit,
         )

@@ -1,4 +1,5 @@
 import { apiErrorMessage } from './api-error'
+import type { CapitalFitReadout } from './capital-fit'
 import type { LotFitSummary } from './lot-fit'
 import type { PaperPerformanceResponse } from './quant-performance-types'
 import type { ProviderBackoffRow } from './provider-backoff'
@@ -36,6 +37,7 @@ export type {
 } from './quant-performance-types'
 export type { QuantIndexUniverseSpec, QuantMembershipMeta } from './quant-universe-types'
 export type { LotFitLast, LotFitSummary } from './lot-fit'
+export type { CapitalFitLast, CapitalFitReadout, CapitalFitSummary } from './capital-fit'
 export type {
   AppliedCorporateActionSummary,
   ApplyCorporateActionsRequest,
@@ -227,6 +229,10 @@ export interface QuantBacktestRequest {
   max_single_weight?: number
   max_sector_weight?: number | null
   include_fundamentals?: boolean | null
+  // Fit each target to the equity before any order is drawn: keep the names the equity
+  // can hold in whole lots and scale them up to the target's weight. Off, the target
+  // is planned as written, as every run was before the rule.
+  fit_target_to_capital?: boolean
 }
 
 export interface EquityPoint {
@@ -287,6 +293,9 @@ export interface QuantBacktestResponse {
   sector_neutralization?: SectorNeutralizationSummary | null
   // Read through `readLotFit` before it is shown: the wire shape is checked there.
   lot_fit?: LotFitSummary | null
+  // Read through `readCapitalFit` before it is shown: the wire shape is checked there.
+  // Absent on a response written before the reading existed.
+  capital_fit?: CapitalFitReadout | null
 }
 
 export interface WalkForwardRequest {

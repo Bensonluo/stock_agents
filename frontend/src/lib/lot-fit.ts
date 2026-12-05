@@ -93,11 +93,11 @@ const READING_NUMBERS = [
   'capital_fit_share',
 ] as const
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isAmount(value: unknown): value is number {
+export function isAmount(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
 
@@ -107,7 +107,7 @@ function isFitShare(value: unknown): value is number {
 }
 
 /** The amounts named in `keys`, or null when one is missing, negative or not finite. */
-function readAmounts<K extends string>(
+export function readAmounts<K extends string>(
   raw: Record<string, unknown>,
   keys: ReadonlyArray<K>
 ): Record<K, number> | null {
@@ -367,11 +367,11 @@ export function cashTargetLines(summary: LotFitSummary): string[] {
   ]
 }
 
-function count(n: number, noun: string): string {
+export function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`
 }
 
-function percent(share: number): string {
+export function percent(share: number): string {
   return `${(share * 100).toFixed(2)}%`
 }
 
@@ -397,7 +397,7 @@ function whole(amount: number): string {
 // `scope` or `tail` that says which book and which rebalances it speaks for.
 
 /** ` · lots of 100 shares`; nothing where the lot size is not on record. */
-function lotsClause(lotSize: number | null): string {
+export function lotsClause(lotSize: number | null): string {
   return lotSize === null ? '' : ` · lots of ${count(lotSize, 'share')}`
 }
 

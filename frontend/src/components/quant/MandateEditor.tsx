@@ -193,7 +193,9 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
       </div>
       <p className="text-xs text-muted-foreground">
         Limits are fractions: 0.25 is 25%. Leave soft and hard drawdown both empty to switch
-        graded de-risking off.
+        graded de-risking off. With Fit Target To Capital on, a rebalance keeps the names the
+        equity can hold in whole lots and scales them up to carry the target&apos;s total weight,
+        under the max single weight.
       </p>
 
       <div className="flex flex-wrap gap-x-6 gap-y-2">
@@ -208,6 +210,12 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
           label="Regime Tilts"
           checked={form.regimeTilts}
           onChecked={(regimeTilts) => update({ regimeTilts })}
+        />
+        <CheckboxField
+          id="md-fit"
+          label="Fit Target To Capital"
+          checked={form.fitTargetToCapital}
+          onChecked={(fitTargetToCapital) => update({ fitTargetToCapital })}
         />
       </div>
 

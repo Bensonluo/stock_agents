@@ -229,7 +229,7 @@ def _valuation_inputs(
 
 
 def _build_oms(ledger: QuantLedger, mandate: PaperMandate) -> PaperOMS:
-    """Paper OMS whose pre-trade gate mirrors the mandate's risk limits."""
+    """Paper OMS whose pre-trade gate and target rules mirror the mandate's."""
     return PaperOMS(
         ledger=ledger,
         risk_gate=PreTradeRiskGate(
@@ -240,7 +240,11 @@ def _build_oms(ledger: QuantLedger, mandate: PaperMandate) -> PaperOMS:
                 max_drawdown_kill_switch=mandate.max_drawdown_kill_switch,
             )
         ),
-        rebalance_config=RebalanceConfig(turnover_deadband=mandate.turnover_deadband),
+        rebalance_config=RebalanceConfig(
+            turnover_deadband=mandate.turnover_deadband,
+            fit_target_to_capital=mandate.fit_target_to_capital,
+            fit_max_weight=mandate.max_single_weight,
+        ),
     )
 
 
@@ -347,6 +351,7 @@ async def _apply_rebalance(
         "drawdown_breach": drawdown >= mandate.max_drawdown_kill_switch - 1e-12,
         "signal_meta": {**signal_meta, "drawdown_scale": round(scale, 6)},
         "lot_fit": outcome.lot_fit_reading(),
+        "capital_fit": outcome.capital_fit_reading(),
     }
 
 

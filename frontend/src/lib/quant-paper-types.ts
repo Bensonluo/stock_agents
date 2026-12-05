@@ -4,6 +4,7 @@
 // A field a row can predate is optional on the reader's side; a new field is added
 // at the end of the interface it belongs to. Re-exported from `quant-api.ts`.
 
+import type { PaperCapitalFit } from './capital-fit'
 import type { PaperLotFit } from './lot-fit'
 
 export interface OMSPosition {
@@ -84,6 +85,9 @@ export interface PaperMandate {
   max_sector_weight: number | null
   max_drawdown_kill_switch: number
   turnover_deadband: number
+  // Fit each target to the account's equity before any order is drawn. Optional on the
+  // reader's side: a mandate stored before the rule existed carries none, and reads as off.
+  fit_target_to_capital?: boolean
 }
 
 /** Mirrors `PaperMandateRequest` on the backend: exactly one of universe / symbols. */
@@ -192,6 +196,9 @@ export interface PaperCycleAccountReport {
   // What whole lots kept out of the book when the cycle rebalanced the account. Null
   // when nothing was measured; absent on a row the cycle only marked or that predates it.
   lot_fit?: PaperLotFit | null
+  // What the capital fit kept of the target when the cycle rebalanced the account. Null
+  // when the rule did not run at that rebalance; absent on a row that predates it.
+  capital_fit?: PaperCapitalFit | null
 }
 
 export interface PaperCycleResult {
@@ -249,6 +256,9 @@ export interface OMSRebalanceRequest {
   include_fundamentals?: boolean | null
   target_weights?: Record<string, number>
   prices?: Record<string, number>
+  // Fit the target to the account's equity before any order is drawn. Left out, the
+  // target is planned as written, as every rebalance was before the rule.
+  fit_target_to_capital?: boolean
 }
 
 export interface OMSRebalanceResponse {
@@ -269,4 +279,7 @@ export interface OMSRebalanceResponse {
   // What whole lots kept out of the book at this rebalance: null when nothing was
   // measured, absent on a response written before the reading existed.
   lot_fit?: PaperLotFit | null
+  // What the capital fit kept of the target at this rebalance: null when the rule did
+  // not run, absent on a response written before the reading existed.
+  capital_fit?: PaperCapitalFit | null
 }

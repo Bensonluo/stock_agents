@@ -133,6 +133,7 @@ class PaperMandateRequest(BaseModel):
     max_sector_weight: float | None = Field(default=0.40, gt=0.0, le=1.0)
     max_drawdown_kill_switch: float = Field(default=0.20, gt=0.0, lt=1.0)
     turnover_deadband: float = Field(default=0.005, ge=0.0, le=0.25)
+    fit_target_to_capital: bool = Field(default=False)
 
     @model_validator(mode="before")
     @classmethod

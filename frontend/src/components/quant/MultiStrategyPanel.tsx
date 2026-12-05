@@ -15,7 +15,9 @@ import {
   type QuantBacktestResponse,
   type QuantCatalog,
 } from '@/lib/quant-api'
+import { CapitalFitNote } from './CapitalFitNote'
 import { CashTargetNote } from './CashTargetNote'
+import { FitTargetCheckbox } from './FitTargetCheckbox'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { LotFitNote } from './LotFitNote'
@@ -95,6 +97,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [initialCash, setInitialCash] = useState('1000000')
   const [minTrade, setMinTrade] = useState('0')
   const [cashBuffer, setCashBuffer] = useState('0')
+  const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<QuantBacktestResponse | null>(null)
@@ -137,6 +140,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         impact_coeff: numbers.impact,
         min_trade_notional: numbers.minTrade,
         cash_buffer_pct: numbers.cashBuffer,
+        fit_target_to_capital: fitTargetToCapital,
       })
       setResult(res)
     } catch (err) {
@@ -292,6 +296,18 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
             </div>
 
+            <div className="space-y-1">
+              <FitTargetCheckbox
+                id="ms-fit"
+                checked={fitTargetToCapital}
+                onChecked={setFitTargetToCapital}
+              />
+              <p className="text-xs text-muted-foreground">
+                With the fit on, a rebalance keeps the names the equity can hold in whole lots
+                and scales them up to carry the target&apos;s total weight.
+              </p>
+            </div>
+
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium leading-none">
@@ -350,6 +366,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
           <LotFitNote lotFit={result.lot_fit} manifest={result.manifest} />
+          <CapitalFitNote capitalFit={result.capital_fit} manifest={result.manifest} />
           <MinimumTradeNote lotFit={result.lot_fit} />
           <CashTargetNote lotFit={result.lot_fit} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">

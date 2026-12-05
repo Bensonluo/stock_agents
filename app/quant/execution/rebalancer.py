@@ -9,6 +9,11 @@ from datetime import UTC, datetime
 import pandas as pd
 
 from app.quant.execution.models import OrderRequest, PortfolioAccount
+from app.quant.portfolio.capital_fit import (
+    DEFAULT_MAX_WEIGHT,
+    CapitalFit,
+    fit_target_to_capital,
+)
 from app.quant.portfolio.lot_fit import LotFit, lot_fit
 from app.quant.portfolio.risk_overlay import apply_turnover_deadband
 from app.quant.portfolio.trade_rules import (
@@ -31,12 +36,21 @@ class RebalanceConfig:
     its current weight when its target moved by less than the band. A name that
     enters or leaves the target is always traded; ``lot_size`` and
     ``min_trade_notional`` then decide which of those trades reach the market.
+
+    ``fit_target_to_capital`` fits the target to the account's equity before any
+    order is drawn. The names are taken in the order of the weight each carries
+    per lot it needs, the ones the equity can hold are kept and scaled up to the
+    target's gross, and the others leave their weight to them. The fit runs after
+    the cash buffer and before the deadband. ``fit_max_weight`` is the weight a
+    kept name is cut to where the scaling takes it past it.
     """
 
     lot_size: int | None = None
     min_trade_notional: float = 500.0
     turnover_deadband: float = 0.005
     cash_buffer_pct: float = 0.01
+    fit_target_to_capital: bool = False
+    fit_max_weight: float = DEFAULT_MAX_WEIGHT
 
     def __post_init__(self) -> None:
         if self.lot_size is not None and self.lot_size <= 0:
@@ -45,6 +59,8 @@ class RebalanceConfig:
             raise ValueError("min_trade_notional must be non-negative")
         if not (0.0 <= self.cash_buffer_pct < 1.0):
             raise ValueError("cash_buffer_pct must be in [0, 1)")
+        if not (0.0 < self.fit_max_weight <= 1.0):
+            raise ValueError(f"fit_max_weight must be in (0, 1], got {self.fit_max_weight}")
 
 
 @dataclass(frozen=True)
@@ -52,17 +68,21 @@ class RebalancePlan:
     """An order slate, with the reading of what whole lots keep out of it.
 
     ``lot_fit`` measures the target the slate was planned from: after the cash
-    buffer and the deadband were applied to it, at ``equity``, under lots of
-    ``lot_size`` shares and the minimum trade amount the slate is held to. It is
-    ``None`` when nothing was measured — the account has no equity, or the
-    target named positions and none of them had a price. A target of cash alone
-    is measured, and reads as no target name.
+    buffer, the capital fit and the deadband were applied to it, at ``equity``,
+    under lots of ``lot_size`` shares and the minimum trade amount the slate is
+    held to. It is ``None`` when nothing was measured — the account has no
+    equity, or the target named positions and none of them had a price. A target
+    of cash alone is measured, and reads as no target name.
+
+    ``capital_fit`` is the fit of the target to ``equity``: ``None`` unless the
+    config asked for it, and then when there was nothing to fit.
     """
 
     orders: list[OrderRequest]
     lot_fit: LotFit | None
     lot_size: int
     equity: float
+    capital_fit: CapitalFit | None = None
 
 
 def _planned_target_lot_fit(
@@ -87,6 +107,34 @@ def _planned_target_lot_fit(
     return fit
 
 
+def _fitted_to_capital(
+    aligned_target: pd.Series,
+    prices: Mapping[str, float],
+    equity: float,
+    *,
+    cfg: RebalanceConfig,
+    lot_size: int,
+) -> tuple[pd.Series, CapitalFit | None]:
+    """The target fitted to ``equity`` under the config's rules, and its reading.
+
+    A target that named positions and priced none gets no reading, for the
+    reason ``_planned_target_lot_fit`` gives: its fit reads as one of a target
+    of cash alone, which it is not.
+    """
+    fitted, fit = fit_target_to_capital(
+        aligned_target,
+        prices,
+        equity,
+        lot_size=lot_size,
+        min_trade_notional=cfg.min_trade_notional,
+        max_gross=1.0 - cfg.cash_buffer_pct,
+        max_weight=cfg.fit_max_weight,
+    )
+    if fit.target_names == 0 and bool((aligned_target > 0.0).any()):
+        return fitted, None
+    return fitted, fit
+
+
 def plan_rebalance(
     account: PortfolioAccount,
     target_weights: pd.Series | Mapping[str, float],
@@ -96,7 +144,7 @@ def plan_rebalance(
     config: RebalanceConfig | None = None,
     as_of: str | None = None,
 ) -> RebalancePlan:
-    """Convert target portfolio weights into a sells-first order slate and its lot fit.
+    """Convert target portfolio weights into a sells-first order slate and its readings.
 
     The slate is deterministic. It assigns stable idempotency keys
     ``{rebalance_id}:{side}:{symbol}``, so re-running the same rebalance never
@@ -124,6 +172,12 @@ def plan_rebalance(
 
     max_invested = 1.0 - cfg.cash_buffer_pct
     aligned_target = cap_gross(aligned_target, max_invested)
+
+    capital_fit: CapitalFit | None = None
+    if cfg.fit_target_to_capital:
+        aligned_target, capital_fit = _fitted_to_capital(
+            aligned_target, prices, equity, cfg=cfg, lot_size=lot_size
+        )
 
     if cfg.turnover_deadband > 0.0:
         aligned_target = apply_turnover_deadband(
@@ -183,7 +237,13 @@ def plan_rebalance(
         else:
             buys.append(req)
 
-    return RebalancePlan(orders=sells + buys, lot_fit=fit, lot_size=lot_size, equity=equity)
+    return RebalancePlan(
+        orders=sells + buys,
+        lot_fit=fit,
+        lot_size=lot_size,
+        equity=equity,
+        capital_fit=capital_fit,
+    )
 
 
 def plan_rebalance_orders(

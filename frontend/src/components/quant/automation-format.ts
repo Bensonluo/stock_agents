@@ -34,6 +34,8 @@ export interface MandateFormState {
   maxSectorWeight: string
   maxDrawdownKillSwitch: string
   turnoverDeadband: string
+  // The capital fit, on or off: it has no setting of its own.
+  fitTargetToCapital: boolean
 }
 
 // Starting point for an account that has no mandate yet. It mirrors the backend's
@@ -55,6 +57,7 @@ const EMPTY_MANDATE_FORM: Omit<MandateFormState, 'strategies'> = {
   maxSectorWeight: '0.40',
   maxDrawdownKillSwitch: '0.20',
   turnoverDeadband: '0.005',
+  fitTargetToCapital: false,
 }
 
 export function formFromMandate(mandate: PaperMandate | null, catalog: QuantCatalog): MandateFormState {
@@ -78,6 +81,8 @@ export function formFromMandate(mandate: PaperMandate | null, catalog: QuantCata
     maxSectorWeight: fieldText(mandate.max_sector_weight),
     maxDrawdownKillSwitch: fieldText(mandate.max_drawdown_kill_switch),
     turnoverDeadband: fieldText(mandate.turnover_deadband),
+    // A mandate stored before the rule existed carries no switch, and reads as off.
+    fitTargetToCapital: mandate.fit_target_to_capital ?? false,
   }
 }
 
@@ -147,6 +152,7 @@ function buildRequest(form: MandateFormState): PaperMandateRequest {
     max_sector_weight: maxSectorWeight,
     max_drawdown_kill_switch: maxDrawdownKillSwitch,
     turnover_deadband: turnoverDeadband,
+    fit_target_to_capital: form.fitTargetToCapital,
   }
 }
 

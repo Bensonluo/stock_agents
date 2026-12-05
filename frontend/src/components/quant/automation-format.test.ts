@@ -106,10 +106,12 @@ describe('mandate form state', () => {
       maxSectorWeight: '0.40',
       maxDrawdownKillSwitch: '0.20',
       turnoverDeadband: '0.005',
+      fitTargetToCapital: false,
     })
   })
 
   it('reflects a stored custom-symbol mandate, with an unset limit shown as an empty field', () => {
+    // The mandate was stored before the capital fit existed: its switch reads as off.
     const form = formFromMandate(storedMandate, catalog)
 
     expect(form).toMatchObject({
@@ -128,6 +130,7 @@ describe('mandate form state', () => {
       maxSectorWeight: '',
       maxDrawdownKillSwitch: '0.15',
       turnoverDeadband: '0.01',
+      fitTargetToCapital: false,
     })
   })
 })
@@ -153,8 +156,18 @@ describe('mandateRequestFromForm', () => {
         max_sector_weight: null,
         max_drawdown_kill_switch: 0.15,
         turnover_deadband: 0.01,
+        fit_target_to_capital: false,
       },
     })
+  })
+
+  it('sends the capital fit as a mandate has it saved', () => {
+    const savedOn: PaperMandate = { ...storedMandate, fit_target_to_capital: true }
+
+    expect(formFromMandate(savedOn, catalog).fitTargetToCapital).toBe(true)
+    expect(requestOf(formFromMandate(savedOn, catalog)).fit_target_to_capital).toBe(true)
+    // Ticked on a form that started from no mandate, the switch reaches the request.
+    expect(requestOf(withForm({ fitTargetToCapital: true })).fit_target_to_capital).toBe(true)
   })
 
   it('sends a preset universe with an empty symbol list', () => {
