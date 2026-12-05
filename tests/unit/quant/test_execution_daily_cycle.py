@@ -214,7 +214,10 @@ class TestDailyCycle:
         assert report["nav"]["as_of"] == QUIET_DAY
         assert report["nav"]["equity"] == pytest.approx(200_000.0)
         assert ledger.list_orders("a-1") == []
-        assert report["signal_meta"] == {}
+        # Nothing of an allocation: a day that only marks states just its data.
+        assert report["signal_meta"] == {
+            "data_meta": {"universe": "us_core_leaders", "market": "us", "bars": panel.n_bars}
+        }
 
     @pytest.mark.asyncio
     async def test_operator_kill_switch_pauses_rebalancing_but_still_marks(

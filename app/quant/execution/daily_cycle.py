@@ -31,6 +31,7 @@ from app.quant.data.loader import load_market_panel
 from app.quant.data.marks import DEFAULT_MARKS_PERIOD, SymbolMark, fetch_latest_marks
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.execution.corporate_actions import AppliedCorporateAction, CorporateActionEvent
+from app.quant.execution.cycle_data import cycle_data_meta, with_data_meta
 from app.quant.execution.cycle_store import TRIGGER_SOURCE_MANUAL
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.mandate import PaperMandate
@@ -554,7 +555,7 @@ async def _run_cycle(
         if needs_fundamentals:
             loader_kwargs["include_fundamentals"] = True
         try:
-            panel, _meta = await loader(**loader_kwargs)
+            panel, meta = await loader(**loader_kwargs)
         except Exception as exc:  # noqa: BLE001 - report per account, keep other groups
             logger.error(f"[PaperCycle] panel load failed for {key}: {exc}")
             for aid in account_ids:
@@ -562,21 +563,24 @@ async def _run_cycle(
                     _empty_report(aid, None), "panel_load_failed", error=_describe(exc)
                 )
             continue
+        data_meta = cycle_data_meta(meta)
         for aid in account_ids:
             mandate = mandates.get(aid)
             if mandate is None:
                 continue
             try:
-                reports[aid] = await _run_account(
+                report = await _run_account(
                     ledger, aid, mandate, panel, marks_fetcher, actions_fetcher, today
                 )
             except Exception as exc:  # noqa: BLE001 - one account never stops the rest
                 logger.exception(f"[PaperCycle] account {aid!r} failed unexpectedly")
-                reports[aid] = _fail(
+                report = _fail(
                     _empty_report(aid, panel.dates[-1].strftime("%Y-%m-%d")),
                     "unexpected_error",
                     error=_describe(exc),
                 )
+            # Whatever came of the account, its report states the data it was built on.
+            reports[aid] = with_data_meta(report, data_meta)
 
     return _result(ran_at, [reports[aid] for aid in mandates])
 

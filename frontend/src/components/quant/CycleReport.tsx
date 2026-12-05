@@ -7,6 +7,7 @@ import type {
 } from '@/lib/quant-api'
 import { paperLotFitLine, readPaperLotFit } from '@/lib/lot-fit'
 import { cycleSummaryLine, describeCycleReason } from './automation-format'
+import { cycleDataLines } from './cycle-data'
 import { fmtMoney, fmtPct } from './format'
 
 export function describeCorporateAction(action: AppliedCorporateActionSummary): string {
@@ -76,6 +77,8 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
     notes.push('Corporate-action feed unavailable during this cycle.')
   }
   if (report.drawdown_breach) notes.push('Drawdown reached the mandate kill-switch level.')
+  // Last: what the day was built on is read once the account's own outcome is.
+  notes.push(...cycleDataLines(report.signal_meta))
   return notes
 }
 
