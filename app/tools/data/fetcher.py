@@ -64,6 +64,7 @@ from app.tools.data.fetcher_common import (  # noqa: F401
 from app.tools.data.fetcher_events import build_event_calendar  # noqa: F401
 from app.tools.data.fetcher_finnhub import (  # noqa: F401
     _FINNHUB_BASE,  # noqa: F401
+    FINNHUB_LEG,  # noqa: F401
     _finnhub_fetch,  # noqa: F401
     _finnhub_get,  # noqa: F401
     _finnhub_historical,  # noqa: F401
@@ -98,6 +99,7 @@ from app.tools.data.fetcher_us import (  # noqa: F401
 )
 from app.tools.data.fetcher_yfinance import _yfinance_fetch  # noqa: F401
 from app.tools.data.provider_backoff import (
+    PROVIDER_FAILURE,
     SKIPPED_DETAIL,
     SYMBOL_FAILURE,
     note_provider_failure,
@@ -180,6 +182,10 @@ _AV_COOLDOWN_UNTIL = 0.0
 
 _ALPHAVANTAGE_BASE = "https://www.alphavantage.co/query"
 
+# The provider back-off's leg. One for every function: the provider limits
+# the key, not the call.
+_AV_LEG = "alphavantage"
+
 
 def _alphavantage_get(params: dict[str, Any]) -> dict[str, Any] | None:
     """Synchronous Alpha Vantage GET. Returns parsed JSON or None on error.
@@ -187,12 +193,19 @@ def _alphavantage_get(params: dict[str, Any]) -> dict[str, Any] | None:
     Free tier: 25 req/day, 1 req/sec burst, 5 req/min sustained.
     Rate-limited responses carry a "Note" or "Information" field — treat as miss
     and cool down so callers fall through to other providers.
+
+    The provider back-off hears what an attempt came to. A quota or rate
+    message and a request that dies count for the provider; an error message,
+    a rejected request or an answer that is no object, for the request alone.
+    A leg the back-off holds is not asked, and the skip is counted on the leg.
+    The chains ask the back-off again before they come here, with the right
+    to start the probe; this look follows the pause and leaves it to them.
     """
     import time
 
     global _AV_COOLDOWN_UNTIL
     api_key = get_settings().alpha_vantage_key
-    if not api_key:
+    if not api_key or not provider_leg_open(_AV_LEG, probe=False):
         return None
     if time.monotonic() < _AV_COOLDOWN_UNTIL:
         return None
@@ -202,16 +215,22 @@ def _alphavantage_get(params: dict[str, Any]) -> dict[str, Any] | None:
         r.raise_for_status()
         data = r.json()
         if not isinstance(data, dict):
+            note_provider_result(_AV_LEG, SYMBOL_FAILURE)
             return None
         if any(k in data for k in ("Note", "Information", "Error Message", "error")):
             logger.warning(
                 f"[alphavantage] {data.get('Note') or data.get('Information') or data.get('Error Message') or data.get('error')}"
             )
             _AV_COOLDOWN_UNTIL = time.monotonic() + 60
+            # An error message is about this request; the other two, about the key.
+            about_the_request = "Error Message" in data or "error" in data
+            note_provider_result(_AV_LEG, SYMBOL_FAILURE if about_the_request else PROVIDER_FAILURE)
             return None
+        note_provider_result(_AV_LEG, "ok")
         return data
     except Exception as e:
         logger.warning(f"[alphavantage] request failed: {e}")
+        note_provider_failure(_AV_LEG, e)
         return None
 
 
@@ -352,8 +371,14 @@ async def fetch_stock_data(symbol: str) -> dict[str, Any] | None:
         ("yfinance", _yfinance_fetch),
         ("tencent-hk", _tencent_hk_fetch) if _is_hk_symbol(symbol) else None,
         ("eastmoney-hk", _eastmoney_hk_fetch) if _is_hk_symbol(symbol) else None,
-        ("alphavantage", _alphavantage_fetch),
-        ("finnhub", _finnhub_fetch) if get_settings().finnhub_enabled else None,
+        # A leg the provider back-off holds is left out the way a switched-off
+        # provider is: nothing is asked of it and nothing recorded for it.
+        ("alphavantage", _alphavantage_fetch) if provider_leg_open(_AV_LEG) else None,
+        (
+            ("finnhub", _finnhub_fetch)
+            if get_settings().finnhub_enabled and provider_leg_open(FINNHUB_LEG)
+            else None
+        ),
         ("akshare", _akshare_fetch),
         ("yahoo-api", _yahoo_api_fetch),
     ]
@@ -431,8 +456,13 @@ async def fetch_historical(
             note_provider_failure("yfinance-hist", e)
             logger.warning(f"[yfinance-hist] failed for {symbol}: {e}")
 
-    # finnhub (snapshot only on free tier — /stock/candle is paid)
-    if get_settings().finnhub_enabled and get_settings().finnhub_api_key:
+    # finnhub (snapshot only on free tier — /stock/candle is paid). A leg the
+    # provider back-off holds is skipped the way yfinance's is above.
+    if (
+        get_settings().finnhub_enabled
+        and get_settings().finnhub_api_key
+        and provider_leg_open(FINNHUB_LEG)
+    ):
         try:
             result = await _finnhub_historical(symbol, period)
             if result and result.get("dates"):
@@ -446,8 +476,9 @@ async def fetch_historical(
 
     # alpha vantage (free tier: 25 req/day, 1/sec — 1 call per analysis; the
     # response is CAPPED at the most recent ~100 entries, so a "success" that
-    # cannot cover the requested window must not terminate the chain)
-    if get_settings().alpha_vantage_key:
+    # cannot cover the requested window must not terminate the chain). A leg
+    # the provider back-off holds is skipped the same way.
+    if get_settings().alpha_vantage_key and provider_leg_open(_AV_LEG):
         try:
             result = await _alphavantage_historical(symbol, period)
             if result and result.get("dates"):

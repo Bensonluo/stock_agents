@@ -47,7 +47,8 @@ import pandas as pd
 
 from app.config import get_settings
 from app.tools.data.fetcher_common import _cache_get, _cache_set
-from app.tools.data.fetcher_finnhub import _finnhub_get
+from app.tools.data.fetcher_finnhub import FINNHUB_LEG, _finnhub_get
+from app.tools.data.provider_backoff import provider_leg_open
 from app.tools.data.provider_health import record_provider_outcome
 
 # Ratings older than this are not observations — analysts re-rate, and a
@@ -320,6 +321,10 @@ def _sync_fetch_us_raw(symbol: str) -> list[Any] | None:
     104 convention: keyless layers never reach the health counters).
     """
     if not get_settings().finnhub_enabled:
+        return None
+    # A leg the provider back-off holds is not asked, and the miss is not
+    # recorded below: nothing was requested.
+    if not provider_leg_open(FINNHUB_LEG):
         return None
     items = _finnhub_get("/stock/recommendation", {"symbol": symbol})
     if items is not None:

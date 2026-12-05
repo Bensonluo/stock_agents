@@ -12,6 +12,13 @@ import requests
 from app.config import get_settings
 from app.tools.data.fetcher_common import _percentage_to_ratio, _period_to_days
 from app.tools.data.fetcher_news import finnhub_news_articles
+from app.tools.data.provider_backoff import (
+    PROVIDER_FAILURE,
+    SYMBOL_FAILURE,
+    note_provider_failure,
+    note_provider_result,
+    provider_leg_open,
+)
 from app.tools.data.provider_health import record_provider_outcome
 from app.utils.logging import get_logger
 
@@ -22,9 +29,21 @@ logger = get_logger(__name__)
 
 _FINNHUB_BASE = "https://finnhub.io/api/v1"
 
+# The provider back-off's leg. One for every endpoint: the provider limits
+# the key, not the call.
+FINNHUB_LEG = "finnhub"
+
 
 def _finnhub_get(path: str, params: dict[str, Any]) -> dict[str, Any] | list | None:
-    """Synchronous Finnhub GET. Returns parsed JSON or None on error."""
+    """Synchronous Finnhub GET. Returns parsed JSON or None on error.
+
+    The provider back-off hears what an attempt came to. A 429, a dropped
+    connection or a 5xx is the provider's doing; an empty object or a rejected
+    request is an answer about the request. A leg the back-off holds is not
+    asked, and the skip is counted on the leg. Every caller asks the back-off
+    once more before it comes here, with the right to start the probe; this
+    look follows the pause and leaves it to them.
+    """
     # FINNHUB_ENABLED master gate: every finnhub network call in the codebase
     # funnels through this choke point (snapshot/profile/metric legs, company
     # news, the consensus recommendation seam, the paid-tier candle probe).
@@ -33,20 +52,26 @@ def _finnhub_get(path: str, params: dict[str, Any]) -> dict[str, Any] | list | N
     settings = get_settings()
     if not settings.finnhub_enabled or not settings.finnhub_api_key:
         return None
+    if not provider_leg_open(FINNHUB_LEG, probe=False):
+        return None
     qp = {**params, "token": settings.finnhub_api_key}
     try:
         r = requests.get(f"{_FINNHUB_BASE}{path}", params=qp, timeout=15)
         if r.status_code == 429:
             logger.warning(f"[finnhub] rate limited on {path}")
+            note_provider_result(FINNHUB_LEG, PROVIDER_FAILURE)
             return None
         r.raise_for_status()
         data = r.json()
         # Finnhub returns {} for some endpoints on free tier — treat as miss
         if isinstance(data, dict) and not data:
+            note_provider_result(FINNHUB_LEG, SYMBOL_FAILURE)
             return None
+        note_provider_result(FINNHUB_LEG, "ok")
         return data
     except Exception as e:
         logger.warning(f"[finnhub] {path} failed: {e}")
+        note_provider_failure(FINNHUB_LEG, e)
         return None
 
 
@@ -85,7 +110,7 @@ async def _finnhub_fetch(symbol: str) -> dict[str, Any] | None:
             or []
         )
 
-    (snapshot, news) = await asyncio.gather(
+    snapshot, news = await asyncio.gather(
         asyncio.to_thread(_snapshot),
         asyncio.to_thread(_news),
     )
@@ -156,9 +181,15 @@ async def fetch_us_news(symbol: str) -> list[dict[str, Any]]:
     symbols run with an empty sentiment feed. Mirrors ``fetch_cn_news``:
     that seam covers 6-digit codes, this one covers everything else. No
     key configured → ``[]`` — the caller keeps its empty-feed behavior.
+
+    A leg the provider back-off holds is left out here, not only at the
+    choke point: the seam records its outcome itself, and would otherwise
+    write down a call that was never made.
     """
     settings = get_settings()
     if not settings.finnhub_enabled or not settings.finnhub_api_key:
+        return []
+    if not provider_leg_open(FINNHUB_LEG):
         return []
 
     def _news():

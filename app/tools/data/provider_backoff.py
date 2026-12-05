@@ -23,6 +23,11 @@ State machine, one entry per provider name:
   reopens the leg. A probe that never reports (its caller was cancelled) is
   replaced once the pause length has passed again.
 
+A path may ask twice for one attempt: where it starts, to leave a held leg
+out, and at the choke point where it makes its request. The entry asks with
+the default and may start the probe; the choke point asks with
+``probe=False``, which follows the pause and never takes the probe.
+
 Failure kinds come from the exception's class names, the convention of
 ``app.resilience.retry``, so neither yfinance nor akshare is imported here:
 
@@ -187,10 +192,16 @@ class ProviderBackoff:
         self._lock = threading.Lock()
         self._legs: dict[str, _LegState] = {}
 
-    def try_acquire(self, provider: str) -> bool:
-        """True when the caller may attempt the provider now."""
+    def try_acquire(self, provider: str, *, probe: bool = True) -> bool:
+        """True when the caller may attempt the provider now.
+
+        ``probe=False`` is the look inside an attempt whose entry already
+        asked with the default: it obeys a pause, and counts the request it
+        keeps from being made as a skipped attempt, but never takes the one
+        probe away from the entry that was let through.
+        """
         with self._lock:
-            admitted, probe_started = self._admit_locked(provider)
+            admitted, probe_started = self._admit_locked(provider, probe)
         if probe_started:
             logger.info(f"[provider-backoff] {provider} pause over, letting one probe through")
         return admitted
@@ -227,7 +238,7 @@ class ProviderBackoff:
         with self._lock:
             self._legs.clear()
 
-    def _admit_locked(self, provider: str) -> tuple[bool, bool]:
+    def _admit_locked(self, provider: str, probe: bool = True) -> tuple[bool, bool]:
         """(admitted, probe started) for a caller; the lock is held."""
         leg = self._legs.get(provider)
         if not provider or leg is None or leg.status == _CLOSED:
@@ -235,14 +246,23 @@ class ProviderBackoff:
         if not self._config().enabled:
             return True, False
         now = self._clock()
-        if leg.status == _PAUSED and now >= leg.paused_until:
-            self._store(provider, _probing(leg, now))
-            return True, True
-        if leg.status == _PROBING and now - leg.probe_started_at >= leg.cooldown_seconds:
-            self._store(provider, _probing(leg, now))  # the earlier probe never reported
-            return True, True
-        self._store(provider, replace(leg, skipped=leg.skipped + 1))
-        return False, False
+        if not probe:
+            # The look inside an attempt: it keeps a request from being made
+            # under a pause, and leaves the probe to the entry that took it.
+            if leg.status == _PAUSED:
+                self._store(provider, replace(leg, skipped=leg.skipped + 1))
+                return False, False
+            return True, False
+        if leg.status == _PAUSED:
+            if now < leg.paused_until:
+                self._store(provider, replace(leg, skipped=leg.skipped + 1))
+                return False, False
+        elif now - leg.probe_started_at < leg.cooldown_seconds:
+            self._store(provider, replace(leg, skipped=leg.skipped + 1))
+            return False, False
+        # The pause is over, or the earlier probe never reported.
+        self._store(provider, _probing(leg, now))
+        return True, True
 
     def _store(self, provider: str, leg: _LegState) -> None:
         if leg == _LegState():  # closed, no failures counted, nothing skipped
@@ -353,13 +373,18 @@ def _guarded(action: Callable[[], Any], fallback: Any) -> Any:
         return fallback
 
 
-def provider_leg_open(provider: str) -> bool:
+def provider_leg_open(provider: str, *, probe: bool = True) -> bool:
     """True when the caller may attempt the provider now.
 
     False while the leg is paused; the caller then takes its fallback and
     reports nothing further for this attempt.
+
+    ``probe=False`` is for a request inside an attempt whose entry already
+    asked with the default. A path that is gated where it starts and again
+    where it makes its request must not ask twice for the one probe: the
+    entry would take it and the request still be refused.
     """
-    return _guarded(lambda: _registry.try_acquire(provider), True)
+    return _guarded(lambda: _registry.try_acquire(provider, probe=probe), True)
 
 
 def note_provider_result(provider: str, kind: str) -> None:
