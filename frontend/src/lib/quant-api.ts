@@ -1,4 +1,5 @@
 import { apiErrorMessage } from './api-error'
+import type { LotFitSummary } from './lot-fit'
 import type { PaperPerformanceResponse } from './quant-performance-types'
 import type { ProviderBackoffRow } from './provider-backoff'
 import type { QuantIndexUniverseSpec, QuantMembershipMeta } from './quant-universe-types'
@@ -18,6 +19,7 @@ export type {
   PaperSymbolAttributionItem,
 } from './quant-performance-types'
 export type { QuantIndexUniverseSpec, QuantMembershipMeta } from './quant-universe-types'
+export type { LotFitLast, LotFitSummary } from './lot-fit'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
@@ -151,32 +153,6 @@ export interface SectorNeutralizationSummary {
   pooled_symbol_count: number
   pooled_share: number
   pooled_symbols: string[]
-}
-
-// What whole lots did to the target at the last rebalance that had one.
-export interface LotFitLast {
-  date: string
-  target_names: number
-  target_gross: number
-  below_lot_names: number
-  below_lot_weight: number
-  capital_full_fit: number
-  capital_fit_share: number
-}
-
-// The lot-fit readout of a backtest, as the backend writes it. Its averages cover the
-// rebalances whose target held a position; the others are counted in `idle_rebalances`.
-// It sits beside `metrics` rather than inside it because `metrics` holds numbers only.
-export interface LotFitSummary {
-  rebalances: number
-  idle_rebalances: number
-  fit_share: number
-  first_target_date: string | null
-  avg_target_names: number
-  avg_below_lot_names: number
-  avg_below_lot_weight: number
-  capital_fit_share_max: number
-  last: LotFitLast | null
 }
 
 export interface FactorEvalResponse {
