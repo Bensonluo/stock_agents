@@ -4,6 +4,8 @@
 // A field a row can predate is optional on the reader's side; a new field is added
 // at the end of the interface it belongs to. Re-exported from `quant-api.ts`.
 
+import type { PaperLotFit } from './lot-fit'
+
 export interface OMSPosition {
   symbol: string
   shares: number
@@ -187,6 +189,9 @@ export interface PaperCycleAccountReport {
   corporate_actions?: AppliedCorporateActionSummary[]
   corporate_actions_unavailable?: boolean
   signal_meta: Record<string, unknown>
+  // What whole lots kept out of the book when the cycle rebalanced the account. Null
+  // when nothing was measured; absent on a row the cycle only marked or that predates it.
+  lot_fit?: PaperLotFit | null
 }
 
 export interface PaperCycleResult {
@@ -261,4 +266,7 @@ export interface OMSRebalanceResponse {
   }>
   nav_snapshot: OMSNavSnapshot
   signal_meta: Record<string, unknown> | null
+  // What whole lots kept out of the book at this rebalance: null when nothing was
+  // measured, absent on a response written before the reading existed.
+  lot_fit?: PaperLotFit | null
 }

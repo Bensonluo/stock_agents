@@ -93,6 +93,16 @@ def lot_fit(
     )
 
 
+def lot_fit_block(fit: LotFit, *, equity: float, lot_size: int) -> dict[str, float | int]:
+    """``fit`` as one JSON block, with the equity and lot size it was measured at.
+
+    The two are stated beside the measurement because the same target reads
+    differently at another equity level or under another board lot, and a reading
+    taken at one rebalance is read later, when both may have changed.
+    """
+    return {"fit_share": FIT_SHARE, "lot_size": lot_size, "equity": equity, **fit.as_dict()}
+
+
 def lot_fit_summary(rows: Sequence[tuple[str, LotFit]]) -> dict[str, Any]:
     """Summarise the lot fit over the rebalances a simulation executed.
 

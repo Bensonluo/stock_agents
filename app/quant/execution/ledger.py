@@ -42,8 +42,9 @@ from app.quant.execution.models import (
     Position,
     RiskCheckResult,
 )
-from app.quant.execution.rebalancer import RebalanceConfig, plan_rebalance_orders
+from app.quant.execution.rebalancer import RebalanceConfig, plan_rebalance
 from app.quant.execution.risk_gate import PreTradeRiskGate
+from app.quant.portfolio.lot_fit import LotFit, lot_fit_block
 
 DEFAULT_QUANT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "quant_oms.db"
 
@@ -92,7 +93,12 @@ CREATE TABLE IF NOT EXISTS quant_nav_history (
 
 @dataclass(frozen=True)
 class RebalanceExecutionReport:
-    """Complete audit report of a single OMS rebalance run."""
+    """Complete audit report of a single OMS rebalance run.
+
+    ``lot_fit`` is the reading of what whole lots keep out of the book, taken
+    before trading at ``pre_equity`` under lots of ``lot_size`` shares. It is
+    ``None`` when nothing was measured.
+    """
 
     rebalance_id: str
     account_id: str
@@ -102,6 +108,15 @@ class RebalanceExecutionReport:
     rejected: list[RiskCheckResult]
     fills: list[FillRecord]
     nav_snapshot: NavSnapshot
+    lot_fit: LotFit | None
+    lot_size: int
+    pre_equity: float
+
+    def lot_fit_reading(self) -> dict[str, float | int] | None:
+        """``lot_fit`` as the block that goes on the wire, or ``None``."""
+        if self.lot_fit is None:
+            return None
+        return lot_fit_block(self.lot_fit, equity=self.pre_equity, lot_size=self.lot_size)
 
 
 class QuantLedger(MandateStore, CorporateActionStore, CycleRunStore):
@@ -646,7 +661,7 @@ class PaperOMS:
                 raise KeyError(f"Unknown account_id: {account_id!r}")
 
         pre_equity = account.equity_at_prices(prices)
-        planned = plan_rebalance_orders(
+        plan = plan_rebalance(
             account,
             target_weights,
             prices,
@@ -654,6 +669,7 @@ class PaperOMS:
             config=self.rebalance_config,
             as_of=as_of,
         )
+        planned = plan.orders
 
         existing_ids = self.ledger.list_client_order_ids(account_id)
         approved, results = self.risk_gate.evaluate_slate(
@@ -722,4 +738,7 @@ class PaperOMS:
             rejected=rejected,
             fills=fills,
             nav_snapshot=nav,
+            lot_fit=plan.lot_fit,
+            lot_size=plan.lot_size,
+            pre_equity=pre_equity,
         )

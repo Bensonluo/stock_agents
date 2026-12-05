@@ -18,7 +18,12 @@ from app.quant.execution.performance import (
     compute_paper_performance,
     resolve_account_benchmark,
 )
-from app.quant.execution.rebalancer import RebalanceConfig, plan_rebalance_orders
+from app.quant.execution.rebalancer import (
+    RebalanceConfig,
+    RebalancePlan,
+    plan_rebalance,
+    plan_rebalance_orders,
+)
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
 
 __all__ = [
@@ -37,8 +42,10 @@ __all__ = [
     "QuantLedger",
     "RebalanceConfig",
     "RebalanceExecutionReport",
+    "RebalancePlan",
     "RiskCheckResult",
     "compute_paper_performance",
+    "plan_rebalance",
     "plan_rebalance_orders",
     "resolve_account_benchmark",
 ]

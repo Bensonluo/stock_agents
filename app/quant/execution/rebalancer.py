@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import pandas as pd
 
 from app.quant.execution.models import OrderRequest, PortfolioAccount
+from app.quant.portfolio.lot_fit import LotFit, lot_fit
 from app.quant.portfolio.risk_overlay import apply_turnover_deadband
 
 
@@ -40,13 +41,45 @@ class RebalanceConfig:
             raise ValueError("cash_buffer_pct must be in [0, 1)")
 
 
+@dataclass(frozen=True)
+class RebalancePlan:
+    """An order slate, with the reading of what whole lots keep out of it.
+
+    ``lot_fit`` measures the target the slate was planned from: after the cash
+    buffer and the deadband were applied to it, at ``equity``, under lots of
+    ``lot_size`` shares. It is ``None`` when nothing was measured — the account
+    has no equity, or the target named positions and none of them had a price.
+    A target of cash alone is measured, and reads as no target name.
+    """
+
+    orders: list[OrderRequest]
+    lot_fit: LotFit | None
+    lot_size: int
+    equity: float
+
+
 def _floor_lots(shares: float, lot_size: int) -> int:
     if shares <= 0:
         return 0
     return int(shares // lot_size) * lot_size
 
 
-def plan_rebalance_orders(
+def _planned_target_lot_fit(
+    aligned_target: pd.Series, prices: Mapping[str, float], equity: float, *, lot_size: int
+) -> LotFit | None:
+    """Measure the target the slate is planned from, unless there is nothing to read.
+
+    ``lot_fit`` returns an empty reading both for a target of cash alone and for
+    a target none of whose names has a price. The second is not a target of cash
+    alone, so it gets no reading rather than one that would say it is.
+    """
+    fit = lot_fit(aligned_target, prices, equity, lot_size=lot_size)
+    if fit.target_names == 0 and bool((aligned_target > 0.0).any()):
+        return None
+    return fit
+
+
+def plan_rebalance(
     account: PortfolioAccount,
     target_weights: pd.Series | Mapping[str, float],
     prices: Mapping[str, float],
@@ -54,17 +87,18 @@ def plan_rebalance_orders(
     rebalance_id: str,
     config: RebalanceConfig | None = None,
     as_of: str | None = None,
-) -> list[OrderRequest]:
-    """Convert target portfolio weights into a deterministic sells-first order slate.
+) -> RebalancePlan:
+    """Convert target portfolio weights into a sells-first order slate and its lot fit.
 
-    Assigns stable idempotency keys ``{rebalance_id}:{side}:{symbol}`` so
-    re-running the same rebalance never double-submits orders.
+    The slate is deterministic. It assigns stable idempotency keys
+    ``{rebalance_id}:{side}:{symbol}``, so re-running the same rebalance never
+    double-submits orders.
     """
     cfg = config or RebalanceConfig()
     lot_size = cfg.lot_size if cfg.lot_size is not None else (100 if account.market == "cn" else 1)
     equity = account.equity_at_prices(prices)
     if equity <= 0.0:
-        return []
+        return RebalancePlan(orders=[], lot_fit=None, lot_size=lot_size, equity=equity)
 
     target_ser = pd.Series(target_weights, dtype=float).clip(lower=0.0)
     all_syms = sorted(set(target_ser.index.astype(str)) | set(account.positions.keys()))
@@ -93,6 +127,7 @@ def plan_rebalance_orders(
             max_gross=max_invested,
         )
 
+    fit = _planned_target_lot_fit(aligned_target, prices, equity, lot_size=lot_size)
     ts = as_of or datetime.now(UTC).isoformat()
     sells: list[OrderRequest] = []
     buys: list[OrderRequest] = []
@@ -140,4 +175,24 @@ def plan_rebalance_orders(
         else:
             buys.append(req)
 
-    return sells + buys
+    return RebalancePlan(orders=sells + buys, lot_fit=fit, lot_size=lot_size, equity=equity)
+
+
+def plan_rebalance_orders(
+    account: PortfolioAccount,
+    target_weights: pd.Series | Mapping[str, float],
+    prices: Mapping[str, float],
+    *,
+    rebalance_id: str,
+    config: RebalanceConfig | None = None,
+    as_of: str | None = None,
+) -> list[OrderRequest]:
+    """The order slate of :func:`plan_rebalance`, on its own."""
+    return plan_rebalance(
+        account,
+        target_weights,
+        prices,
+        rebalance_id=rebalance_id,
+        config=config,
+        as_of=as_of,
+    ).orders

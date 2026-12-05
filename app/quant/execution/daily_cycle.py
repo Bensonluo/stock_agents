@@ -345,6 +345,7 @@ async def _apply_rebalance(
         "drawdown": round(drawdown, 6),
         "drawdown_breach": drawdown >= mandate.max_drawdown_kill_switch - 1e-12,
         "signal_meta": {**signal_meta, "drawdown_scale": round(scale, 6)},
+        "lot_fit": outcome.lot_fit_reading(),
     }
 
 

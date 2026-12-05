@@ -5,6 +5,7 @@ import type {
   PaperCycleResult,
   PaperCycleStatusKind,
 } from '@/lib/quant-api'
+import { paperLotFitLine, readPaperLotFit } from '@/lib/lot-fit'
 import { cycleSummaryLine, describeCycleReason } from './automation-format'
 import { fmtMoney, fmtPct } from './format'
 
@@ -45,6 +46,8 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   if (report.fills > 0 || report.rejected > 0) {
     notes.push(`${report.fills} filled, ${report.rejected} blocked by the pre-trade risk gate`)
   }
+  const lotFit = paperLotFitLine(readPaperLotFit(report.lot_fit))
+  if (lotFit !== '') notes.push(lotFit)
   if (report.rebalance_trigger === 'mandate_saved') {
     notes.push('Built to match the saved mandate, outside its rebalance schedule.')
   }

@@ -535,6 +535,7 @@ async def rebalance_oms_account(
             ],
             "nav_snapshot": report.nav_snapshot,
             "signal_meta": signal_meta,
+            "lot_fit": report.lot_fit_reading(),
         }
     )
 
