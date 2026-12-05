@@ -108,6 +108,8 @@ class QuantBacktestRequest(UniverseSelection):
     # The two order rules a paper account trades under. Both are off unless asked for.
     min_trade_notional: float = Field(default=0.0, ge=0.0)
     cash_buffer_pct: float = Field(default=0.0, ge=0.0, lt=1.0)
+    # Fit each target to the equity before any order is drawn, under max_single_weight.
+    fit_target_to_capital: bool = Field(default=False)
 
 
 class WalkForwardRequest(UniverseSelection):
@@ -282,6 +284,7 @@ async def quant_backtest_endpoint(
             max_sector_weight=req.max_sector_weight,
             min_trade_notional=req.min_trade_notional,
             cash_buffer_pct=req.cash_buffer_pct,
+            fit_target_to_capital=req.fit_target_to_capital,
         )
         return {"data_meta": sanitize_json(data_meta), **result}
     except ValueError as exc:

@@ -12,6 +12,10 @@ metrics (``app.backtest.metrics.compute_metrics``), and git commit tracking
 - The order rules a paper account trades under, read from the module its
   planner reads them from (``app.quant.portfolio.trade_rules``): a minimum
   trade amount, a cash buffer and the turnover deadband.
+- An opt-in fit of each target to the equity that has to hold it, before any
+  order is drawn (``app.quant.portfolio.capital_fit``), so that a small book
+  holds the names its whole lots can carry and not the few with the cheapest
+  lots.
 """
 
 from __future__ import annotations
@@ -28,6 +32,12 @@ from app.backtest.manifest import current_commit
 from app.backtest.metrics import TRADING_DAYS_PER_YEAR, compute_metrics
 from app.quant.backtest.attribution import compute_cost_attribution, compute_sleeve_attribution
 from app.quant.data.panel import MarketPanel, RebalanceFreq
+from app.quant.portfolio.capital_fit import (
+    DEFAULT_MAX_WEIGHT,
+    CapitalFit,
+    capital_fit_summary,
+    fit_target_to_capital,
+)
 from app.quant.portfolio.lot_fit import LotFit, lot_fit, lot_fit_summary
 from app.quant.portfolio.risk_overlay import apply_turnover_deadband, drawdown_risk_scale
 from app.quant.portfolio.trade_rules import (
@@ -57,6 +67,13 @@ class PortfolioBacktestConfig:
     placed, unless it closes a position, and the buffer is held back as cash,
     the target being cut down to what is left. Both are off by default, which is
     the run a backtest had before they were taken.
+
+    ``fit_target_to_capital`` fits each rebalance's target to the equity it has
+    to be held at before any order is drawn: the names whose whole lots the
+    equity can carry are kept and scaled up to the gross the target asked for
+    (see ``capital_fit.py``). The fitted book keeps to ``fit_max_weight``, the
+    limit a paper desk holds a book to. Off by default, which is the run a
+    backtest had before the rule was taken.
     """
 
     initial_cash: float = 1_000_000.0
@@ -72,6 +89,8 @@ class PortfolioBacktestConfig:
     min_drawdown_exposure: float = 0.25
     min_trade_notional: float = 0.0
     cash_buffer_pct: float = 0.0
+    fit_target_to_capital: bool = False
+    fit_max_weight: float = DEFAULT_MAX_WEIGHT
 
     def __post_init__(self) -> None:
         if self.initial_cash <= 0:
@@ -84,6 +103,8 @@ class PortfolioBacktestConfig:
             raise ValueError("min_trade_notional must be non-negative")
         if not (0.0 <= self.cash_buffer_pct < 1.0):
             raise ValueError("cash_buffer_pct must be in [0, 1)")
+        if not (0.0 < self.fit_max_weight <= 1.0):
+            raise ValueError(f"fit_max_weight must be in (0, 1], got {self.fit_max_weight}")
 
 
 @dataclass(frozen=True)
@@ -105,6 +126,8 @@ class PortfolioBacktestResult:
     sleeve_attribution: dict[str, Any] | None = None
     # What whole lots did to the target at each executed rebalance; see lot_fit.py
     lot_fit: dict[str, Any] = field(default_factory=dict)
+    # What fitting each target to its equity kept, in the runs that asked for it
+    capital_fit: dict[str, Any] = field(default_factory=dict)
 
 
 def _resolve_defaults(
@@ -189,6 +212,7 @@ def run_portfolio_backtest(
     trades: list[dict[str, Any]] = []
     blocked_orders: list[dict[str, Any]] = []
     fit_rows: list[tuple[str, LotFit]] = []
+    capital_rows: list[tuple[str, CapitalFit]] = []
     total_cost = 0.0
     peak_equity = float(cfg.initial_cash)
 
@@ -224,10 +248,23 @@ def run_portfolio_backtest(
 
             cur_w = pd.Series((shares * open_px) / pre_equity, index=symbols, dtype=float)
             # The rules a paper desk applies to a target, in its order: the cash
-            # buffer cuts the target down, the deadband then keeps held positions
-            # where they are without carrying the book over what is left to invest.
+            # buffer cuts the target down, the fit keeps the names the equity can
+            # hold in lots at what is left to invest, and the deadband then keeps
+            # held positions where they are without carrying the book over it.
             max_invested = 1.0 - cfg.cash_buffer_pct
             raw_target = cap_gross(raw_target, max_invested)
+            open_prices = pd.Series(open_px, index=symbols, dtype=float)
+            if cfg.fit_target_to_capital:
+                raw_target, fitted = fit_target_to_capital(
+                    raw_target,
+                    open_prices,
+                    pre_equity,
+                    lot_size=lot_size,
+                    min_trade_notional=cfg.min_trade_notional,
+                    max_gross=max_invested,
+                    max_weight=cfg.fit_max_weight,
+                )
+                capital_rows.append((dt_str, fitted))
             if cfg.turnover_deadband > 0.0:
                 raw_target = apply_turnover_deadband(
                     raw_target, cur_w, threshold=cfg.turnover_deadband, max_gross=max_invested
@@ -238,7 +275,7 @@ def run_portfolio_backtest(
                     dt_str,
                     lot_fit(
                         raw_target,
-                        pd.Series(open_px, index=symbols, dtype=float),
+                        open_prices,
                         pre_equity,
                         lot_size=lot_size,
                         min_trade_notional=cfg.min_trade_notional,
@@ -551,6 +588,8 @@ def run_portfolio_backtest(
             "turnover_deadband": cfg.turnover_deadband,
             "min_trade_notional": cfg.min_trade_notional,
             "cash_buffer_pct": cfg.cash_buffer_pct,
+            "fit_target_to_capital": cfg.fit_target_to_capital,
+            "fit_max_weight": cfg.fit_max_weight,
         },
         "params": params or {},
         "configs_tested": configs_tested,
@@ -567,6 +606,9 @@ def run_portfolio_backtest(
         blocked_orders=blocked_orders,
         metrics=metrics,
         lot_fit=lot_fit_summary(fit_rows),
+        capital_fit=capital_fit_summary(
+            capital_rows, applied=cfg.fit_target_to_capital, max_weight=cfg.fit_max_weight
+        ),
         cost_attribution=cost_attr,
         manifest=manifest,
     )
@@ -629,4 +671,5 @@ def backtest_multi_strategy(
         sleeve_returns=ms.sleeve_returns,
         sleeve_attribution=sleeve_attr,
         lot_fit=base.lot_fit,
+        capital_fit=base.capital_fit,
     )

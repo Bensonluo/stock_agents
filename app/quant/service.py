@@ -395,12 +395,17 @@ def run_backtest_on_panel(
     max_sector_weight: float | None = 0.40,
     min_trade_notional: float = 0.0,
     cash_buffer_pct: float = 0.0,
+    fit_target_to_capital: bool = False,
 ) -> dict[str, Any]:
     """Run causal multi-strategy backtest and format a bounded JSON response.
 
     ``min_trade_notional`` and ``cash_buffer_pct`` are the two order rules a
     paper account trades under. Both default to off: a request that does not
     name them gets the run it had before they were taken.
+
+    ``fit_target_to_capital`` fits each target to the equity that has to hold
+    it before any order is drawn, and the fitted book keeps to the request's
+    own ``max_single_weight``. It is off by default too.
     """
     allocator = build_allocator(
         strategy_ids,
@@ -418,6 +423,8 @@ def run_backtest_on_panel(
         hard_drawdown=hard_drawdown,
         min_trade_notional=min_trade_notional,
         cash_buffer_pct=cash_buffer_pct,
+        fit_target_to_capital=fit_target_to_capital,
+        fit_max_weight=max_single_weight,
     )
     res = backtest_multi_strategy(panel, allocator, rebalance_freq=rebalance_freq, config=bt_cfg)
 
@@ -488,6 +495,7 @@ def run_backtest_on_panel(
             "manifest": res.manifest,
             "sector_neutralization": sector_summary,
             "lot_fit": res.lot_fit,
+            "capital_fit": res.capital_fit,
         }
     )
 

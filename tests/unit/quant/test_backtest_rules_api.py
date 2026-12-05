@@ -1,10 +1,12 @@
-"""The two paper order rules as a backtest request asks for them.
+"""The paper order rules as a backtest request asks for them.
 
 ``/api/quant/backtest`` takes ``min_trade_notional`` and ``cash_buffer_pct``,
-the rules a paper account trades under. The tests here send both through the
-endpoint and read what comes back: the manifest names the rules the run was
-held to, the lot-fit reading counts the names the minimum kept out, and an
-order the minimum holds back comes back as a blocked row that names the rule.
+the rules a paper account trades under, and ``fit_target_to_capital``, the fit
+of each target to the equity before any order is drawn. The tests here send
+them through the endpoint and read what comes back: the manifest names the
+rules the run was held to, the lot-fit reading counts the names the minimum
+kept out, an order the minimum holds back comes back as a blocked row that
+names the rule, and the capital-fit reading says what the fit kept.
 
 The panel is built here and the loader and the ledger are replaced, so no test
 leaves the machine.
@@ -25,6 +27,8 @@ from app.quant.execution.ledger import QuantLedger
 ENDPOINT = "/api/quant/backtest"
 UNIVERSE = "synthetic_twelve"
 CASH = 100_000
+# A book small enough that whole lots leave names of the panel out.
+SMALL = 20_000
 # The rules a paper account trades under; ``RebalanceConfig`` holds the same two.
 PAPER_RULES = {"min_trade_notional": 500.0, "cash_buffer_pct": 0.01}
 
@@ -138,3 +142,44 @@ class TestTheRulesAsARequestStatesThem:
         resp = client.post(ENDPOINT, json={"universe": UNIVERSE, "initial_cash": CASH, **rule})
 
         assert resp.status_code == 422
+
+
+class TestTheFitAsARequestAsksForIt:
+    """The fit of a target to its equity, off unless a request asks for it."""
+
+    def test_a_request_that_does_not_ask_for_the_fit_says_it_did_not_run(self, client):
+        body = _post(client)
+
+        assert body["capital_fit"] == {"applied": False}
+        assert body["manifest"]["config"]["fit_target_to_capital"] is False
+        assert body["manifest"]["config"]["fit_max_weight"] == 0.25
+
+    def test_the_fit_reaches_the_manifest_and_the_reading(self, client):
+        # At 20,000 a book of twelve names asks for less than a lot of many of
+        # them, so the fit has names to pass over and scales the rest up.
+        unfitted = _post(client, initial_cash=SMALL)
+        body = _post(client, initial_cash=SMALL, fit_target_to_capital=True)
+
+        config = body["manifest"]["config"]
+        assert config["fit_target_to_capital"] is True
+        assert config["fit_max_weight"] == 0.25
+        reading = body["capital_fit"]
+        assert reading["applied"] is True
+        assert reading["max_weight"] == 0.25
+        assert reading["rebalances"] == body["lot_fit"]["rebalances"] >= 1
+        assert reading["avg_kept_share"] < 1.0
+        assert reading["avg_scale"] > 1.0
+        # The lot-fit reading is taken on the fitted book, which leaves no name out.
+        last = body["lot_fit"]["last"]
+        assert last["target_names"] == reading["last"]["kept_names"]
+        assert last["below_lot_names"] == 0
+        assert body["lot_fit"]["avg_below_lot_names"] == 0.0
+        # The same request without the fit left names below their lot.
+        assert unfitted["capital_fit"] == {"applied": False}
+        assert unfitted["lot_fit"]["avg_below_lot_names"] > 0.0
+
+    def test_the_fit_keeps_to_the_cap_the_request_names(self, client):
+        body = _post(client, initial_cash=SMALL, fit_target_to_capital=True, max_single_weight=0.10)
+
+        assert body["manifest"]["config"]["fit_max_weight"] == 0.10
+        assert body["capital_fit"]["max_weight"] == 0.10
