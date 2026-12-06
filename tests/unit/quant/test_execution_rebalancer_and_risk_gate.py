@@ -53,6 +53,7 @@ class TestRebalancer:
                 min_trade_notional=500.0,
                 turnover_deadband=0.01,
                 cash_buffer_pct=0.01,
+                fit_target_to_capital=False,
             ),
         )
 
@@ -75,7 +76,12 @@ class TestRebalancer:
             target,
             prices,
             rebalance_id="cn-reb-1",
-            config=RebalanceConfig(lot_size=100, min_trade_notional=1000.0, turnover_deadband=0.0),
+            config=RebalanceConfig(
+                lot_size=100,
+                min_trade_notional=1000.0,
+                turnover_deadband=0.0,
+                fit_target_to_capital=False,
+            ),
         )
         assert len(orders) == 1
         assert orders[0].symbol == "600000"
@@ -102,7 +108,12 @@ class TestRebalancer:
             target,
             prices,
             rebalance_id="broad-1",
-            config=RebalanceConfig(lot_size=1, min_trade_notional=0.0, turnover_deadband=0.005),
+            config=RebalanceConfig(
+                lot_size=1,
+                min_trade_notional=0.0,
+                turnover_deadband=0.005,
+                fit_target_to_capital=False,
+            ),
         )
 
         assert [(o.side, o.symbol, o.shares) for o in orders] == [

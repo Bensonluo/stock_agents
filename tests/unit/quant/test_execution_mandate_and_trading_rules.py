@@ -19,8 +19,12 @@ from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
 
 
 def _cn_oms(ledger: QuantLedger, **rebalance_kwargs) -> PaperOMS:
-    """CN paper OMS with zero friction; an explicit config is passed only when asked for."""
-    config = RebalanceConfig(**rebalance_kwargs) if rebalance_kwargs else None
+    """CN paper OMS with zero friction, planning on the target as written.
+
+    The capital fit stays off so that the lot, lock and turnover rules are read
+    on the weights the test hands in.
+    """
+    config = RebalanceConfig(fit_target_to_capital=False, **rebalance_kwargs)
     return PaperOMS(
         ledger=ledger,
         broker=PaperBroker(cost_model=ZERO),
@@ -64,7 +68,7 @@ class TestBoardLotFidelity:
             risk_gate=PreTradeRiskGate(
                 PreTradeRiskLimits(max_single_weight=0.50, max_single_order_pct=0.50)
             ),
-            rebalance_config=RebalanceConfig(turnover_deadband=0.0),
+            rebalance_config=RebalanceConfig(turnover_deadband=0.0, fit_target_to_capital=False),
         )
 
         report = oms.rebalance_to_weights(

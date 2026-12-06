@@ -86,7 +86,8 @@ export interface PaperMandate {
   max_drawdown_kill_switch: number
   turnover_deadband: number
   // Fit each target to the account's equity before any order is drawn. Optional on the
-  // reader's side: a mandate stored before the rule existed carries none, and reads as off.
+  // reader's side: a mandate stored before the rule existed carries none, and reads as
+  // the desk's default.
   fit_target_to_capital?: boolean
 }
 
@@ -257,7 +258,7 @@ export interface OMSRebalanceRequest {
   target_weights?: Record<string, number>
   prices?: Record<string, number>
   // Fit the target to the account's equity before any order is drawn. Left out, the
-  // target is planned as written, as every rebalance was before the rule.
+  // desk fits the target; false plans on it as written.
   fit_target_to_capital?: boolean
 }
 

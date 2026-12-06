@@ -19,6 +19,7 @@ from app.quant.execution.daily_cycle import (
 )
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.mandate import PaperMandate
+from app.quant.execution.rebalancer import RebalanceConfig
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
 
 # 2026-12-01 (Tue) follows 2026-11-30 (Mon, last November bar): a monthly execution day.
@@ -66,7 +67,10 @@ async def _no_marks(symbols, **kwargs):
 
 
 def _seed_oms(ledger: QuantLedger) -> PaperOMS:
-    """Permissive OMS used only to arrange opening positions before a cycle runs."""
+    """Permissive OMS used only to arrange opening positions before a cycle runs.
+
+    It plans on the target as written, so that a test decides the opening book.
+    """
     return PaperOMS(
         ledger=ledger,
         risk_gate=PreTradeRiskGate(
@@ -77,6 +81,7 @@ def _seed_oms(ledger: QuantLedger) -> PaperOMS:
                 max_drawdown_kill_switch=1.0,
             )
         ),
+        rebalance_config=RebalanceConfig(fit_target_to_capital=False),
     )
 
 
@@ -451,7 +456,11 @@ class TestDailyCycle:
         outputs = []
         for name, kill in (("floored", 0.60), ("breach", 0.20)):
             ledger = QuantLedger(db_path=tmp_path / f"{name}.db")
-            _account(ledger, name, replace(_MANDATE, max_drawdown_kill_switch=kill))
+            _account(
+                ledger,
+                name,
+                replace(_MANDATE, max_drawdown_kill_switch=kill, fit_target_to_capital=False),
+            )
             oms = _seed_oms(ledger)
             oms.rebalance_to_weights(
                 name, {"AAPL": 0.95}, {"AAPL": top}, rebalance_id="seed", as_of="2026-11-19"

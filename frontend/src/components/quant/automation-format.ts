@@ -57,7 +57,7 @@ const EMPTY_MANDATE_FORM: Omit<MandateFormState, 'strategies'> = {
   maxSectorWeight: '0.40',
   maxDrawdownKillSwitch: '0.20',
   turnoverDeadband: '0.005',
-  fitTargetToCapital: false,
+  fitTargetToCapital: true,
 }
 
 export function formFromMandate(mandate: PaperMandate | null, catalog: QuantCatalog): MandateFormState {
@@ -81,8 +81,9 @@ export function formFromMandate(mandate: PaperMandate | null, catalog: QuantCata
     maxSectorWeight: fieldText(mandate.max_sector_weight),
     maxDrawdownKillSwitch: fieldText(mandate.max_drawdown_kill_switch),
     turnoverDeadband: fieldText(mandate.turnover_deadband),
-    // A mandate stored before the rule existed carries no switch, and reads as off.
-    fitTargetToCapital: mandate.fit_target_to_capital ?? false,
+    // A mandate stored before the rule existed carries no switch, and reads as the
+    // desk's default.
+    fitTargetToCapital: mandate.fit_target_to_capital ?? true,
   }
 }
 

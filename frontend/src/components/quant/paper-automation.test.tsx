@@ -109,7 +109,7 @@ const savedMandate: PaperMandate = {
   max_sector_weight: 0.4,
   max_drawdown_kill_switch: 0.2,
   turnover_deadband: 0.005,
-  fit_target_to_capital: false,
+  fit_target_to_capital: true,
 }
 
 function detailWith(mandate: PaperMandate | null): OMSAccountDetail {
@@ -464,30 +464,36 @@ describe('PaperAutomationCard', () => {
     echoMandate()
     renderCard()
     await ready()
-    expect(screen.getByLabelText('Fit Target To Capital')).not.toBeChecked()
+    expect(screen.getByLabelText('Fit Target To Capital')).toBeChecked()
 
     fireEvent.change(screen.getByLabelText('Mandate Universe'), { target: { value: 'us_core_leaders' } })
     fireEvent.click(screen.getByLabelText('Fit Target To Capital'))
     fireEvent.click(screen.getByRole('button', { name: /Save Mandate/ }))
 
     await waitFor(() =>
-      expect(mocks.setMandate).toHaveBeenCalledWith('desk-us-1', { ...savedMandate, fit_target_to_capital: true })
+      expect(mocks.setMandate).toHaveBeenCalledWith('desk-us-1', { ...savedMandate, fit_target_to_capital: false })
     )
-    expect(await screen.findByLabelText('Fit Target To Capital')).toBeChecked()
+    expect(await screen.findByLabelText('Fit Target To Capital')).not.toBeChecked()
   })
 
-  it('shows the capital fit switch as a stored mandate has it', async () => {
+  it('shows the capital fit switch on for a stored mandate that asks for it', async () => {
     renderCard(detailWith({ ...savedMandate, fit_target_to_capital: true }))
 
     expect(await screen.findByLabelText('Fit Target To Capital')).toBeChecked()
   })
 
-  it('shows the capital fit switch off for a mandate stored before it existed', async () => {
+  it('shows the capital fit switch off for a stored mandate that turned it off', async () => {
+    renderCard(detailWith({ ...savedMandate, fit_target_to_capital: false }))
+
+    expect(await screen.findByLabelText('Fit Target To Capital')).not.toBeChecked()
+  })
+
+  it('shows the capital fit switch as the desk default for a mandate stored before it existed', async () => {
     // A mandate stored before the capital fit existed: no switch on the row.
     const { fit_target_to_capital, ...beforeTheSwitch } = savedMandate
     renderCard(detailWith(beforeTheSwitch))
 
-    expect(await screen.findByLabelText('Fit Target To Capital')).not.toBeChecked()
+    expect(await screen.findByLabelText('Fit Target To Capital')).toBeChecked()
   })
 
   it('switches to a typed-in symbol list and shows what the server stored', async () => {

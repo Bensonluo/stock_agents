@@ -121,7 +121,10 @@ class TestQuantLedgerAndPaperOMS:
                 PreTradeRiskLimits(max_single_weight=0.50, max_single_order_pct=0.50)
             ),
             rebalance_config=RebalanceConfig(
-                lot_size=1, turnover_deadband=0.0, cash_buffer_pct=0.02
+                lot_size=1,
+                turnover_deadband=0.0,
+                cash_buffer_pct=0.02,
+                fit_target_to_capital=False,
             ),
         )
 

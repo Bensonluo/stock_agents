@@ -42,14 +42,15 @@ class RebalanceConfig:
     per lot it needs, the ones the equity can hold are kept and scaled up to the
     target's gross, and the others leave their weight to them. The fit runs after
     the cash buffer and before the deadband. ``fit_max_weight`` is the weight a
-    kept name is cut to where the scaling takes it past it.
+    kept name is cut to where the scaling takes it past it. The paper desk fits by
+    default; ``fit_target_to_capital=False`` plans on the target as written.
     """
 
     lot_size: int | None = None
     min_trade_notional: float = 500.0
     turnover_deadband: float = 0.005
     cash_buffer_pct: float = 0.01
-    fit_target_to_capital: bool = False
+    fit_target_to_capital: bool = True
     fit_max_weight: float = DEFAULT_MAX_WEIGHT
 
     def __post_init__(self) -> None:

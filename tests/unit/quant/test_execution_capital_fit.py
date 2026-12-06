@@ -134,16 +134,19 @@ async def _cycle(ledger: QuantLedger, panel, now: datetime) -> dict:
 
 
 class TestRebalancePlan:
-    def test_a_config_that_does_not_ask_for_the_fit_plans_the_book_it_had(self):
-        assert RebalanceConfig().fit_target_to_capital is False
+    def test_the_desk_fits_the_target_unless_the_config_turns_the_fit_off(self):
+        assert RebalanceConfig().fit_target_to_capital is True
         assert RebalanceConfig().fit_max_weight == DEFAULT_MAX_WEIGHT == 0.25
 
-        plan = _plan(_account(SMALL), TEN_AT_ONE, AT_TEN)
+        fitted = _plan(_account(SMALL), TEN_AT_ONE, AT_TEN)
+        unfitted = _plan(_account(SMALL), TEN_AT_ONE, AT_TEN, fit_target_to_capital=False)
 
-        assert plan.orders == []
-        assert plan.capital_fit is None
-        assert plan.lot_fit is not None
-        assert plan.lot_fit.below_lot_names == 10
+        assert _slate(fitted) == TWO_LOTS
+        assert _reading(fitted) == pytest.approx(FITTED)
+        assert unfitted.orders == []
+        assert unfitted.capital_fit is None
+        assert unfitted.lot_fit is not None
+        assert unfitted.lot_fit.below_lot_names == 10
 
     def test_the_fit_keeps_the_names_the_equity_can_hold_and_the_slate_buys_them(self):
         # Z carries a weight and has no price, so it is not a name of the book.
@@ -202,8 +205,8 @@ class TestRebalancePlan:
         account = _account(200_000.0, positions=held, spent=1_040.0)
         target, prices = {"A": 0.196, "B": 0.004}, {"A": 200.0, "B": 10.4}
 
-        unfitted = _plan(account, target, prices)
-        fitted = _fitted(account, target, prices)
+        unfitted = _plan(account, target, prices, fit_target_to_capital=False)
+        fitted = _plan(account, target, prices)
 
         assert _slate(unfitted) == [("buy", "A", 100)]
         assert unfitted.capital_fit is None
@@ -285,9 +288,8 @@ class TestExecutionReport:
     def test_report_carries_the_fit_with_what_it_was_measured_at(self, tmp_path):
         ledger = QuantLedger(db_path=tmp_path / "oms.db")
         ledger.create_account("desk-1", "Desk", initial_cash=SMALL, market="cn")
-        oms = PaperOMS(ledger=ledger, rebalance_config=RebalanceConfig(fit_target_to_capital=True))
 
-        report = oms.rebalance_to_weights(
+        report = PaperOMS(ledger=ledger).rebalance_to_weights(
             "desk-1", TEN_AT_ONE, AT_TEN, rebalance_id="reb-1", as_of="2026-12-04"
         )
 
@@ -297,11 +299,12 @@ class TestExecutionReport:
         assert report.capital_fit_reading() == pytest.approx(FITTED_BLOCK)
         assert sorted(ledger.get_account("desk-1").positions) == ["N0", "N1"]
 
-    def test_a_desk_whose_config_does_not_ask_for_the_fit_states_none(self, tmp_path):
+    def test_a_desk_whose_config_turns_the_fit_off_states_none(self, tmp_path):
         ledger = QuantLedger(db_path=tmp_path / "oms.db")
         ledger.create_account("desk-1", "Desk", initial_cash=SMALL, market="cn")
+        oms = PaperOMS(ledger=ledger, rebalance_config=RebalanceConfig(fit_target_to_capital=False))
 
-        report = PaperOMS(ledger=ledger).rebalance_to_weights(
+        report = oms.rebalance_to_weights(
             "desk-1", TEN_AT_ONE, AT_TEN, rebalance_id="reb-1", as_of="2026-12-04"
         )
 
@@ -379,10 +382,20 @@ class TestRebalanceEndpoint:
         assert response.status_code == 200
         return response.json()
 
-    def test_a_request_that_does_not_ask_for_the_fit_states_no_reading(self, client):
+    def test_a_request_that_names_no_switch_is_fitted(self, client):
         self._create_account(client, "cn-1")
 
         body = self._rebalance(client, "cn-1")
+
+        assert len(body["fills"]) == 2
+        assert body["rejected"] == []
+        assert body["capital_fit"] == pytest.approx(FITTED_BLOCK)
+        assert body["lot_fit"]["below_lot_names"] == 0
+
+    def test_a_request_that_turns_the_fit_off_states_no_reading(self, client):
+        self._create_account(client, "cn-1")
+
+        body = self._rebalance(client, "cn-1", fit_target_to_capital=False)
 
         assert body["fills"] == []
         assert body["capital_fit"] is None
@@ -408,15 +421,15 @@ class TestRebalanceEndpoint:
 
 
 class TestTheMandate:
-    def test_a_mandate_does_not_ask_for_the_fit_unless_it_says_so(self):
-        assert _MANDATE.fit_target_to_capital is False
-        assert _MANDATE.to_dict()["fit_target_to_capital"] is False
+    def test_a_mandate_asks_for_the_fit_unless_it_says_otherwise(self):
+        assert _MANDATE.fit_target_to_capital is True
+        assert _MANDATE.to_dict()["fit_target_to_capital"] is True
         plain = PaperMandate.from_dict({"universe": "us_core_leaders"})
-        assert plain.fit_target_to_capital is False
-        asked = PaperMandate.from_dict(
-            {"universe": "us_core_leaders", "fit_target_to_capital": True}
+        assert plain.fit_target_to_capital is True
+        off = PaperMandate.from_dict(
+            {"universe": "us_core_leaders", "fit_target_to_capital": False}
         )
-        assert asked.fit_target_to_capital is True
+        assert off.fit_target_to_capital is False
 
     def test_a_mandate_saved_before_the_field_existed_is_still_recognised(self, tmp_path):
         ledger = QuantLedger(db_path=tmp_path / "legacy.db")
@@ -438,7 +451,8 @@ class TestTheMandate:
         stored = ledger.get_mandate("old-1")
 
         assert stored is not None
-        assert stored.fit_target_to_capital is False
+        # The row carries no switch, so it reads as the desk's default.
+        assert stored.fit_target_to_capital is True
         assert ledger.needs_build("old-1") is True
         # The mandate as the code holds it today is the one the older row stores.
         assert ledger.clear_pending_build("old-1", _MANDATE) is True
@@ -483,7 +497,13 @@ class TestMandateEndpoint:
         plain = client.put(url, json={"universe": "us_core_leaders"})
 
         assert plain.status_code == 200
-        assert plain.json()["mandate"]["fit_target_to_capital"] is False
+        assert plain.json()["mandate"]["fit_target_to_capital"] is True
+
+        off = client.put(url, json={"universe": "us_core_leaders", "fit_target_to_capital": False})
+
+        assert off.status_code == 200
+        assert off.json()["mandate"]["fit_target_to_capital"] is False
+        assert client.get(ACCOUNT_URL).json()["mandate"]["fit_target_to_capital"] is False
 
 
 class TestDailyCycle:
@@ -530,13 +550,30 @@ class TestDailyCycle:
         assert 0 <= reading["kept_names"] <= reading["target_names"]
 
     @pytest.mark.asyncio
-    async def test_a_cycle_under_a_mandate_that_does_not_ask_for_the_fit_states_none(
+    async def test_a_cycle_under_a_mandate_that_names_no_switch_states_what_the_fit_kept(
+        self, tmp_path, make_panel
+    ):
+        panel = make_panel(end=DUE_DAY, market="cn")
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        ledger.create_account("desk-1", "Desk", initial_cash=60_000.0, market="cn")
+        ledger.set_mandate("desk-1", _MANDATE)
+
+        report = await _cycle(ledger, panel, datetime(2026, 12, 1, 16, 0))
+
+        assert report["status"] == "rebalanced"
+        reading = report["capital_fit"]
+        assert reading["lot_size"] == 100
+        assert reading["max_weight"] == 0.25
+        assert 0 <= reading["kept_names"] <= reading["target_names"]
+
+    @pytest.mark.asyncio
+    async def test_a_cycle_under_a_mandate_that_turns_the_fit_off_states_none(
         self, tmp_path, make_panel
     ):
         panel = make_panel(end=DUE_DAY, market="cn")
         ledger = QuantLedger(db_path=tmp_path / "cycle.db")
         ledger.create_account("small-1", "Desk small", initial_cash=20_000.0, market="cn")
-        ledger.set_mandate("small-1", _MANDATE)
+        ledger.set_mandate("small-1", replace(_MANDATE, fit_target_to_capital=False))
 
         report = await _cycle(ledger, panel, datetime(2026, 12, 1, 16, 0))
 

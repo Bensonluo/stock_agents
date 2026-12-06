@@ -126,6 +126,7 @@ class TestMinimumReading:
                     min_trade_notional=MINIMUM,
                     turnover_deadband=0.0,
                     cash_buffer_pct=0.0,
+                    fit_target_to_capital=False,
                 ),
             )
 
@@ -175,7 +176,7 @@ class TestPlannerReading:
             {"A": 0.003, "B": 0.02},
             {"A": 1.0, "B": 10.0},
             rebalance_id="r",
-            config=RebalanceConfig(min_trade_notional=MINIMUM),
+            config=RebalanceConfig(min_trade_notional=MINIMUM, fit_target_to_capital=False),
         )
 
         assert orders(plan) == [("buy", "B", 200)]
@@ -184,20 +185,26 @@ class TestPlannerReading:
         assert plan.lot_fit.below_min_names == 1
         assert plan.lot_fit.below_min_weight == pytest.approx(0.003)
 
-    def test_the_default_config_reads_the_minimum_it_holds_the_slate_to(self):
+    def test_the_desk_minimum_is_read_back_by_the_slate_it_held_to(self):
         # 300 of a name at 1.0 is three lots, worth less than the 500 a paper
-        # order meets by default.
+        # order meets by default. The fit is off on both plans, so the minimum
+        # is the only rule that differs between them.
         with_default = plan_rebalance(
-            cash_account(100_000.0), {"A": 0.003}, {"A": 1.0}, rebalance_id="r"
+            cash_account(100_000.0),
+            {"A": 0.003},
+            {"A": 1.0},
+            rebalance_id="r",
+            config=RebalanceConfig(fit_target_to_capital=False),
         )
         without_minimum = plan_rebalance(
             cash_account(100_000.0),
             {"A": 0.003},
             {"A": 1.0},
             rebalance_id="r",
-            config=RebalanceConfig(min_trade_notional=0.0),
+            config=RebalanceConfig(min_trade_notional=0.0, fit_target_to_capital=False),
         )
 
+        assert RebalanceConfig().min_trade_notional == MINIMUM
         assert orders(with_default) == []
         assert with_default.lot_fit is not None
         assert (with_default.lot_fit.min_trade_notional, with_default.lot_fit.below_min_names) == (
@@ -216,14 +223,14 @@ class TestPlannerReading:
             {"A": 1.0},
             {"A": 1.0},
             rebalance_id="r",
-            config=RebalanceConfig(cash_buffer_pct=0.5),
+            config=RebalanceConfig(cash_buffer_pct=0.5, fit_target_to_capital=False),
         )
         without_buffer = plan_rebalance(
             cash_account(999.0),
             {"A": 1.0},
             {"A": 1.0},
             rebalance_id="r",
-            config=RebalanceConfig(cash_buffer_pct=0.0),
+            config=RebalanceConfig(cash_buffer_pct=0.0, fit_target_to_capital=False),
         )
 
         assert orders(with_buffer) == []

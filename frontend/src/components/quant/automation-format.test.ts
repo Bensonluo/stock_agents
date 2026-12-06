@@ -106,12 +106,13 @@ describe('mandate form state', () => {
       maxSectorWeight: '0.40',
       maxDrawdownKillSwitch: '0.20',
       turnoverDeadband: '0.005',
-      fitTargetToCapital: false,
+      fitTargetToCapital: true,
     })
   })
 
   it('reflects a stored custom-symbol mandate, with an unset limit shown as an empty field', () => {
-    // The mandate was stored before the capital fit existed: its switch reads as off.
+    // The mandate was stored before the capital fit existed: its switch reads as the
+    // desk's default.
     const form = formFromMandate(storedMandate, catalog)
 
     expect(form).toMatchObject({
@@ -130,7 +131,7 @@ describe('mandate form state', () => {
       maxSectorWeight: '',
       maxDrawdownKillSwitch: '0.15',
       turnoverDeadband: '0.01',
-      fitTargetToCapital: false,
+      fitTargetToCapital: true,
     })
   })
 })
@@ -156,18 +157,23 @@ describe('mandateRequestFromForm', () => {
         max_sector_weight: null,
         max_drawdown_kill_switch: 0.15,
         turnover_deadband: 0.01,
-        fit_target_to_capital: false,
+        fit_target_to_capital: true,
       },
     })
   })
 
   it('sends the capital fit as a mandate has it saved', () => {
     const savedOn: PaperMandate = { ...storedMandate, fit_target_to_capital: true }
+    const savedOff: PaperMandate = { ...storedMandate, fit_target_to_capital: false }
 
     expect(formFromMandate(savedOn, catalog).fitTargetToCapital).toBe(true)
     expect(requestOf(formFromMandate(savedOn, catalog)).fit_target_to_capital).toBe(true)
-    // Ticked on a form that started from no mandate, the switch reaches the request.
-    expect(requestOf(withForm({ fitTargetToCapital: true })).fit_target_to_capital).toBe(true)
+    expect(formFromMandate(savedOff, catalog).fitTargetToCapital).toBe(false)
+    expect(requestOf(formFromMandate(savedOff, catalog)).fit_target_to_capital).toBe(false)
+    // A form that started from no mandate asks for the fit, as the desk does.
+    expect(requestOf(withForm({})).fit_target_to_capital).toBe(true)
+    // Unticked on that form, the switch reaches the request.
+    expect(requestOf(withForm({ fitTargetToCapital: false })).fit_target_to_capital).toBe(false)
   })
 
   it('sends a preset universe with an empty symbol list', () => {

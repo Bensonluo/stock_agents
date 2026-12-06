@@ -147,7 +147,12 @@ class TestLeftOutByMinimum:
             {SYMBOL: 0.0044},
             {SYMBOL: 1.9},
             rebalance_id="reb-5",
-            config=RebalanceConfig(lot_size=100, turnover_deadband=0.0, cash_buffer_pct=0.0),
+            config=RebalanceConfig(
+                lot_size=100,
+                turnover_deadband=0.0,
+                cash_buffer_pct=0.0,
+                fit_target_to_capital=False,
+            ),
         )
 
         assert orders(plan) == []
@@ -216,7 +221,12 @@ class TestPlannerTrimRule:
         # One lot of a name at 50.0 is worth 5,000, so the minimum of 500 does
         # not hold a one-lot sale back. Measured before the tolerance: 182 of
         # the 1,000 capital levels of the sweep sold one.
-        config = RebalanceConfig(lot_size=100, min_trade_notional=500.0, turnover_deadband=0.005)
+        config = RebalanceConfig(
+            lot_size=100,
+            min_trade_notional=500.0,
+            turnover_deadband=0.005,
+            fit_target_to_capital=False,
+        )
         ordered_at = []
 
         for cash in HELD_SWEEP:
@@ -240,7 +250,12 @@ class TestPlannerTrimRule:
         # the name as below one lot at 179 levels.
         panel = flat_cn_panel({SYMBOL: [2.0] * 3})
         schedule = {0: {SYMBOL: 0.002}, 1: {SYMBOL: 0.002}}
-        config = RebalanceConfig(lot_size=100, min_trade_notional=500.0, turnover_deadband=0.005)
+        config = RebalanceConfig(
+            lot_size=100,
+            min_trade_notional=500.0,
+            turnover_deadband=0.005,
+            fit_target_to_capital=False,
+        )
         closed_at: list[float] = []
         ordered_at: list[float] = []
         misread_at: list[float] = []

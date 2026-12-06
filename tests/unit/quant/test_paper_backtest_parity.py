@@ -24,9 +24,10 @@ The desk's gate keeps its own rules — a price collar, single-order and
 single-weight caps, a turnover cap — and the books here stay inside them: every
 test reads what the desk rejected.
 
-The capital fit (``capital_fit.py``) is read by both paths too, and off on both
-unless asked for. ``TestTheFitOnBothPaths`` hands the two the same rule set with
-it on.
+The capital fit (``capital_fit.py``) is read by both paths too: a backtest does
+not fit unless asked for, and the paper desk fits unless turned off.
+``TestTheFitOnBothPaths`` hands the two the same rule set with it on, and
+``TestStatedDifferences`` states what the desk's own default comes to.
 """
 
 from __future__ import annotations
@@ -544,14 +545,15 @@ class TestStatedDifferences:
         assert desk == engine == [[("600519", "buy", 9_900)]]
 
     def test_the_two_paths_do_not_start_from_the_same_rules(self, tmp_path):
-        # A backtest request keeps the run it had: no minimum trade amount and no
-        # cash buffer. A paper account starts from a minimum of 500 and a buffer
-        # of 1 %, so it leaves out the two orders a backtest places.
+        # A backtest request keeps the run it had: no minimum trade amount, no cash
+        # buffer and no capital fit. A paper account fits its target by default,
+        # on top of a minimum of 500 and a buffer of 1 %, so its first slate is the
+        # fitted one and a backtest places the two orders the minimum leaves out.
         desk, rejections = paper_slates(tmp_path, 100_000.0)
         engine, _ = engine_slates(cash=100_000.0, deadband=0.01, minimum=0.0, buffer=0.0)
 
         assert rejections == [[], [], []]
-        assert desk[0] == HAND_COMPUTED[0]
+        assert desk[0] == FITTED_BY_HAND
         assert engine[0] == sorted(
             [*HAND_COMPUTED[0], ("000001", "buy", 100), ("600941", "buy", 100)]
         )

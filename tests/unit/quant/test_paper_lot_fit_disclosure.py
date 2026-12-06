@@ -7,6 +7,7 @@ on the target the order slate was planned from, and what reaches the wire.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -54,8 +55,13 @@ def _account(
 
 
 def _plan(account: PortfolioAccount, target: dict, prices: dict, **config: float | int | None):
+    """Plan on the target as written, so that the reading is the lot rule's alone."""
     return plan_rebalance(
-        account, target, prices, rebalance_id="reb-1", config=RebalanceConfig(**config)
+        account,
+        target,
+        prices,
+        rebalance_id="reb-1",
+        config=RebalanceConfig(fit_target_to_capital=False, **config),
     )
 
 
@@ -261,9 +267,9 @@ class TestExecutionReport:
         ledger = QuantLedger(db_path=tmp_path / "oms.db")
         ledger.create_account("desk-1", "Desk", initial_cash=100_000.0, market="cn")
 
-        report = PaperOMS(ledger=ledger).rebalance_to_weights(
-            "desk-1", _WIDE, _PRICES, rebalance_id="reb-1", as_of="2026-12-04"
-        )
+        report = PaperOMS(
+            ledger=ledger, rebalance_config=RebalanceConfig(fit_target_to_capital=False)
+        ).rebalance_to_weights("desk-1", _WIDE, _PRICES, rebalance_id="reb-1", as_of="2026-12-04")
 
         assert [fill.symbol for fill in report.fills] == ["600000"]
         assert report.lot_size == 100
@@ -324,7 +330,9 @@ class TestRebalanceEndpoint:
         assert created.status_code == 200
 
     @staticmethod
-    def _rebalance(client: TestClient, account_id: str, target: dict, prices: dict) -> dict:
+    def _rebalance(
+        client: TestClient, account_id: str, target: dict, prices: dict, **extra: object
+    ) -> dict:
         response = client.post(
             f"/api/quant/oms/accounts/{account_id}/rebalance",
             json={
@@ -332,6 +340,7 @@ class TestRebalanceEndpoint:
                 "as_of": "2026-12-04",
                 "target_weights": target,
                 "prices": prices,
+                **extra,
             },
         )
         assert response.status_code == 200
@@ -340,7 +349,7 @@ class TestRebalanceEndpoint:
     def test_response_states_what_lots_kept_out_of_the_book(self, client):
         self._create_account(client, "cn-1")
 
-        body = self._rebalance(client, "cn-1", _WIDE, _PRICES)
+        body = self._rebalance(client, "cn-1", _WIDE, _PRICES, fit_target_to_capital=False)
 
         assert len(body["fills"]) == 1
         assert body["rejected"] == []
@@ -407,7 +416,8 @@ class TestDailyCycle:
         panel = make_panel(end=DUE_DAY, market="cn")
         ledger = QuantLedger(db_path=tmp_path / "cycle.db")
         ledger.create_account("small-1", "Desk small", initial_cash=20_000.0, market="cn")
-        ledger.set_mandate("small-1", _MANDATE)
+        # The mandate plans on the target as written, so that no name is fitted away.
+        ledger.set_mandate("small-1", replace(_MANDATE, fit_target_to_capital=False))
 
         result = await run_paper_daily_cycle(
             ledger=ledger,

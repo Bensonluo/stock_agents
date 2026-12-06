@@ -306,14 +306,14 @@ describe('PaperOMSPanel', () => {
     stubDesk(rebalanceResponse(undefined))
     render(<PaperOMSPanel catalog={CATALOG} />)
 
-    // Off, a rebalance plans on the target it was given, as every one did before the rule.
+    // The desk fits by default; unticked, a rebalance plans on the target it was given.
     const fitSwitch = await screen.findByRole('checkbox', { name: 'Fit target to capital' })
-    expect(fitSwitch).not.toBeChecked()
+    expect(fitSwitch).toBeChecked()
     await execute()
     await waitFor(() => expect(QUANT_API.rebalanceAccount).toHaveBeenCalledTimes(1))
     expect(QUANT_API.rebalanceAccount).toHaveBeenLastCalledWith(
       'cn-paper',
-      expect.objectContaining({ fit_target_to_capital: false })
+      expect.objectContaining({ fit_target_to_capital: true })
     )
 
     fireEvent.click(fitSwitch)
@@ -321,7 +321,7 @@ describe('PaperOMSPanel', () => {
     await waitFor(() => expect(QUANT_API.rebalanceAccount).toHaveBeenCalledTimes(2))
     expect(QUANT_API.rebalanceAccount).toHaveBeenLastCalledWith(
       'cn-paper',
-      expect.objectContaining({ fit_target_to_capital: true })
+      expect.objectContaining({ fit_target_to_capital: false })
     )
   })
 })

@@ -81,7 +81,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
   const [allocationMethod, setAllocationMethod] = useState(
     allocationMethods.includes('risk_parity') ? 'risk_parity' : (allocationMethods[0] ?? 'equal')
   )
-  const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
+  const [fitTargetToCapital, setFitTargetToCapital] = useState(true)
 
   const toggleStrategy = (id: string) => {
     setSelectedStrategies((prev) =>

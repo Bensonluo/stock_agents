@@ -33,7 +33,8 @@ class PaperMandate:
     ``fit_target_to_capital`` has each target fitted to the account's equity
     before any order is drawn, so that a small account holds the names it can
     carry in lots instead of the ones whose lots happen to be cheap; no kept name
-    then weighs over ``max_single_weight``.
+    then weighs over ``max_single_weight``. It is on unless a mandate turns it
+    off.
     """
 
     enabled: bool = True
@@ -51,7 +52,7 @@ class PaperMandate:
     max_sector_weight: float | None = 0.40
     max_drawdown_kill_switch: float = 0.20
     turnover_deadband: float = 0.005
-    fit_target_to_capital: bool = False
+    fit_target_to_capital: bool = True
 
     def __post_init__(self) -> None:
         if bool(self.universe) == bool(self.symbols):
