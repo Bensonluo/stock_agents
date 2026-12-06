@@ -138,9 +138,12 @@ describe('panel wiring', () => {
     const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
     render(<WalkForwardPanel catalog={CATALOG} />)
 
+    const deadband = screen.getByLabelText('Turnover Deadband (0.01 = 1%)')
     const minTrade = screen.getByLabelText('Minimum Trade Amount')
     const cashBuffer = screen.getByLabelText('Cash Buffer (0.01 = 1%)')
     const fitSwitch = screen.getByRole('checkbox', { name: 'Fit target to capital' })
+    // A walk-forward that names no deadband gets the run it had, so the form starts at 0.
+    expect(deadband).toHaveProperty('value', '0')
     expect(minTrade).toHaveProperty('value', '0')
     expect(cashBuffer).toHaveProperty('value', '0')
     expect(fitSwitch).not.toBeChecked()
@@ -149,12 +152,14 @@ describe('panel wiring', () => {
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1))
     expect(run).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        turnover_deadband: 0,
         min_trade_notional: 0,
         cash_buffer_pct: 0,
         fit_target_to_capital: false,
       })
     )
 
+    fireEvent.change(deadband, { target: { value: '0.005' } })
     fireEvent.change(minTrade, { target: { value: '500' } })
     fireEvent.change(cashBuffer, { target: { value: '0.01' } })
     fireEvent.click(fitSwitch)
@@ -162,6 +167,7 @@ describe('panel wiring', () => {
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
     expect(run).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        turnover_deadband: 0.005,
         min_trade_notional: 500,
         cash_buffer_pct: 0.01,
         fit_target_to_capital: true,
@@ -169,11 +175,23 @@ describe('panel wiring', () => {
     )
   })
 
+  it('WalkForwardPanel states the bound the backend puts on the deadband', () => {
+    render(<WalkForwardPanel catalog={CATALOG} />)
+
+    const deadband = screen.getByLabelText('Turnover Deadband (0.01 = 1%)')
+    expect(deadband).toHaveProperty('min', '0')
+    expect(deadband).toHaveProperty('max', '0.25')
+    expect(deadband).toHaveProperty('step', '0.001')
+  })
+
   it('WalkForwardPanel refuses a rule the backend would refuse', async () => {
     const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
     render(<WalkForwardPanel catalog={CATALOG} />)
 
     const refused: Array<[string, string, RegExp]> = [
+      ['Turnover Deadband (0.01 = 1%)', '', /Turnover deadband must be at least 0 and at most 0\.25\./],
+      ['Turnover Deadband (0.01 = 1%)', '-0.01', /Turnover deadband must be at least 0 and at most 0\.25\./],
+      ['Turnover Deadband (0.01 = 1%)', '0.3', /Turnover deadband must be at least 0 and at most 0\.25\./],
       ['Minimum Trade Amount', '', /Minimum trade amount must be 0 or more\./],
       ['Minimum Trade Amount', '-1', /Minimum trade amount must be 0 or more\./],
       ['Cash Buffer (0.01 = 1%)', '', /Cash buffer must be at least 0 and below 1\./],

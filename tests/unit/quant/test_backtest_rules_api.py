@@ -1,12 +1,13 @@
 """The paper order rules as a backtest request asks for them.
 
-``/api/quant/backtest`` takes ``min_trade_notional`` and ``cash_buffer_pct``,
-the rules a paper account trades under, and ``fit_target_to_capital``, the fit
-of each target to the equity before any order is drawn. The tests here send
-them through the endpoint and read what comes back: the manifest names the
-rules the run was held to, the lot-fit reading counts the names the minimum
-kept out, an order the minimum holds back comes back as a blocked row that
-names the rule, and the capital-fit reading says what the fit kept.
+``/api/quant/backtest`` takes ``turnover_deadband``, ``min_trade_notional`` and
+``cash_buffer_pct``, the rules a paper account trades under, and
+``fit_target_to_capital``, the fit of each target to the equity before any order
+is drawn. The tests here send them through the endpoint and read what comes
+back: the manifest names the rules the run was held to, the lot-fit reading
+counts the names the minimum kept out, an order the minimum holds back comes
+back as a blocked row that names the rule, and the capital-fit reading says what
+the fit kept.
 
 The panel, the loader and the ledger come from the shared fixtures, so no test
 leaves the machine.
@@ -54,6 +55,7 @@ class TestTheRulesAsARequestStatesThem:
         body = _post(rules_client, **PAPER_RULES)
 
         config = body["manifest"]["config"]
+        assert config["turnover_deadband"] == 0.005
         assert config["min_trade_notional"] == 500.0
         assert config["cash_buffer_pct"] == 0.01
         last = body["lot_fit"]["last"]

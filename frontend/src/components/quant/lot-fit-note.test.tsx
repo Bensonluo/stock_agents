@@ -297,27 +297,31 @@ describe('panel wiring', () => {
     expect(screen.getAllByRole('note')).toHaveLength(3)
   })
 
-  it('sends the two order rules as the form holds them', async () => {
+  it('sends the three order rules as the form holds them', async () => {
     const runBacktest = vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue(BACKTEST_RESPONSE)
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
-    // At 0 a rule leaves the backtest on the run it had before the form asked for it.
+    // The backend holds a backtest to a 1 % deadband unless a request names one, so the
+    // form starts there and sends it in so many words. At 0 the other two leave the
+    // backtest on the run it had before the form asked for them.
+    expect(screen.getByLabelText('Turnover Deadband (0.01 = 1%)')).toHaveProperty('value', '0.01')
     expect(screen.getByLabelText('Minimum Trade Amount')).toHaveProperty('value', '0')
     expect(screen.getByLabelText('Cash Buffer (0.01 = 1%)')).toHaveProperty('value', '0')
 
     run()
     await waitFor(() => expect(runBacktest).toHaveBeenCalledTimes(1))
     expect(runBacktest).toHaveBeenCalledWith(
-      expect.objectContaining({ min_trade_notional: 0, cash_buffer_pct: 0 })
+      expect.objectContaining({ turnover_deadband: 0.01, min_trade_notional: 0, cash_buffer_pct: 0 })
     )
 
+    fireEvent.change(screen.getByLabelText('Turnover Deadband (0.01 = 1%)'), { target: { value: '0.005' } })
     fireEvent.change(screen.getByLabelText('Minimum Trade Amount'), { target: { value: '500' } })
     fireEvent.change(screen.getByLabelText('Cash Buffer (0.01 = 1%)'), { target: { value: '0.01' } })
     run()
     await waitFor(() => expect(runBacktest).toHaveBeenCalledTimes(2))
     // The rules a paper account trades under.
     expect(runBacktest).toHaveBeenLastCalledWith(
-      expect.objectContaining({ min_trade_notional: 500, cash_buffer_pct: 0.01 })
+      expect.objectContaining({ turnover_deadband: 0.005, min_trade_notional: 500, cash_buffer_pct: 0.01 })
     )
   })
 
@@ -326,6 +330,7 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     const blank: Array<[string, RegExp]> = [
+      ['Turnover Deadband (0.01 = 1%)', /Turnover deadband must be at least 0 and at most 0\.25\./],
       ['Minimum Trade Amount', /Minimum trade amount must be 0 or more\./],
       ['Cash Buffer (0.01 = 1%)', /Cash buffer must be at least 0 and below 1\./],
     ]
@@ -333,7 +338,7 @@ describe('panel wiring', () => {
       fireEvent.change(screen.getByLabelText(label), { target: { value: '' } })
       run()
       expect((await screen.findByRole('alert')).textContent).toMatch(alert)
-      // Back at its default, the field stands clear of the next one.
+      // Back at 0, which every field takes, the field stands clear of the next one.
       fireEvent.change(screen.getByLabelText(label), { target: { value: '0' } })
     }
     expect(runBacktest).not.toHaveBeenCalled()
@@ -344,6 +349,7 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     const outside: Array<[string, string, RegExp]> = [
+      ['Turnover Deadband (0.01 = 1%)', '0.3', /Turnover deadband must be at least 0 and at most 0\.25\./],
       ['Minimum Trade Amount', '-1', /Minimum trade amount must be 0 or more\./],
       ['Cash Buffer (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
     ]
@@ -353,7 +359,7 @@ describe('panel wiring', () => {
       enterOutsideBounds(field, value)
       run()
       expect((await screen.findByRole('alert')).textContent).toMatch(alert)
-      // Back at its default, the field stands clear of the next one.
+      // Back at 0, which every field takes, the field stands clear of the next one.
       fireEvent.change(field, { target: { value: '0' } })
     }
     expect(runBacktest).not.toHaveBeenCalled()

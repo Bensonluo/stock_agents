@@ -14,17 +14,23 @@ export interface RunRules {
   fitMaxWeight: number
 }
 
-// The two order rules a form holds as text, as the form holds them.
+// The three order rules a form holds as text, as the form holds them.
 export interface OrderRuleFields {
+  turnoverDeadband: string
   minTrade: string
   cashBuffer: string
 }
 
-// The same two as numbers, once each is a value the backend takes.
+// The same three as numbers, once each is a value the backend takes.
 export interface OrderRuleNumbers {
+  turnoverDeadband: number
   minTrade: number
   cashBuffer: number
 }
+
+// The bounds a backend request puts on a turnover deadband (a share of equity, 0 to 0.25),
+// as the field of a form states them.
+export const DEADBAND_BOUNDS = { min: 0, max: 0.25, step: 0.001 } as const
 
 const RULE_NUMBERS = [
   'turnover_deadband',
@@ -87,18 +93,26 @@ export function runRulesLines(rules: RunRules): string[] {
 }
 
 /**
- * The two order rules a form holds, read once, or the line that says why one of them
+ * The three order rules a form holds, read once, or the line that says why one of them
  * cannot run. The request sends what was checked. The backtest form and the walk-forward
  * form ask for the same rules in the same words.
  */
 export function readOrderRuleFields(fields: OrderRuleFields): OrderRuleNumbers | string {
+  const turnoverDeadband = Number.parseFloat(fields.turnoverDeadband)
   const minTrade = Number.parseFloat(fields.minTrade)
   const cashBuffer = Number.parseFloat(fields.cashBuffer)
+  if (
+    !Number.isFinite(turnoverDeadband) ||
+    turnoverDeadband < DEADBAND_BOUNDS.min ||
+    turnoverDeadband > DEADBAND_BOUNDS.max
+  ) {
+    return `Turnover deadband must be at least ${DEADBAND_BOUNDS.min} and at most ${DEADBAND_BOUNDS.max}.`
+  }
   if (!Number.isFinite(minTrade) || minTrade < 0) return 'Minimum trade amount must be 0 or more.'
   if (!Number.isFinite(cashBuffer) || cashBuffer < 0 || cashBuffer >= 1) {
     return 'Cash buffer must be at least 0 and below 1.'
   }
-  return { minTrade, cashBuffer }
+  return { turnoverDeadband, minTrade, cashBuffer }
 }
 
 /** An amount with thousands separators and the digits it was written with. */

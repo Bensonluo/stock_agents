@@ -1,18 +1,20 @@
 """The paper order rules as a walk-forward request asks for them.
 
-``/api/quant/walkforward`` takes the same two order rules a paper account
-trades under, ``min_trade_notional`` and ``cash_buffer_pct``, and the same
-``fit_target_to_capital`` switch as ``/api/quant/backtest``; the backtests of
-every fold run under them. The tests here send them through the endpoint and
-read what comes back: ``rules`` names the rules the run was held to, a request
-that names none gets the run it had, a rule that bites changes the stitched
-out-of-sample path, and a minimum no order can meet leaves the book where it
-started.
+``/api/quant/walkforward`` takes the same three order rules a paper account
+trades under, ``turnover_deadband``, ``min_trade_notional`` and
+``cash_buffer_pct``, and the same ``fit_target_to_capital`` switch as
+``/api/quant/backtest``; the backtests of every fold run under them. The tests
+here send them through the endpoint and read what comes back: ``rules`` names
+the rules the run was held to, a request that names none gets the run it had,
+a rule that bites changes the stitched out-of-sample path, and a minimum no
+order can meet leaves the book where it started.
 
 The panel, the loader and the ledger come from the shared fixtures, so no test
 leaves the machine. The panel is long enough for the candidates to trade inside
 the out-of-sample windows, so a rule that bites can be told apart from one that
-does not.
+does not. The pair in ``CANDIDATES`` picks a book of about one name, which every
+band tried on this panel left where it was; ``SEVERAL_NAMES`` picks a book of
+several names, whose weights a band moves.
 """
 
 from __future__ import annotations
@@ -37,6 +39,11 @@ from tests.unit.quant.rules_api_support import (
 ENDPOINT = "/api/quant/walkforward"
 # Two candidates, so that each fold selects one; two folds fit the panel.
 CANDIDATES = ["dual_momentum", "mean_reversion"]
+# Two candidates whose folds select ``cross_sectional``, a book of several names.
+# A deadband keeps a held name that stays in the target at the weight it has when
+# the target moved by less than the band, so it moves this book and not the
+# one-name book the pair above picks.
+SEVERAL_NAMES = ["cross_sectional", "dual_momentum"]
 # What a run that was asked for no rule is held to.
 NO_RULES = {
     "turnover_deadband": 0.0,
@@ -47,11 +54,16 @@ NO_RULES = {
 }
 
 
-def _post(client: TestClient, **rules: float | bool) -> dict:
-    """One walk-forward of ``CASH`` under ``rules``; the body of a 200 answer."""
+def _post(client: TestClient, *, candidates: list[str] = CANDIDATES, **rules: float | bool) -> dict:
+    """One walk-forward of ``candidates`` at ``CASH`` under ``rules``; a 200 answer's body."""
     resp = client.post(
         ENDPOINT,
-        json={"universe": UNIVERSE, "candidates": CANDIDATES, "initial_cash": CASH, **rules},
+        json={
+            "universe": UNIVERSE,
+            "candidates": candidates,
+            "initial_cash": CASH,
+            **rules,
+        },
     )
     assert resp.status_code == 200, resp.text
     return resp.json()
@@ -109,6 +121,19 @@ class TestTheRulesAsARequestStatesThem:
         ]
         assert _oos_returns(body) != _oos_returns(unruled)
 
+    def test_a_deadband_that_moves_the_book_changes_the_stitched_path(
+        self, walkforward_rules_client
+    ):
+        # The band the paper desk holds a book to. It moved the out-of-sample
+        # return of 66 of the 180 bars when this was written, and the folds
+        # picked the same candidates under it.
+        unruled = _post(walkforward_rules_client, candidates=SEVERAL_NAMES)
+        body = _post(walkforward_rules_client, candidates=SEVERAL_NAMES, turnover_deadband=0.005)
+
+        assert body["rules"]["turnover_deadband"] == 0.005
+        assert len(body["folds"]) == len(unruled["folds"])
+        assert _oos_returns(body) != _oos_returns(unruled)
+
     def test_a_minimum_no_order_can_meet_leaves_the_book_where_it_started(
         self, walkforward_rules_client
     ):
@@ -121,7 +146,13 @@ class TestTheRulesAsARequestStatesThem:
 
     @pytest.mark.parametrize(
         "rule",
-        [{"min_trade_notional": -1.0}, {"cash_buffer_pct": -0.01}, {"cash_buffer_pct": 1.0}],
+        [
+            {"turnover_deadband": -0.01},
+            {"turnover_deadband": 0.3},
+            {"min_trade_notional": -1.0},
+            {"cash_buffer_pct": -0.01},
+            {"cash_buffer_pct": 1.0},
+        ],
     )
     def test_a_rule_out_of_range_is_refused(self, walkforward_rules_client, rule):
         resp = walkforward_rules_client.post(ENDPOINT, json={"universe": UNIVERSE, **rule})
@@ -129,6 +160,7 @@ class TestTheRulesAsARequestStatesThem:
         assert resp.status_code == 422
         # Refused for the value, not for the name: the field is in the schema.
         assert list(rule)[0] in resp.text
+        assert all(item["type"] != "extra_forbidden" for item in resp.json()["detail"])
 
 
 class TestTheFitAsARequestAsksForIt:
@@ -164,6 +196,7 @@ class TestTheRulesReachTheBacktestConfig:
         response = run_walkforward_on_panel(
             synthetic_cn_panel(),
             candidates=("dual_momentum",),
+            turnover_deadband=0.005,
             min_trade_notional=500.0,
             cash_buffer_pct=0.01,
             fit_target_to_capital=True,
@@ -172,6 +205,7 @@ class TestTheRulesReachTheBacktestConfig:
         assert captured["config"] == PortfolioBacktestConfig(
             initial_cash=1_000_000.0,
             impact_coeff=0.25,
+            turnover_deadband=0.005,
             min_trade_notional=500.0,
             cash_buffer_pct=0.01,
             fit_target_to_capital=True,

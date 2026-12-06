@@ -223,6 +223,8 @@ export interface QuantBacktestRequest {
   // without them: no minimum trade amount and no cash buffer.
   min_trade_notional?: number
   cash_buffer_pct?: number
+  // A share of equity, 0 to 0.25. Left out, the backend holds a backtest to 0.01, which
+  // is where the backtest form starts.
   turnover_deadband?: number
   soft_drawdown?: number | null
   hard_drawdown?: number | null
@@ -310,8 +312,9 @@ export interface WalkForwardRequest {
   expanding?: boolean
   rebalance_freq?: 'daily' | 'weekly' | 'biweekly' | 'monthly'
   include_fundamentals?: boolean | null
-  // The two order rules a paper account trades under. Left out, a walk-forward runs
-  // without them: no minimum trade amount and no cash buffer.
+  // The three order rules a paper account trades under. Left out, a walk-forward runs
+  // without them: no turnover deadband, no minimum trade amount and no cash buffer.
+  turnover_deadband?: number
   min_trade_notional?: number
   cash_buffer_pct?: number
   // Fit each target to the equity before any order is drawn, as the backtest request does.

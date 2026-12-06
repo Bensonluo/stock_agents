@@ -13,7 +13,7 @@ import {
   type QuantCatalog,
   type WalkForwardResponse,
 } from '@/lib/quant-api'
-import { readOrderRuleFields } from '@/lib/run-rules'
+import { DEADBAND_BOUNDS, readOrderRuleFields } from '@/lib/run-rules'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
@@ -51,7 +51,9 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const [purgeBars, setPurgeBars] = useState('5')
   const [embargoBars, setEmbargoBars] = useState('5')
   const [expanding, setExpanding] = useState(false)
-  // The two order rules a paper account trades under; 0 leaves a walk-forward without them.
+  // The three order rules a paper account trades under; 0 leaves a walk-forward without them.
+  // The deadband starts at 0 because a walk-forward that names none gets the run it had.
+  const [turnoverDeadband, setTurnoverDeadband] = useState('0')
   const [minTrade, setMinTrade] = useState('0')
   const [cashBuffer, setCashBuffer] = useState('0')
   const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
@@ -90,7 +92,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
       )
       return
     }
-    const orderRules = readOrderRuleFields({ minTrade, cashBuffer })
+    const orderRules = readOrderRuleFields({ turnoverDeadband, minTrade, cashBuffer })
     if (typeof orderRules === 'string') {
       setError(orderRules)
       return
@@ -109,6 +111,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         embargo_bars: embargo,
         expanding,
         rebalance_freq: 'monthly',
+        turnover_deadband: orderRules.turnoverDeadband,
         min_trade_notional: orderRules.minTrade,
         cash_buffer_pct: orderRules.cashBuffer,
         fit_target_to_capital: fitTargetToCapital,
@@ -167,6 +170,18 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="wf-deadband">Turnover Deadband (0.01 = 1%)</Label>
+                <Input
+                  id="wf-deadband"
+                  type="number"
+                  min={DEADBAND_BOUNDS.min}
+                  max={DEADBAND_BOUNDS.max}
+                  step={DEADBAND_BOUNDS.step}
+                  value={turnoverDeadband}
+                  onChange={(e) => setTurnoverDeadband(e.target.value)}
+                />
+              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="wf-min-trade">Minimum Trade Amount</Label>
                 <Input id="wf-min-trade" type="number" min={0} step={100} value={minTrade} onChange={(e) => setMinTrade(e.target.value)} />

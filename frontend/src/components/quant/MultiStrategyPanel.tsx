@@ -15,7 +15,7 @@ import {
   type QuantBacktestResponse,
   type QuantCatalog,
 } from '@/lib/quant-api'
-import { readOrderRuleFields, type OrderRuleNumbers } from '@/lib/run-rules'
+import { DEADBAND_BOUNDS, readOrderRuleFields, type OrderRuleNumbers } from '@/lib/run-rules'
 import { CapitalFitNote } from './CapitalFitNote'
 import { CashTargetNote } from './CashTargetNote'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
@@ -40,6 +40,7 @@ interface NumberFields {
   initialCash: string
   targetVol: string
   impactCoeff: string
+  turnoverDeadband: string
   minTrade: string
   cashBuffer: string
 }
@@ -67,7 +68,7 @@ function readNumberFields(fields: NumberFields): Numbers | string {
   if (!Number.isFinite(impact) || impact < 0 || impact > 5) {
     return 'Square-root impact coefficient must be between 0 and 5.'
   }
-  // The two order rules a paper account trades under; 0 leaves a backtest without them.
+  // The three order rules a paper account trades under.
   const orderRules = readOrderRuleFields(fields)
   if (typeof orderRules === 'string') return orderRules
   return { cash, vol, impact, orderRules }
@@ -92,6 +93,10 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [targetVol, setTargetVol] = useState('0.12')
   const [impactCoeff, setImpactCoeff] = useState('0.5')
   const [initialCash, setInitialCash] = useState('1000000')
+  // The three order rules a paper account trades under; 0 leaves a backtest without the
+  // last two. The backend holds a backtest to a 1 % deadband unless a request names one,
+  // so the form starts there and sends it in so many words.
+  const [turnoverDeadband, setTurnoverDeadband] = useState('0.01')
   const [minTrade, setMinTrade] = useState('0')
   const [cashBuffer, setCashBuffer] = useState('0')
   const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
@@ -111,7 +116,14 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
       setError('Select at least one strategy sleeve.')
       return
     }
-    const numbers = readNumberFields({ initialCash, targetVol, impactCoeff, minTrade, cashBuffer })
+    const numbers = readNumberFields({
+      initialCash,
+      targetVol,
+      impactCoeff,
+      turnoverDeadband,
+      minTrade,
+      cashBuffer,
+    })
     if (typeof numbers === 'string') {
       setError(numbers)
       return
@@ -135,6 +147,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         target_vol: numbers.vol,
         initial_cash: numbers.cash,
         impact_coeff: numbers.impact,
+        turnover_deadband: numbers.orderRules.turnoverDeadband,
         min_trade_notional: numbers.orderRules.minTrade,
         cash_buffer_pct: numbers.orderRules.cashBuffer,
         fit_target_to_capital: fitTargetToCapital,
@@ -268,6 +281,18 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-deadband">Turnover Deadband (0.01 = 1%)</Label>
+                <Input
+                  id="ms-deadband"
+                  type="number"
+                  min={DEADBAND_BOUNDS.min}
+                  max={DEADBAND_BOUNDS.max}
+                  step={DEADBAND_BOUNDS.step}
+                  value={turnoverDeadband}
+                  onChange={(e) => setTurnoverDeadband(e.target.value)}
+                />
+              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="ms-min-trade">Minimum Trade Amount</Label>
                 <Input

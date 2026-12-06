@@ -76,24 +76,40 @@ describe('runRulesLines', () => {
 })
 
 describe('readOrderRuleFields', () => {
-  it('reads the two fields a form holds', () => {
-    expect(readOrderRuleFields({ minTrade: '500', cashBuffer: '0.01' })).toEqual({
+  it('reads the three fields a form holds', () => {
+    expect(readOrderRuleFields({ turnoverDeadband: '0.005', minTrade: '500', cashBuffer: '0.01' })).toEqual({
+      turnoverDeadband: 0.005,
       minTrade: 500,
       cashBuffer: 0.01,
     })
-    expect(readOrderRuleFields({ minTrade: '0', cashBuffer: '0' })).toEqual({
+    expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '0', cashBuffer: '0' })).toEqual({
+      turnoverDeadband: 0,
       minTrade: 0,
       cashBuffer: 0,
     })
   })
 
+  it('takes the edges of the deadband as the backend takes them', () => {
+    const none = readOrderRuleFields({ turnoverDeadband: '0', minTrade: '0', cashBuffer: '0' })
+    const widest = readOrderRuleFields({ turnoverDeadband: '0.25', minTrade: '0', cashBuffer: '0' })
+
+    expect(none).toEqual({ turnoverDeadband: 0, minTrade: 0, cashBuffer: 0 })
+    expect(widest).toEqual({ turnoverDeadband: 0.25, minTrade: 0, cashBuffer: 0 })
+  })
+
   it('names the field a form cannot send', () => {
+    const deadband = 'Turnover deadband must be at least 0 and at most 0.25.'
     const minimum = 'Minimum trade amount must be 0 or more.'
     const buffer = 'Cash buffer must be at least 0 and below 1.'
-    expect(readOrderRuleFields({ minTrade: '', cashBuffer: '0' })).toBe(minimum)
-    expect(readOrderRuleFields({ minTrade: '-1', cashBuffer: '0' })).toBe(minimum)
-    expect(readOrderRuleFields({ minTrade: '0', cashBuffer: '1' })).toBe(buffer)
-    expect(readOrderRuleFields({ minTrade: '0', cashBuffer: '-0.01' })).toBe(buffer)
-    expect(readOrderRuleFields({ minTrade: '0', cashBuffer: '' })).toBe(buffer)
+    expect(readOrderRuleFields({ turnoverDeadband: '', minTrade: '0', cashBuffer: '0' })).toBe(deadband)
+    expect(readOrderRuleFields({ turnoverDeadband: '-0.01', minTrade: '0', cashBuffer: '0' })).toBe(
+      deadband
+    )
+    expect(readOrderRuleFields({ turnoverDeadband: '0.3', minTrade: '0', cashBuffer: '0' })).toBe(deadband)
+    expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '', cashBuffer: '0' })).toBe(minimum)
+    expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '-1', cashBuffer: '0' })).toBe(minimum)
+    expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '0', cashBuffer: '1' })).toBe(buffer)
+    expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '0', cashBuffer: '-0.01' })).toBe(buffer)
+    expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '0', cashBuffer: '' })).toBe(buffer)
   })
 })

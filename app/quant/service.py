@@ -538,15 +538,17 @@ def run_walkforward_on_panel(
     rebalance_freq: RebalanceFreq = "monthly",
     initial_cash: float = 1_000_000.0,
     impact_coeff: float = 0.25,
+    turnover_deadband: float = 0.0,
     min_trade_notional: float = 0.0,
     cash_buffer_pct: float = 0.0,
     fit_target_to_capital: bool = False,
 ) -> dict[str, Any]:
     """Execute purged & embargoed walk-forward selection and return OOS diagnostics + DSR.
 
-    ``min_trade_notional``, ``cash_buffer_pct`` and ``fit_target_to_capital`` are
-    the order rules and the capital fit a backtest request takes, applied to the
-    backtests of every fold. All three default to off: a call that does not name
+    ``turnover_deadband``, ``min_trade_notional`` and ``cash_buffer_pct`` are the
+    three order rules a paper account trades under, and ``fit_target_to_capital``
+    the capital fit, both as a backtest request takes them; they apply to the
+    backtests of every fold. All four default to off: a call that does not name
     them gets the run it had before they were taken. ``rules`` states what the
     run was held to; the fit keeps to the engine's own cap.
     """
@@ -568,6 +570,7 @@ def run_walkforward_on_panel(
     bt_cfg = PortfolioBacktestConfig(
         initial_cash=initial_cash,
         impact_coeff=impact_coeff,
+        turnover_deadband=turnover_deadband,
         min_trade_notional=min_trade_notional,
         cash_buffer_pct=cash_buffer_pct,
         fit_target_to_capital=fit_target_to_capital,

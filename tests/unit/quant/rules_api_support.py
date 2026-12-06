@@ -19,8 +19,12 @@ UNIVERSE = "synthetic_twelve"
 CASH = 100_000
 # A book small enough that whole lots leave names of the panel out.
 SMALL = 20_000
-# The rules a paper account trades under; ``RebalanceConfig`` holds the same two.
-PAPER_RULES = {"min_trade_notional": 500.0, "cash_buffer_pct": 0.01}
+# The rules a paper account trades under; ``RebalanceConfig`` holds the same three.
+PAPER_RULES = {
+    "turnover_deadband": 0.005,
+    "min_trade_notional": 500.0,
+    "cash_buffer_pct": 0.01,
+}
 
 
 def synthetic_cn_panel(n_bars: int = 280, seed: int = 23) -> MarketPanel:
