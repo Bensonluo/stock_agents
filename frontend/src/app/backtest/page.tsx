@@ -15,7 +15,7 @@ export default function BacktestPage() {
         </div>
         <h1 className="text-3xl font-bold tracking-tight">策略回测</h1>
         <p className="text-muted-foreground text-balance max-w-2xl mx-auto">
-          V2 确定性引擎:信号下一根 K 线成交、计入佣金与滑点、期末强制平仓——结果附完整指标与可复现 manifest
+          V2 确定性引擎:信号下一根 K 线成交、计入佣金与滑点、期末强制平仓——结果附完整指标
         </p>
       </div>
 

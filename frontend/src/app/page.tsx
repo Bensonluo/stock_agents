@@ -13,7 +13,6 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   Loader2, History, Search, Trash2, Clock,
   CheckCircle2, XCircle, AlertCircle, ChevronRight, Sparkles,
-  Swords, ShieldCheck, Scale, FlaskConical,
 } from 'lucide-react'
 import { API } from '@/lib/utils'
 import { SignalQualityCard } from '@/components/history/SignalQualityCard'
@@ -52,29 +51,6 @@ const EXAMPLE_QUERIES = [
   '多方和空方各自的核心论据是什么?',
   '当前估值处于什么区间,有哪些风险?',
   '适合长期持有还是短线交易?',
-]
-
-const CAPABILITIES = [
-  {
-    icon: Swords,
-    title: '多空质询',
-    description: 'Bull 与 Bear 各自引用证据交锋,给出对方核心观点与失效条件。',
-  },
-  {
-    icon: ShieldCheck,
-    title: '证据审计',
-    description: '数据陈旧、来源冲突、缺失字段在报告前被拦截,而不是悄悄变绿。',
-  },
-  {
-    icon: Scale,
-    title: '风险委员会',
-    description: '批准 / 限制 / 否决 / 观察四态门控,低风险本身永远不等于买入理由。',
-  },
-  {
-    icon: FlaskConical,
-    title: '成本化回测',
-    description: '下一根 K 线成交、含佣金滑点的真实回测,信号命中率带置信下界。',
-  },
 ]
 
 export default function HomePage() {
@@ -236,16 +212,8 @@ export default function HomePage() {
             <span className="bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">都有据可查</span>
           </h1>
           <p className="text-balance mt-4 text-slate-400 max-w-2xl mx-auto leading-relaxed">
-            多 Agent 分工研究,多空双方引用证据质询;审计器拦截陈旧与冲突数据,
-            风险委员会把关仓位结论——报告里的每个数字都能追溯到来源与公式。
+            输入股票代码与研究问题,Agent 自主调用数据、分析、估值与风险工具,汇总成一份研究报告。
           </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-2">
-            {['多空质询', '证据审计', '风险委员会', '估值情景', '成本化回测'].map(tag => (
-              <span key={tag} className="rounded-full bg-slate-900/80 border border-slate-700/70 px-3 py-1 text-xs text-slate-300">
-                {tag}
-              </span>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -493,28 +461,6 @@ export default function HomePage() {
           </TabsContent>
         </Tabs>
       </div>
-
-      {/* ===== V2 能力展示 ===== */}
-      <section className="max-w-4xl mx-auto px-4 mt-12">
-        <div className="text-center mb-6">
-          <h2 className="text-xl font-semibold tracking-tight">这份报告和你常见的有何不同</h2>
-          <p className="text-sm text-muted-foreground mt-1.5">确定性引擎负责事实,LLM 只做解释——数字不再凭空而来</p>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {CAPABILITIES.map(({ icon: Icon, title, description }) => (
-            <div
-              key={title}
-              className="group rounded-xl border border-slate-200 bg-white p-5 hover:border-blue-300 hover:shadow-md hover:shadow-blue-600/5 transition-all"
-            >
-              <div className="h-9 w-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center mb-3 group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                <Icon className="h-5 w-5" />
-              </div>
-              <h3 className="font-semibold">{title}</h3>
-              <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{description}</p>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   )
 }

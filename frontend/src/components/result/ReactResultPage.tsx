@@ -188,13 +188,6 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
             </Card>
 
             <div className="space-y-2">
-              <Button
-                className="w-full"
-                variant="outline"
-                onClick={() => router.push(`/monitoring?thread_id=${threadId}&mode=react`)}
-              >
-                查看执行详情
-              </Button>
               <Button className="w-full" onClick={() => router.push('/')}>
                 开始新分析
               </Button>

@@ -6,8 +6,7 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Stock Agent · 智能股票研究平台',
-  description:
-    '证据约束的多 Agent 股票研究:多空质询、证据审计、风险委员会与成本化回测,每个数字可溯源。',
+  description: '多 Agent 股票研究平台:数据、技术面、基本面、市场情绪与风险分析。',
 }
 
 export const viewport: Viewport = {
