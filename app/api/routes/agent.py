@@ -168,6 +168,11 @@ async def _enrich_overview(answer: Any, symbols: list[str]) -> Any:
             return answer  # not a parseable payload; leave as-is
     if not isinstance(parsed, dict):
         return answer
+    # A markdown answer embeds each section as a JSON block. The first block is
+    # one section, not the payload, and rewriting it would replace the whole
+    # answer with that section: only a payload that carries its sections is patched.
+    if not isinstance(parsed.get("sections"), dict):
+        return answer
 
     sections = parsed.setdefault("sections", {}) or {}
     overview = sections.setdefault("overview", {}) or {}

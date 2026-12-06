@@ -11,6 +11,7 @@ from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
 from app.services.report_service import ReportService
+from app.utils.serialization import to_serializable
 
 
 class GenerateReportInput(BaseModel):
@@ -26,4 +27,6 @@ def generate_report(data: dict) -> dict[str, Any]:
     """
     report = ReportService.build_report(data)
     report["generated_at"] = datetime.now().isoformat()
-    return report
+    # The analysis data carries numpy scalars and values that are not finite;
+    # the API response, the database and the agent state all write this as JSON.
+    return to_serializable(report)

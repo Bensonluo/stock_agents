@@ -110,6 +110,7 @@ async def tool_execute_node(state: ReActState) -> dict[str, Any]:
     # `merge_dicts` reducer doesn't lose prior tool results (and so the
     # manual-merge in `ReActAgent.analyze()` doesn't drop them either).
     accumulated_tool_results: dict[str, Any] = dict(state.get("tool_results") or {})
+    report: dict[str, Any] | None = None
 
     for tool_call in tool_calls:
         tool_name = tool_call.get("name", "")
@@ -180,6 +181,12 @@ async def tool_execute_node(state: ReActState) -> dict[str, Any]:
             ToolMessage(content=str(result), tool_call_id=tool_id, name=tool_name)
         )
 
+        if tool_name == "generate_report" and isinstance(result, dict):
+            # The report travels as the dict it is. Its text form in the message
+            # above is not always a Python literal (the repr of a numpy scalar is
+            # not), and observe_node would then have no report to read.
+            report = result
+
         # Index result by symbol. Two shapes are possible:
         #   (a) `{"symbol": "AAPL", "indicators": ...}` — single-symbol tools
         #       (analyze_technical, analyze_fundamental, analyze_sentiment,
@@ -204,13 +211,16 @@ async def tool_execute_node(state: ReActState) -> dict[str, Any]:
                         if isinstance(v, dict):
                             bucket[k] = v
 
-    return {
+    update: dict[str, Any] = {
         "messages": tool_result_messages,
         "tools_used": tools_used,
         "tool_call_history": tool_call_history,
         "errors": errors,
         "tool_results": accumulated_tool_results,
     }
+    if report is not None:
+        update["report"] = report
+    return update
 
 
 def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
@@ -379,36 +389,44 @@ def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _finish_report(report: dict[str, Any]) -> dict[str, Any]:
+    """The final answer and the report itself, from a report the tool produced."""
+    try:
+        return {"final_answer": _report_to_markdown(report), "report": report}
+    except Exception:
+        return {"final_answer": str(report)[:2000], "report": report}
+
+
 def observe_node(state: ReActState) -> dict[str, Any]:
     messages = state.get("messages", [])
     tools_used = list(state.get("tools_used", []))
 
     # If generate_report was just called, extract the final answer from the report
-    if "generate_report" in tools_used:
-        for msg in reversed(messages):
-            if isinstance(msg, ToolMessage) and msg.name == "generate_report":
-                report = msg.content
-                if isinstance(report, str):
-                    # Shared scanner: tolerant of markdown fences / surrounding
-                    # chatter, then the legacy numpy-repr fallback.
-                    report = extract_json(report)
-                    if not isinstance(report, dict):
-                        try:
-                            report = ast.literal_eval(msg.content)
-                        except (ValueError, SyntaxError):
-                            report = None
-                if not isinstance(report, dict):
-                    return {"final_answer": str(msg.content)[:2000]}
+    if "generate_report" not in tools_used:
+        return {}
+
+    # The executor hands the report over as a dict; see tool_execute_node.
+    carried = state.get("report")
+    if isinstance(carried, dict):
+        return _finish_report(carried)
+
+    for msg in reversed(messages):
+        if not (isinstance(msg, ToolMessage) and msg.name == "generate_report"):
+            continue
+        report = msg.content
+        if isinstance(report, str):
+            # A report that reached the message as text only: the shared scanner
+            # (tolerant of markdown fences / surrounding chatter) reads JSON, and
+            # the legacy Python-literal shape is read after it.
+            report = extract_json(report)
+            if not isinstance(report, dict):
                 try:
-                    return {
-                        "final_answer": _report_to_markdown(report),
-                        "report": report,
-                    }
-                except Exception:
-                    return {
-                        "final_answer": str(msg.content)[:2000],
-                        "report": report,
-                    }
+                    report = ast.literal_eval(msg.content)
+                except (ValueError, SyntaxError):
+                    report = None
+        if not isinstance(report, dict):
+            return {"final_answer": str(msg.content)[:2000]}
+        return _finish_report(report)
     return {}
 
 

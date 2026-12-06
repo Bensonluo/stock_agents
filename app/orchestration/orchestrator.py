@@ -4,7 +4,6 @@ import asyncio
 import json
 from typing import Any
 
-import numpy as np
 from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END, StateGraph
 
@@ -34,44 +33,9 @@ from app.orchestration.state import (
 )
 from app.storage.database import AnalysisRecord, get_database
 from app.utils.logging import get_logger
+from app.utils.serialization import to_serializable as _convert_to_serializable
 
 logger = get_logger(__name__)
-
-
-def _convert_to_serializable(obj: Any) -> Any:
-    """Convert numpy types and other non-serializable objects to native Python types.
-
-    Args:
-        obj: Object to convert
-
-    Returns:
-        Serializable version of the object
-    """
-    if isinstance(obj, dict):
-        return {k: _convert_to_serializable(v) for k, v in obj.items()}
-    elif isinstance(obj, list):
-        return [_convert_to_serializable(v) for v in obj]
-    elif isinstance(obj, tuple):
-        return tuple(_convert_to_serializable(v) for v in obj)
-    elif isinstance(obj, np.integer | np.int64 | np.int32):
-        return int(obj)
-    elif isinstance(obj, np.floating):
-        value = float(obj)
-        # Convert NaN and Infinity to None
-        if not np.isfinite(value):
-            return None
-        return value
-    elif isinstance(obj, float):
-        # Also handle Python floats for NaN/Infinity
-        if not np.isfinite(obj):
-            return None
-        return obj
-    elif isinstance(obj, np.ndarray):
-        return _convert_to_serializable(obj.tolist())
-    elif isinstance(obj, np.bool_ | bool):
-        return bool(obj)
-    else:
-        return obj
 
 
 # Keys owned by the orchestration layer itself — never merged from agent results.

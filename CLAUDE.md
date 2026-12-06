@@ -65,7 +65,11 @@ This means StatelessAgents skip the circuit breaker/timeout/retry wrapper in `Ba
 
 ### NumPy Serialization
 
-Analysis agents produce numpy types (np.float64, np.int64, np.ndarray) that aren't JSON-serializable. The orchestrator applies `_convert_to_serializable()` to all agent results before merging into state. Any new agent code that returns data for API responses must ensure numpy types are converted.
+Analysis agents produce numpy types (np.float64, np.int64, np.ndarray) that aren't JSON-serializable. `to_serializable()` (`app/utils/serialization.py`) converts them to native Python types and a float that is not finite to `None`; the orchestrator applies it to all agent results before merging into state, and the `generate_report` tool applies it to the report it returns. Any new agent code that returns data for API responses must ensure numpy types are converted.
+
+### ReAct Report Handoff
+
+The ReAct agent's `tool_execute_node` hands the `generate_report` result to `observe_node` as a dict in the state's `report` channel, and `observe_node` reads it from there; the text in the tool message is only an observation for the model, and is parsed (JSON, then Python literal) only for a report that arrived as text. `app/api/routes/agent.py`'s `_enrich_overview` patches an answer only when the parsed payload carries a `sections` dict, so a markdown answer with JSON blocks is left as it is.
 
 ### LLM Integration
 
