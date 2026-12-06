@@ -562,6 +562,7 @@ async def rebalance_oms_account(
             "signal_meta": signal_meta,
             "lot_fit": report.lot_fit_reading(),
             "capital_fit": report.capital_fit_reading(),
+            "blocked_orders": report.blocked_orders_reading(),
         }
     )
 

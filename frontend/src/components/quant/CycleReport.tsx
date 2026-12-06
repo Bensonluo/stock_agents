@@ -6,6 +6,12 @@ import type {
   PaperCycleStatusKind,
 } from '@/lib/quant-api'
 import { paperCapitalFitLine, readPaperCapitalFit } from '@/lib/capital-fit'
+import {
+  paperBlockedOrderLines,
+  paperBlockedOrdersLine,
+  paperBlockedOrdersListedLine,
+  readPaperBlockedOrders,
+} from '@/lib/blocked-orders'
 import { paperLotFitLine, paperMinimumTradeLine, readPaperLotFit } from '@/lib/lot-fit'
 import { cycleSummaryLine, describeCycleReason } from './automation-format'
 import { cycleDataLines } from './cycle-data'
@@ -55,6 +61,14 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   if (lotFit !== '') notes.push(lotFit)
   const minimum = paperMinimumTradeLine(readPaperLotFit(report.lot_fit))
   if (minimum !== '') notes.push(minimum)
+  // The orders the minimum trade amount held back, each named apart from an order the
+  // pre-trade risk gate blocked.
+  const heldBack = readPaperBlockedOrders(report.blocked_orders)
+  const heldBackSummary = paperBlockedOrdersLine(heldBack)
+  if (heldBackSummary !== '') notes.push(heldBackSummary)
+  notes.push(...paperBlockedOrderLines(heldBack))
+  const heldBackListed = paperBlockedOrdersListedLine(heldBack)
+  if (heldBackListed !== '') notes.push(heldBackListed)
   if (report.rebalance_trigger === 'mandate_saved') {
     notes.push('Built to match the saved mandate, outside its rebalance schedule.')
   }

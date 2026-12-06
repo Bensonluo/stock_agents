@@ -87,6 +87,22 @@ class OrderRequest:
 
 
 @dataclass(frozen=True)
+class BlockedOrder:
+    """An order the planner drew and laid aside, with the rule that held it.
+
+    The planner writes one for every order worth less than the minimum trade
+    amount, so that a rebalance can state what it did not place. A sale that
+    closes a position is placed whatever it is worth and is never written here.
+    """
+
+    symbol: str
+    side: OrderSide
+    shares: int
+    notional: float
+    reason: str = "min_trade_notional"
+
+
+@dataclass(frozen=True)
 class RiskCheckResult:
     """Outcome of evaluating one ``OrderRequest`` through the pre-trade risk gate."""
 

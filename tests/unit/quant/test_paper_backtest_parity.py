@@ -152,8 +152,8 @@ HAND_COMPUTED = [
         ("601899", "sell", 500),
     ],
 ]
-# What the minimum held back over the three rebalances, as the engine records
-# it. The desk plans the same six orders and lays them aside without a record.
+# What the minimum held back over the three rebalances. The engine has always
+# recorded these; the desk now records the same six orders on its plan.
 HELD_BY_MINIMUM = [
     ("000001", "buy", 100, "min_trade_notional"),
     ("600000", "sell", 100, "min_trade_notional"),
@@ -200,10 +200,12 @@ def paper_slates(
     panel: MarketPanel = PANEL,
     schedule: dict[int, dict[str, float]] = SCHEDULE,
     cost_model: CostModel = ZERO,
-) -> tuple[list[Slate], list[Rejections]]:
-    """Run the desk on ``schedule``: its fills per rebalance, and what it rejected.
+) -> tuple[list[Slate], list[Rejections], list[tuple[str, str, int, str]]]:
+    """Run the desk on ``schedule``: its fills, what it rejected and what it held back.
 
-    ``config=None`` and ``limits=None`` leave the desk on its own defaults.
+    ``config=None`` and ``limits=None`` leave the desk on its own defaults. The
+    held-back rows are ``(symbol, side, shares, reason)``, the shape the engine
+    records its own in.
     """
     path.mkdir(parents=True, exist_ok=True)
     ledger = QuantLedger(db_path=path / "parity.db")
@@ -217,6 +219,7 @@ def paper_slates(
 
     slates: list[Slate] = []
     rejections: list[Rejections] = []
+    held_back: list[tuple[str, str, int, str]] = []
     for step, signal_bar in enumerate(sorted(schedule)):
         execution_bar = signal_bar + 1
         prices = {symbol: float(panel.open.iloc[execution_bar][symbol]) for symbol in panel.symbols}
@@ -231,7 +234,37 @@ def paper_slates(
         rejections.append(
             sorted((check.order.symbol, check.violations) for check in report.rejected)
         )
-    return slates, rejections
+        held_back.extend(
+            (row.symbol, row.side, int(row.shares), row.reason) for row in report.blocked_orders
+        )
+    return slates, rejections, sorted(held_back)
+
+
+def desk_held_back(
+    path: Path,
+    cash: float,
+    *,
+    deadband: float = 0.0,
+    minimum: float = 0.0,
+    buffer: float = 0.0,
+    panel: MarketPanel = PANEL,
+    schedule: dict[int, dict[str, float]] = SCHEDULE,
+) -> list[tuple[str, str, int, str]]:
+    """What the desk laid aside over ``schedule``, under the rules named here."""
+    _, _, held_back = paper_slates(
+        path,
+        cash,
+        config=RebalanceConfig(
+            lot_size=LOT,
+            min_trade_notional=minimum,
+            turnover_deadband=deadband,
+            cash_buffer_pct=buffer,
+            fit_target_to_capital=False,
+        ),
+        panel=panel,
+        schedule=schedule,
+    )
+    return held_back
 
 
 def engine_slates(
@@ -302,7 +335,7 @@ def both_paths(
         fit_target_to_capital=fitted,
         fit_max_weight=cap,
     )
-    desk, rejections = paper_slates(
+    desk, rejections, _ = paper_slates(
         path,
         cash,
         config=config,
@@ -347,6 +380,18 @@ class TestSameRulesSameOrders:
         assert desk == HAND_COMPUTED
         assert engine == desk
         assert held_back == HELD_BY_MINIMUM
+        assert desk_held_back(tmp_path / "desk", 100_000.0, minimum=500.0) == HELD_BY_MINIMUM
+
+    @pytest.mark.parametrize("cash", CAPITALS)
+    @pytest.mark.parametrize("buffer", BUFFERS)
+    @pytest.mark.parametrize("deadband", DEADBANDS)
+    def test_the_desk_records_what_the_engine_holds_back(self, tmp_path, deadband, buffer, cash):
+        desk = desk_held_back(
+            tmp_path / "desk", cash, deadband=deadband, minimum=500.0, buffer=buffer
+        )
+        _, engine = engine_slates(cash, deadband=deadband, minimum=500.0, buffer=buffer)
+
+        assert desk == engine
 
 
 class TestTheMinimumOnAHeldBook:
@@ -549,7 +594,7 @@ class TestStatedDifferences:
         # buffer and no capital fit. A paper account fits its target by default,
         # on top of a minimum of 500 and a buffer of 1 %, so its first slate is the
         # fitted one and a backtest places the two orders the minimum leaves out.
-        desk, rejections = paper_slates(tmp_path, 100_000.0)
+        desk, rejections, _ = paper_slates(tmp_path, 100_000.0)
         engine, _ = engine_slates(cash=100_000.0, deadband=0.01, minimum=0.0, buffer=0.0)
 
         assert rejections == [[], [], []]

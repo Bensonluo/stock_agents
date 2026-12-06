@@ -4,6 +4,7 @@
 // A field a row can predate is optional on the reader's side; a new field is added
 // at the end of the interface it belongs to. Re-exported from `quant-api.ts`.
 
+import type { PaperBlockedOrders } from './blocked-orders'
 import type { PaperCapitalFit } from './capital-fit'
 import type { PaperLotFit } from './lot-fit'
 
@@ -200,6 +201,9 @@ export interface PaperCycleAccountReport {
   // What the capital fit kept of the target when the cycle rebalanced the account. Null
   // when the rule did not run at that rebalance; absent on a row that predates it.
   capital_fit?: PaperCapitalFit | null
+  // The orders the minimum trade amount held back when the cycle rebalanced the account.
+  // Null when it held none back; absent on a row the cycle only marked or that predates it.
+  blocked_orders?: PaperBlockedOrders | null
 }
 
 export interface PaperCycleResult {
@@ -283,4 +287,7 @@ export interface OMSRebalanceResponse {
   // What the capital fit kept of the target at this rebalance: null when the rule did
   // not run, absent on a response written before the reading existed.
   capital_fit?: PaperCapitalFit | null
+  // The orders the minimum trade amount held back at this rebalance: null when it held
+  // none back, absent on a response written before the reading existed.
+  blocked_orders?: PaperBlockedOrders | null
 }

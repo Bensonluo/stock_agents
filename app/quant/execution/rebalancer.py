@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import pandas as pd
 
-from app.quant.execution.models import OrderRequest, PortfolioAccount
+from app.quant.execution.models import BlockedOrder, OrderRequest, PortfolioAccount
 from app.quant.portfolio.capital_fit import (
     DEFAULT_MAX_WEIGHT,
     CapitalFit,
@@ -77,9 +77,14 @@ class RebalancePlan:
 
     ``capital_fit`` is the fit of the target to ``equity``: ``None`` unless the
     config asked for it, and then when there was nothing to fit.
+
+    ``blocked_orders`` are the orders the planner drew and laid aside under the
+    minimum trade amount, in the order the slate was written. An order cut down
+    to nothing by the lot rule is not one of them: no order was drawn.
     """
 
     orders: list[OrderRequest]
+    blocked_orders: list[BlockedOrder]
     lot_fit: LotFit | None
     lot_size: int
     equity: float
@@ -155,7 +160,9 @@ def plan_rebalance(
     lot_size = cfg.lot_size if cfg.lot_size is not None else (100 if account.market == "cn" else 1)
     equity = account.equity_at_prices(prices)
     if equity <= 0.0:
-        return RebalancePlan(orders=[], lot_fit=None, lot_size=lot_size, equity=equity)
+        return RebalancePlan(
+            orders=[], blocked_orders=[], lot_fit=None, lot_size=lot_size, equity=equity
+        )
 
     target_ser = pd.Series(target_weights, dtype=float).clip(lower=0.0)
     all_syms = sorted(set(target_ser.index.astype(str)) | set(account.positions.keys()))
@@ -194,6 +201,7 @@ def plan_rebalance(
     ts = as_of or datetime.now(UTC).isoformat()
     sells: list[OrderRequest] = []
     buys: list[OrderRequest] = []
+    blocked: list[BlockedOrder] = []
 
     for sym in all_syms:
         px = float(prices.get(sym, 0.0))
@@ -219,6 +227,15 @@ def plan_rebalance(
         if left_out_by_minimum(
             notional, cfg.min_trade_notional, closing=(side == "sell" and desired_shares == 0)
         ):
+            blocked.append(
+                BlockedOrder(
+                    symbol=sym,
+                    side=side,
+                    shares=qty,
+                    notional=round(notional, 4),
+                    reason="min_trade_notional",
+                )
+            )
             continue
 
         req = OrderRequest(
@@ -240,6 +257,7 @@ def plan_rebalance(
 
     return RebalancePlan(
         orders=sells + buys,
+        blocked_orders=blocked,
         lot_fit=fit,
         lot_size=lot_size,
         equity=equity,

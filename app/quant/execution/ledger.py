@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from collections.abc import Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +35,7 @@ from app.quant.execution.mandate_store import (
     migrate_mandate_schema,
 )
 from app.quant.execution.models import (
+    BlockedOrder,
     FillRecord,
     NavSnapshot,
     OrderRequest,
@@ -48,6 +49,10 @@ from app.quant.portfolio.capital_fit import CapitalFit, capital_fit_block
 from app.quant.portfolio.lot_fit import LotFit, lot_fit_block
 
 DEFAULT_QUANT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "quant_oms.db"
+
+# How many of the orders a rebalance laid aside under the minimum trade amount its
+# report lists. A wide book can lay aside hundreds; the total is always stated.
+MAX_LISTED_BLOCKED_ORDERS = 20
 
 # The account book: accounts, their positions, and NAV history. Orders and fills are
 # defined next to the migration that rebuilds them, in ``ledger_migrations``.
@@ -101,6 +106,10 @@ class RebalanceExecutionReport:
     ``None`` when nothing was measured. ``capital_fit`` is the fit of the target
     to ``pre_equity`` the desk's rules asked for; ``None`` when they asked for
     none, or when there was nothing to fit.
+
+    ``blocked_orders`` are the orders the planner laid aside under
+    ``min_trade_notional``. They are not in ``planned_orders`` and never reached
+    the risk gate or the broker.
     """
 
     rebalance_id: str
@@ -115,12 +124,39 @@ class RebalanceExecutionReport:
     lot_size: int
     pre_equity: float
     capital_fit: CapitalFit | None = None
+    blocked_orders: list[BlockedOrder] = field(default_factory=list)
+    min_trade_notional: float = 0.0
 
     def lot_fit_reading(self) -> dict[str, float | int] | None:
         """``lot_fit`` as the block that goes on the wire, or ``None``."""
         if self.lot_fit is None:
             return None
         return lot_fit_block(self.lot_fit, equity=self.pre_equity, lot_size=self.lot_size)
+
+    def blocked_orders_reading(self) -> dict[str, Any] | None:
+        """The orders the minimum trade amount held back, or ``None`` when it held none.
+
+        ``orders`` lists the largest ``MAX_LISTED_BLOCKED_ORDERS`` by notional,
+        then by symbol; ``total`` and ``notional`` count every order held back.
+        """
+        if not self.blocked_orders:
+            return None
+        ranked = sorted(self.blocked_orders, key=lambda row: (-row.notional, row.symbol))
+        return {
+            "min_trade_notional": self.min_trade_notional,
+            "total": len(self.blocked_orders),
+            "notional": round(sum(row.notional for row in self.blocked_orders), 4),
+            "orders": [
+                {
+                    "symbol": row.symbol,
+                    "side": row.side,
+                    "shares": row.shares,
+                    "notional": row.notional,
+                    "reason": row.reason,
+                }
+                for row in ranked[:MAX_LISTED_BLOCKED_ORDERS]
+            ],
+        }
 
     def capital_fit_reading(self) -> dict[str, float | int] | None:
         """``capital_fit`` as the block that goes on the wire, or ``None``."""
@@ -615,6 +651,11 @@ class PaperOMS:
         self.risk_gate = risk_gate or PreTradeRiskGate()
         self.rebalance_config = rebalance_config
 
+    @property
+    def _rules(self) -> RebalanceConfig:
+        """The rules the desk plans under: the ones it was built with, or the defaults."""
+        return self.rebalance_config or RebalanceConfig()
+
     def set_kill_switch(self, account_id: str, *, active: bool) -> PortfolioAccount:
         return self.ledger.set_kill_switch(account_id, active=active)
 
@@ -671,12 +712,13 @@ class PaperOMS:
                 raise KeyError(f"Unknown account_id: {account_id!r}")
 
         pre_equity = account.equity_at_prices(prices)
+        rules = self._rules
         plan = plan_rebalance(
             account,
             target_weights,
             prices,
             rebalance_id=rebalance_id,
-            config=self.rebalance_config,
+            config=rules,
             as_of=as_of,
         )
         planned = plan.orders
@@ -752,4 +794,6 @@ class PaperOMS:
             lot_size=plan.lot_size,
             pre_equity=pre_equity,
             capital_fit=plan.capital_fit,
+            blocked_orders=plan.blocked_orders,
+            min_trade_notional=rules.min_trade_notional,
         )

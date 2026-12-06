@@ -23,6 +23,7 @@ import { PaperCapitalFitNote } from './CapitalFitNote'
 import { FitTargetCheckbox } from './FitTargetCheckbox'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { PaperLotFitNote } from './PaperLotFitNote'
+import { PaperBlockedOrdersNote } from './PaperBlockedOrdersNote'
 import { PaperMinimumTradeNote } from './MinimumTradeNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { UniverseSelect } from './UniverseSelect'
@@ -519,6 +520,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                   <PaperCapitalFitNote capitalFit={lastReport?.capital_fit} />
                   <PaperLotFitNote lotFit={lastReport?.lot_fit} />
                   <PaperMinimumTradeNote lotFit={lastReport?.lot_fit} />
+                  <PaperBlockedOrdersNote blockedOrders={lastReport?.blocked_orders} />
                   <IndexMembershipNote
                     membership={membershipInSignalMeta(lastReport?.signal_meta)}
                   />

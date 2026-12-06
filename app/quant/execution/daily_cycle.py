@@ -352,6 +352,7 @@ async def _apply_rebalance(
         "signal_meta": {**signal_meta, "drawdown_scale": round(scale, 6)},
         "lot_fit": outcome.lot_fit_reading(),
         "capital_fit": outcome.capital_fit_reading(),
+        "blocked_orders": outcome.blocked_orders_reading(),
     }
 
 
