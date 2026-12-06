@@ -23,9 +23,9 @@ from app.api.routes.quant import get_quant_ledger
 from app.main import app
 from app.quant.data.panel import MarketKind
 from app.quant.execution.daily_cycle import run_paper_daily_cycle
-from app.quant.execution.ledger import PaperOMS, QuantLedger
+from app.quant.execution.ledger import PaperOMS, QuantLedger, RebalanceExecutionReport
 from app.quant.execution.mandate import PaperMandate
-from app.quant.execution.models import PortfolioAccount, Position
+from app.quant.execution.models import NavSnapshot, PortfolioAccount, Position
 from app.quant.execution.rebalancer import RebalanceConfig, plan_rebalance
 from app.quant.portfolio.capital_fit import DEFAULT_MAX_WEIGHT, CapitalFit
 
@@ -306,6 +306,35 @@ class TestExecutionReport:
         )
 
         assert report.fills == []
+        assert report.capital_fit is None
+        assert report.capital_fit_reading() is None
+
+    def test_a_report_built_without_the_fit_reads_none(self):
+        # The fit is the last field a caller fills in. A report built without it
+        # says the rule did not run, in the field and on the wire.
+        report = RebalanceExecutionReport(
+            rebalance_id="reb-1",
+            account_id="desk-1",
+            as_of="2026-12-04",
+            planned_orders=[],
+            approved_orders=[],
+            rejected=[],
+            fills=[],
+            nav_snapshot=NavSnapshot(
+                account_id="desk-1",
+                as_of="2026-12-04",
+                equity=SMALL,
+                cash=SMALL,
+                market_value=0.0,
+                drawdown=0.0,
+                daily_return=None,
+                positions_count=0,
+            ),
+            lot_fit=None,
+            lot_size=100,
+            pre_equity=SMALL,
+        )
+
         assert report.capital_fit is None
         assert report.capital_fit_reading() is None
 

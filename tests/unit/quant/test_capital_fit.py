@@ -73,6 +73,26 @@ def _prefix_weight(weights: np.ndarray, ratio: np.ndarray, gross: float) -> floa
     return kept
 
 
+def _prices_about_every_whole_number_of_lots(minimum: float, lot_size: int) -> list[float]:
+    """Prices at and beside each whole number of lots the minimum can be, and a few awkward ones.
+
+    The minimum over the value of a lot is a whole number at ``base / lots`` and at
+    ``base * lots``. The prices beside each are one and two floats from it, and a
+    hair from it in decimal terms.
+    """
+    base = max(minimum, 1e-3) / lot_size
+    prices: list[float] = []
+    for lots in range(1, 41):
+        for exact in (base / lots, base * lots):
+            for steps in range(-2, 3):
+                value = exact
+                for _ in range(abs(steps)):
+                    value = float(np.nextafter(value, np.inf if steps > 0 else -np.inf))
+                prices.append(value)
+            prices.extend(exact * (1.0 + offset) for offset in (-1e-9, -1e-12, 1e-12, 1e-9))
+    return prices + [0.01, 0.07, 0.1, 0.29, 1 / 3, 2.5, 5.0, 19.99, 4.999999999, 5.000000001]
+
+
 class TestSmallestHoldingWeight:
     """The weight a name needs before a book built from cash can hold it."""
 
@@ -92,9 +112,24 @@ class TestSmallestHoldingWeight:
     def test_a_lot_a_hair_under_the_minimum_needs_a_second_one(self):
         assert smallest_holding_weight(5.0 - 1e-9, LOT, 500.0, EQUITY) == pytest.approx(0.01)
 
+    @pytest.mark.parametrize("lot_size", [1, 100])
+    @pytest.mark.parametrize("minimum", [0.0, 1.0, 500.0])
+    def test_it_is_the_least_lots_whose_order_reads_as_worth_the_minimum(self, lot_size, minimum):
+        # Counted up from one lot, with the worth read as an order reads it. The
+        # quotient of the minimum by the value of a lot is rounded, so the count is
+        # taken from the product and not from the quotient.
+        for price in _prices_about_every_whole_number_of_lots(minimum, lot_size):
+            lots = 1
+            while lots * lot_size * price < minimum:
+                lots += 1
+            held = smallest_holding_weight(price, lot_size, minimum, 1.0)
+            assert held == lots * lot_size * price, price
+
     @pytest.mark.parametrize(
         ("price", "lot_size", "minimum", "equity", "message"),
         [
+            (0.0, LOT, 0.0, EQUITY, "price must be positive"),
+            (-10.0, LOT, 0.0, EQUITY, "price must be positive"),
             (10.0, 0, 0.0, EQUITY, "lot_size must be positive"),
             (10.0, LOT, -1.0, EQUITY, "min_trade_notional must be non-negative"),
             (10.0, LOT, 0.0, 0.0, "equity must be positive"),
@@ -243,6 +278,30 @@ class TestTheChoiceOfNames:
             kept_weight=0.30,
             gross=0.2,
             scale=0.2 / 0.30,
+        )
+
+    def test_a_book_over_max_gross_keeps_only_what_the_cut_gross_can_hold(self):
+        # Six names ask for 0.30 each and each needs 0.20 to be held, so the
+        # names kept may weigh 1.5 times the gross the book may invest. Under
+        # the gross the book asked for, 1.80, that is 2.70 and all six would be
+        # kept and scaled to 0.15, under a lot. Under the 0.90 it may invest
+        # that is 1.35, which holds four, at 0.225.
+        names = [f"N{index:02d}" for index in range(6)]
+        book = dict.fromkeys(names, 0.30)
+        prices = dict.fromkeys(names, 200.0)
+
+        fitted, reading = fit_target_to_capital(book, prices, EQUITY, lot_size=LOT, max_gross=0.9)
+
+        assert list(fitted[fitted > 0.0].index) == names[:4]
+        assert set(fitted[fitted > 0.0].round(12)) == {0.225}
+        _assert_reading(
+            reading,
+            target_names=6,
+            kept_names=4,
+            target_gross=1.8,
+            kept_weight=1.2,
+            gross=0.9,
+            scale=0.75,
         )
 
     def test_the_minimum_trade_amount_decides_what_a_book_from_cash_can_open(self):

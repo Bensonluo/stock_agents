@@ -79,6 +79,8 @@ def _lots_needed(prices: np.ndarray, lot_size: int, min_trade_notional: float) -
     # One past the quotient, which is the lot the minimum needs or one over it.
     lots = np.floor(min_trade_notional / (lot_size * prices)).astype(np.int64) + 1
     shares = np.maximum(lots, 1) * lot_size
+    # The quotient is rounded, so that count can be one lot over or one lot under
+    # what an order is worth as it is read: each step corrects it against that product.
     short = (shares * prices) < min_trade_notional
     shares = np.where(short, shares + lot_size, shares)
     spare = ~short & (shares > lot_size) & ((shares - lot_size) * prices >= min_trade_notional)

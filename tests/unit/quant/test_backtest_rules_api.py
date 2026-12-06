@@ -23,6 +23,7 @@ from app.api.routes.quant import get_panel_loader, get_quant_ledger
 from app.main import app
 from app.quant.data.panel import MarketPanel
 from app.quant.execution.ledger import QuantLedger
+from app.quant.service import run_backtest_on_panel
 
 ENDPOINT = "/api/quant/backtest"
 UNIVERSE = "synthetic_twelve"
@@ -183,3 +184,13 @@ class TestTheFitAsARequestAsksForIt:
 
         assert body["manifest"]["config"]["fit_max_weight"] == 0.10
         assert body["capital_fit"]["max_weight"] == 0.10
+
+    def test_the_service_asked_directly_without_the_argument_does_not_fit(self):
+        # The endpoint names the switch in so many words. A caller of the
+        # service may leave the argument out, and gets the run it had.
+        response = run_backtest_on_panel(
+            _synthetic_cn_panel(), strategy_ids=("dual_momentum",), initial_cash=SMALL
+        )
+
+        assert response["capital_fit"] == {"applied": False}
+        assert response["manifest"]["config"]["fit_target_to_capital"] is False
