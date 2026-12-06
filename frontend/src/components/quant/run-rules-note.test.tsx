@@ -8,6 +8,7 @@ import {
   type WalkForwardResponse,
   type WalkForwardRules,
 } from '@/lib/quant-api'
+import { enterOutsideBounds } from '@/test/form'
 import { MultiStrategyPanel } from './MultiStrategyPanel'
 import { RunRulesNote } from './RunRulesNote'
 import { WalkForwardPanel } from './WalkForwardPanel'
@@ -179,12 +180,9 @@ describe('panel wiring', () => {
       ['Cash Buffer (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
     ]
     for (const [label, value, alert] of refused) {
-      // A browser stops an out-of-range value at the field's own bounds, so the request
-      // never leaves. With the bounds taken off the field, the form's own check is what
-      // stands between the value and the request.
+      // The field's own bounds are taken off, so the form's check is what refuses it.
       const field = screen.getByLabelText(label)
-      for (const attribute of ['max', 'min', 'step']) field.removeAttribute(attribute)
-      fireEvent.change(field, { target: { value } })
+      enterOutsideBounds(field, value)
       runWalkForward()
       expect((await screen.findByRole('alert')).textContent).toMatch(alert)
       // Back at its default, the field stands clear of the next case.

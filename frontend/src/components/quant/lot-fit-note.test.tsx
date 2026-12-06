@@ -9,6 +9,7 @@ import {
   type QuantCatalog,
   type SectorNeutralizationSummary,
 } from '@/lib/quant-api'
+import { enterOutsideBounds } from '@/test/form'
 import { CashTargetNote } from './CashTargetNote'
 import { LotFitNote } from './LotFitNote'
 import { MinimumTradeNote } from './MinimumTradeNote'
@@ -347,12 +348,9 @@ describe('panel wiring', () => {
       ['Cash Buffer (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
     ]
     for (const [label, value, alert] of outside) {
-      // A browser stops such a value at the field's own bounds, so the request never
-      // leaves. With the bounds taken off the field, the form's own check is what
-      // stands between the value and the request.
+      // The field's own bounds are taken off, so the form's check is what refuses it.
       const field = screen.getByLabelText(label)
-      for (const attribute of ['max', 'min', 'step']) field.removeAttribute(attribute)
-      fireEvent.change(field, { target: { value } })
+      enterOutsideBounds(field, value)
       run()
       expect((await screen.findByRole('alert')).textContent).toMatch(alert)
       // Back at its default, the field stands clear of the next one.
