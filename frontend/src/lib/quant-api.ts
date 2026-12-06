@@ -310,6 +310,12 @@ export interface WalkForwardRequest {
   expanding?: boolean
   rebalance_freq?: 'daily' | 'weekly' | 'biweekly' | 'monthly'
   include_fundamentals?: boolean | null
+  // The two order rules a paper account trades under. Left out, a walk-forward runs
+  // without them: no minimum trade amount and no cash buffer.
+  min_trade_notional?: number
+  cash_buffer_pct?: number
+  // Fit each target to the equity before any order is drawn, as the backtest request does.
+  fit_target_to_capital?: boolean
 }
 
 export interface WalkForwardFold {
@@ -338,6 +344,16 @@ export interface DeflatedSharpeResult {
   kurtosis: number
 }
 
+// The order-side rules a walk-forward was held to. A backtest states the same five in
+// its manifest's `config`; both are read through `readRunRules` before they are shown.
+export interface WalkForwardRules {
+  turnover_deadband: number
+  min_trade_notional: number
+  cash_buffer_pct: number
+  fit_target_to_capital: boolean
+  fit_max_weight: number
+}
+
 export interface WalkForwardResponse {
   data_meta: QuantDataMeta
   folds: WalkForwardFold[]
@@ -347,6 +363,8 @@ export interface WalkForwardResponse {
   trial_sharpes: number[]
   deflated_sharpe: DeflatedSharpeResult | null
   is_vs_oos_degradation: number | null
+  // Absent on a response written before the rules were restated.
+  rules?: WalkForwardRules
 }
 
 // Allocation methods usable without fixed sleeve weights. A whitelist, so a future

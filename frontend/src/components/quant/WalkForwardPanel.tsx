@@ -13,9 +13,12 @@ import {
   type QuantCatalog,
   type WalkForwardResponse,
 } from '@/lib/quant-api'
+import { readOrderRuleFields } from '@/lib/run-rules'
+import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
+import { RunRulesNote } from './RunRulesNote'
 import { UniverseSelect } from './UniverseSelect'
 import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtNum, fmtPct } from './format'
@@ -48,6 +51,10 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const [purgeBars, setPurgeBars] = useState('5')
   const [embargoBars, setEmbargoBars] = useState('5')
   const [expanding, setExpanding] = useState(false)
+  // The two order rules a paper account trades under; 0 leaves a walk-forward without them.
+  const [minTrade, setMinTrade] = useState('0')
+  const [cashBuffer, setCashBuffer] = useState('0')
+  const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<WalkForwardResponse | null>(null)
@@ -83,6 +90,11 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
       )
       return
     }
+    const orderRules = readOrderRuleFields({ minTrade, cashBuffer })
+    if (typeof orderRules === 'string') {
+      setError(orderRules)
+      return
+    }
 
     setLoading(true)
     setError(null)
@@ -97,6 +109,9 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         embargo_bars: embargo,
         expanding,
         rebalance_freq: 'monthly',
+        min_trade_notional: orderRules.minTrade,
+        cash_buffer_pct: orderRules.cashBuffer,
+        fit_target_to_capital: fitTargetToCapital,
       })
       setResult(res)
     } catch (err) {
@@ -150,6 +165,24 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 <Input id="wf-embargo" type="number" min={SPLIT_BOUNDS.embargo.min} max={SPLIT_BOUNDS.embargo.max} value={embargoBars} onChange={(e) => setEmbargoBars(e.target.value)} />
               </div>
             </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="wf-min-trade">Minimum Trade Amount</Label>
+                <Input id="wf-min-trade" type="number" min={0} step={100} value={minTrade} onChange={(e) => setMinTrade(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wf-cash-buffer">Cash Buffer (0.01 = 1%)</Label>
+                <Input id="wf-cash-buffer" type="number" min={0} max={0.99} step={0.001} value={cashBuffer} onChange={(e) => setCashBuffer(e.target.value)} />
+              </div>
+            </div>
+
+            <FitTargetCheckbox
+              id="wf-fit"
+              checked={fitTargetToCapital}
+              onChecked={setFitTargetToCapital}
+              hint={FIT_TARGET_HINT}
+            />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-1.5">
@@ -213,6 +246,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
+          <RunRulesNote rules={result.rules} />
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               { label: 'OOS Return', value: fmtPct(result.oos_metrics.total_return, 2) },

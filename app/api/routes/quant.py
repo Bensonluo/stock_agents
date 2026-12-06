@@ -126,6 +126,11 @@ class WalkForwardRequest(UniverseSelection):
     rebalance_freq: Literal["daily", "weekly", "biweekly", "monthly"] = Field(default="monthly")
     initial_cash: float = Field(default=1_000_000.0, gt=0.0)
     impact_coeff: float = Field(default=0.25, ge=0.0, le=5.0)
+    # The two order rules a paper account trades under. Both are off unless asked for.
+    min_trade_notional: float = Field(default=0.0, ge=0.0)
+    cash_buffer_pct: float = Field(default=0.0, ge=0.0, lt=1.0)
+    # Fit each target to the equity before any order is drawn, under the engine's cap.
+    fit_target_to_capital: bool = Field(default=False)
 
 
 class CreateAccountRequest(BaseModel):
@@ -321,6 +326,9 @@ async def quant_walkforward_endpoint(
             rebalance_freq=freq,
             initial_cash=req.initial_cash,
             impact_coeff=req.impact_coeff,
+            min_trade_notional=req.min_trade_notional,
+            cash_buffer_pct=req.cash_buffer_pct,
+            fit_target_to_capital=req.fit_target_to_capital,
         )
         return {"data_meta": sanitize_json(data_meta), **result}
     except ValueError as exc:

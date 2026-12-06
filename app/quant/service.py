@@ -515,6 +515,17 @@ def _candidate_factory(key: str) -> CandidateFactory:
     return _make
 
 
+def _order_rules(bt_cfg: PortfolioBacktestConfig) -> dict[str, Any]:
+    """The order-side rules a run was held to, as a response states them."""
+    return {
+        "turnover_deadband": bt_cfg.turnover_deadband,
+        "min_trade_notional": bt_cfg.min_trade_notional,
+        "cash_buffer_pct": bt_cfg.cash_buffer_pct,
+        "fit_target_to_capital": bt_cfg.fit_target_to_capital,
+        "fit_max_weight": bt_cfg.fit_max_weight,
+    }
+
+
 def run_walkforward_on_panel(
     panel: MarketPanel,
     *,
@@ -527,8 +538,18 @@ def run_walkforward_on_panel(
     rebalance_freq: RebalanceFreq = "monthly",
     initial_cash: float = 1_000_000.0,
     impact_coeff: float = 0.25,
+    min_trade_notional: float = 0.0,
+    cash_buffer_pct: float = 0.0,
+    fit_target_to_capital: bool = False,
 ) -> dict[str, Any]:
-    """Execute purged & embargoed walk-forward selection and return OOS diagnostics + DSR."""
+    """Execute purged & embargoed walk-forward selection and return OOS diagnostics + DSR.
+
+    ``min_trade_notional``, ``cash_buffer_pct`` and ``fit_target_to_capital`` are
+    the order rules and the capital fit a backtest request takes, applied to the
+    backtests of every fold. All three default to off: a call that does not name
+    them gets the run it had before they were taken. ``rules`` states what the
+    run was held to; the fit keeps to the engine's own cap.
+    """
     deduped = list(dict.fromkeys(c.strip().lower() for c in candidates if c.strip()))
     if not deduped:
         raise ValueError("At least one candidate strategy is required")
@@ -544,7 +565,13 @@ def run_walkforward_on_panel(
         expanding=expanding,
         rebalance_freq=rebalance_freq,
     )
-    bt_cfg = PortfolioBacktestConfig(initial_cash=initial_cash, impact_coeff=impact_coeff)
+    bt_cfg = PortfolioBacktestConfig(
+        initial_cash=initial_cash,
+        impact_coeff=impact_coeff,
+        min_trade_notional=min_trade_notional,
+        cash_buffer_pct=cash_buffer_pct,
+        fit_target_to_capital=fit_target_to_capital,
+    )
     res = run_purged_walk_forward(panel, factories, wf_config=wf_cfg, bt_config=bt_cfg)
 
     oos_points = [
@@ -564,6 +591,7 @@ def run_walkforward_on_panel(
             "trial_sharpes": res.trial_sharpes,
             "deflated_sharpe": res.deflated_sharpe,
             "is_vs_oos_degradation": res.is_vs_oos_degradation,
+            "rules": _order_rules(bt_cfg),
         }
     )
 

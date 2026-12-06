@@ -15,14 +15,16 @@ import {
   type QuantBacktestResponse,
   type QuantCatalog,
 } from '@/lib/quant-api'
+import { readOrderRuleFields, type OrderRuleNumbers } from '@/lib/run-rules'
 import { CapitalFitNote } from './CapitalFitNote'
 import { CashTargetNote } from './CashTargetNote'
-import { FitTargetCheckbox } from './FitTargetCheckbox'
+import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { LotFitNote } from './LotFitNote'
 import { MinimumTradeNote } from './MinimumTradeNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
+import { RunRulesNote } from './RunRulesNote'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
 import {
@@ -47,8 +49,7 @@ interface Numbers {
   cash: number
   vol: number
   impact: number
-  minTrade: number
-  cashBuffer: number
+  orderRules: OrderRuleNumbers
 }
 
 /**
@@ -67,13 +68,9 @@ function readNumberFields(fields: NumberFields): Numbers | string {
     return 'Square-root impact coefficient must be between 0 and 5.'
   }
   // The two order rules a paper account trades under; 0 leaves a backtest without them.
-  const minTrade = Number.parseFloat(fields.minTrade)
-  const cashBuffer = Number.parseFloat(fields.cashBuffer)
-  if (!Number.isFinite(minTrade) || minTrade < 0) return 'Minimum trade amount must be 0 or more.'
-  if (!Number.isFinite(cashBuffer) || cashBuffer < 0 || cashBuffer >= 1) {
-    return 'Cash buffer must be at least 0 and below 1.'
-  }
-  return { cash, vol, impact, minTrade, cashBuffer }
+  const orderRules = readOrderRuleFields(fields)
+  if (typeof orderRules === 'string') return orderRules
+  return { cash, vol, impact, orderRules }
 }
 
 export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
@@ -138,8 +135,8 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         target_vol: numbers.vol,
         initial_cash: numbers.cash,
         impact_coeff: numbers.impact,
-        min_trade_notional: numbers.minTrade,
-        cash_buffer_pct: numbers.cashBuffer,
+        min_trade_notional: numbers.orderRules.minTrade,
+        cash_buffer_pct: numbers.orderRules.cashBuffer,
         fit_target_to_capital: fitTargetToCapital,
       })
       setResult(res)
@@ -296,17 +293,12 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
             </div>
 
-            <div className="space-y-1">
-              <FitTargetCheckbox
-                id="ms-fit"
-                checked={fitTargetToCapital}
-                onChecked={setFitTargetToCapital}
-              />
-              <p className="text-xs text-muted-foreground">
-                With the fit on, a rebalance keeps the names the equity can hold in whole lots
-                and scales them up to carry the target&apos;s total weight.
-              </p>
-            </div>
+            <FitTargetCheckbox
+              id="ms-fit"
+              checked={fitTargetToCapital}
+              onChecked={setFitTargetToCapital}
+              hint={FIT_TARGET_HINT}
+            />
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -364,6 +356,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
+          <RunRulesNote rules={result.manifest.config} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
           <LotFitNote lotFit={result.lot_fit} manifest={result.manifest} />
           <CapitalFitNote capitalFit={result.capital_fit} manifest={result.manifest} />

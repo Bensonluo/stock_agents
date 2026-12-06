@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -63,3 +65,59 @@ def synthetic_panel(
 def make_panel() -> Callable[..., MarketPanel]:
     """Factory for synthetic panels; see :func:`synthetic_panel` for the keyword arguments."""
     return synthetic_panel
+
+
+def _rules_client(panel: MarketPanel, tmp_path: Path) -> Iterator[Any]:
+    """A client whose loader serves ``panel`` and whose ledger is a temp file.
+
+    The app is imported here, not at module level, so that collecting a test
+    that never asks for the client does not import it either.
+    """
+    from fastapi.testclient import TestClient
+
+    from app.api.routes.quant import get_panel_loader, get_quant_ledger
+    from app.main import app
+    from app.quant.execution.ledger import QuantLedger
+
+    async def _fake_loader(**kwargs: Any) -> tuple[MarketPanel, dict[str, Any]]:
+        return panel, {
+            "universe": kwargs.get("universe"),
+            "loaded_symbols": list(panel.symbols),
+            "failed_symbols": [],
+            "market": panel.market,
+            "bars": panel.n_bars,
+            "benchmark": None,
+        }
+
+    app.dependency_overrides[get_quant_ledger] = lambda: QuantLedger(
+        db_path=tmp_path / "api_oms.db"
+    )
+    app.dependency_overrides[get_panel_loader] = lambda: _fake_loader
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(get_quant_ledger, None)
+        app.dependency_overrides.pop(get_panel_loader, None)
+
+
+@pytest.fixture()
+def rules_client(tmp_path: Path) -> Iterator[Any]:
+    """A client over the CN panel of ``rules_api_support``; see :func:`_rules_client`."""
+    from tests.unit.quant.rules_api_support import synthetic_cn_panel
+
+    yield from _rules_client(synthetic_cn_panel(), tmp_path)
+
+
+@pytest.fixture()
+def walkforward_rules_client(tmp_path: Path) -> Iterator[Any]:
+    """A client over the same panel, long enough for a walk-forward to trade out of sample.
+
+    On the 280 bars of ``rules_api_support`` the first fold's out-of-sample
+    window ends before either candidate's first trade (measured: the first
+    returns of ``dual_momentum`` and ``mean_reversion`` fall on bars 260 and
+    194), which would leave every rule indistinguishable from none.
+    """
+    from tests.unit.quant.rules_api_support import synthetic_cn_panel
+
+    yield from _rules_client(synthetic_cn_panel(n_bars=420), tmp_path)
