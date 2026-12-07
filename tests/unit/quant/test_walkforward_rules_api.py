@@ -3,11 +3,12 @@
 ``/api/quant/walkforward`` takes the same three order rules a paper account
 trades under, ``turnover_deadband``, ``min_trade_notional`` and
 ``cash_buffer_pct``, and the same ``fit_target_to_capital`` switch as
-``/api/quant/backtest``; the backtests of every fold run under them. The tests
-here send them through the endpoint and read what comes back: ``rules`` names
-the rules the run was held to, a request that names none gets the run it had,
-a rule that bites changes the stitched out-of-sample path, and a minimum no
-order can meet leaves the book where it started.
+``/api/quant/backtest``, with a cap of its own on one kept name; the backtests
+of every fold run under them. The tests here send them through the endpoint and
+read what comes back: ``rules`` names the rules the run was held to, a request
+that names none gets the run it had, a rule that bites changes the stitched
+out-of-sample path, and a minimum no order can meet leaves the book where it
+started.
 
 The panel, the loader and the ledger come from the shared fixtures, so no test
 leaves the machine. The panel is long enough for the candidates to trade inside
@@ -152,6 +153,8 @@ class TestTheRulesAsARequestStatesThem:
             {"min_trade_notional": -1.0},
             {"cash_buffer_pct": -0.01},
             {"cash_buffer_pct": 1.0},
+            {"fit_max_weight": 0.0},
+            {"fit_max_weight": 1.5},
         ],
     )
     def test_a_rule_out_of_range_is_refused(self, walkforward_rules_client, rule):
@@ -175,6 +178,18 @@ class TestTheFitAsARequestAsksForIt:
         assert body["rules"]["fit_target_to_capital"] is True
         assert body["rules"]["fit_max_weight"] == 0.25
         assert _oos_returns(body) != _oos_returns(unfitted)
+
+    def test_a_cap_the_request_names_is_the_cap_the_fit_keeps(self, walkforward_rules_client):
+        # A cap of 0.1 % of 100,000 is 100 CNY, less than any lot of this panel costs
+        # (no share of it trades near 1 CNY), so the fit that keeps to it holds no
+        # name and the book stays in cash.
+        uncapped = _post(walkforward_rules_client, fit_target_to_capital=True)
+        body = _post(walkforward_rules_client, fit_target_to_capital=True, fit_max_weight=0.001)
+
+        assert body["rules"]["fit_max_weight"] == 0.001
+        assert {point["equity"] for point in body["oos_equity"]} == {float(CASH)}
+        assert any(point["return"] != 0.0 for point in uncapped["oos_equity"])
+        assert _oos_returns(body) != _oos_returns(uncapped)
 
 
 class TestTheRulesReachTheBacktestConfig:
@@ -211,3 +226,21 @@ class TestTheRulesReachTheBacktestConfig:
             fit_target_to_capital=True,
         )
         assert response["rules"] == {**NO_RULES, **PAPER_RULES, "fit_target_to_capital": True}
+
+    def test_a_service_call_with_a_cap_hands_it_over(self, monkeypatch):
+        captured = _capture_walk_forward(monkeypatch)
+
+        response = run_walkforward_on_panel(
+            synthetic_cn_panel(),
+            candidates=("dual_momentum",),
+            fit_target_to_capital=True,
+            fit_max_weight=0.1,
+        )
+
+        assert captured["config"] == PortfolioBacktestConfig(
+            initial_cash=1_000_000.0,
+            impact_coeff=0.25,
+            fit_target_to_capital=True,
+            fit_max_weight=0.1,
+        )
+        assert response["rules"]["fit_max_weight"] == 0.1

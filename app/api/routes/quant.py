@@ -31,6 +31,7 @@ from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.rebalancer import RebalanceConfig
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
 from app.quant.factors.library import DEFAULT_REGISTRY
+from app.quant.portfolio.capital_fit import DEFAULT_MAX_WEIGHT
 from app.quant.service import (
     compute_live_target_weights,
     evaluate_factors_on_panel,
@@ -131,8 +132,11 @@ class WalkForwardRequest(UniverseSelection):
     turnover_deadband: float = Field(default=0.0, ge=0.0, le=0.25)
     min_trade_notional: float = Field(default=0.0, ge=0.0)
     cash_buffer_pct: float = Field(default=0.0, ge=0.0, lt=1.0)
-    # Fit each target to the equity before any order is drawn, under the engine's cap.
+    # Fit each target to the equity before any order is drawn, under fit_max_weight.
     fit_target_to_capital: bool = Field(default=False)
+    # The most one kept name may hold once the fit has scaled the names it keeps
+    # up: the engine's own cap unless a request names another.
+    fit_max_weight: float = Field(default=DEFAULT_MAX_WEIGHT, gt=0.0, le=1.0)
 
 
 class CreateAccountRequest(BaseModel):
@@ -332,6 +336,7 @@ async def quant_walkforward_endpoint(
             min_trade_notional=req.min_trade_notional,
             cash_buffer_pct=req.cash_buffer_pct,
             fit_target_to_capital=req.fit_target_to_capital,
+            fit_max_weight=req.fit_max_weight,
         )
         return {"data_meta": sanitize_json(data_meta), **result}
     except ValueError as exc:

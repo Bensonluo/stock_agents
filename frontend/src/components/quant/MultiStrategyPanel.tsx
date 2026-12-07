@@ -15,7 +15,15 @@ import {
   type QuantBacktestResponse,
   type QuantCatalog,
 } from '@/lib/quant-api'
-import { DEADBAND_BOUNDS, readOrderRuleFields, type OrderRuleNumbers } from '@/lib/run-rules'
+import {
+  CASH_FIELD,
+  DEADBAND_BOUNDS,
+  IMPACT_BOUNDS,
+  readImpactCoeff,
+  readInitialCash,
+  readOrderRuleFields,
+  type OrderRuleNumbers,
+} from '@/lib/run-rules'
 import { CapitalFitNote } from './CapitalFitNote'
 import { CashTargetNote } from './CashTargetNote'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
@@ -58,16 +66,15 @@ interface Numbers {
  * run. The request sends what was checked.
  */
 function readNumberFields(fields: NumberFields): Numbers | string {
-  const cash = Number.parseFloat(fields.initialCash)
+  // The cash and the impact coefficient are read as the walk-forward form reads them.
+  const cash = readInitialCash(fields.initialCash)
+  if (typeof cash === 'string') return cash
   const vol = Number.parseFloat(fields.targetVol)
-  const impact = Number.parseFloat(fields.impactCoeff)
-  if (!Number.isFinite(cash) || cash <= 0) return 'Initial capital must be a positive number.'
   if (!Number.isFinite(vol) || vol < 0.02 || vol > 1) {
     return 'Target annualized volatility must be between 0.02 and 1.00.'
   }
-  if (!Number.isFinite(impact) || impact < 0 || impact > 5) {
-    return 'Square-root impact coefficient must be between 0 and 5.'
-  }
+  const impact = readImpactCoeff(fields.impactCoeff)
+  if (typeof impact === 'string') return impact
   // The three order rules a paper account trades under.
   const orderRules = readOrderRuleFields(fields)
   if (typeof orderRules === 'string') return orderRules
@@ -248,8 +255,8 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 <Input
                   id="ms-cash"
                   type="number"
-                  min={10000}
-                  step={10000}
+                  min={CASH_FIELD.min}
+                  step={CASH_FIELD.step}
                   value={initialCash}
                   onChange={(e) => setInitialCash(e.target.value)}
                 />
@@ -271,8 +278,8 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 <Input
                   id="ms-impact"
                   type="number"
-                  min={0}
-                  max={5}
+                  min={IMPACT_BOUNDS.min}
+                  max={IMPACT_BOUNDS.max}
                   step={0.1}
                   value={impactCoeff}
                   onChange={(e) => setImpactCoeff(e.target.value)}

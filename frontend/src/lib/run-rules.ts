@@ -3,6 +3,12 @@
 // the same five fields under `rules` (app/quant/service.py), since it has no manifest.
 // A result states them, so the page restates the run rather than the form, which may
 // have been edited since.
+//
+// The forms that ask for a run read their number fields through this file as well: the
+// three order rules, the cash a run starts with, the impact coefficient it is costed at,
+// and the cap on one kept name of a fitted book. Each reader holds to the bound the
+// backend puts on its field, so the backtest form and the walk-forward form refuse the
+// same value in the same words.
 
 import { isObject, percent, readAmounts } from './lot-fit'
 
@@ -31,6 +37,21 @@ export interface OrderRuleNumbers {
 // The bounds a backend request puts on a turnover deadband (a share of equity, 0 to 0.25),
 // as the field of a form states them.
 export const DEADBAND_BOUNDS = { min: 0, max: 0.25, step: 0.001 } as const
+
+// The cash a run starts with, as the field of a form states it. The backend takes any
+// positive amount; the floor and the step are the form's own, the same on the backtest
+// form and the walk-forward form, so that capital is entered in units of 10,000.
+export const CASH_FIELD = { min: 10000, step: 10000 } as const
+
+// The bounds a backend request puts on the square-root impact coefficient a run is costed
+// at. A backtest request and a walk-forward request take the same two; each form states
+// its own step.
+export const IMPACT_BOUNDS = { min: 0, max: 5 } as const
+
+// The bounds a backend request puts on the cap on one kept name of a fitted book, the
+// bound the engine itself enforces: above none and up to the whole equity. A number
+// field cannot say "above none", so its `min` is 0 and the reader turns none away.
+export const FIT_CAP_BOUNDS = { min: 0, max: 1, step: 0.001 } as const
 
 const RULE_NUMBERS = [
   'turnover_deadband',
@@ -113,6 +134,38 @@ export function readOrderRuleFields(fields: OrderRuleFields): OrderRuleNumbers |
     return 'Cash buffer must be at least 0 and below 1.'
   }
   return { turnoverDeadband, minTrade, cashBuffer }
+}
+
+/** The cash a run starts with, or the line that says why the field cannot run. */
+export function readInitialCash(field: string): number | string {
+  const cash = Number.parseFloat(field)
+  if (!Number.isFinite(cash) || cash <= 0) return 'Initial capital must be a positive number.'
+  return cash
+}
+
+/**
+ * The square-root impact coefficient a run is costed at, or the line that says why the
+ * field cannot run.
+ */
+export function readImpactCoeff(field: string): number | string {
+  const impact = Number.parseFloat(field)
+  if (!Number.isFinite(impact) || impact < IMPACT_BOUNDS.min || impact > IMPACT_BOUNDS.max) {
+    return `Square-root impact coefficient must be between ${IMPACT_BOUNDS.min} and ${IMPACT_BOUNDS.max}.`
+  }
+  return impact
+}
+
+/**
+ * The cap on one kept name of a fitted book, or the line that says why the field cannot
+ * run. The walk-forward form reads it with the fit on: with the fit off the cap is not in
+ * the run, so the form sends none and the engine's own stands.
+ */
+export function readFitCap(field: string): number | string {
+  const cap = Number.parseFloat(field)
+  if (!Number.isFinite(cap) || cap <= FIT_CAP_BOUNDS.min || cap > FIT_CAP_BOUNDS.max) {
+    return `Capital fit cap must be above ${FIT_CAP_BOUNDS.min} and at most ${FIT_CAP_BOUNDS.max}.`
+  }
+  return cap
 }
 
 /** An amount with thousands separators and the digits it was written with. */

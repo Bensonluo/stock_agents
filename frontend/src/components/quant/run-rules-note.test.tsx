@@ -209,6 +209,102 @@ describe('panel wiring', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('WalkForwardPanel sends the cash, the impact coefficient and the cap as the form holds them', async () => {
+    const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
+    render(<WalkForwardPanel catalog={CATALOG} />)
+
+    const cash = screen.getByLabelText('Initial Capital')
+    const impact = screen.getByLabelText('Market Impact Coeff (Y)')
+    const cap = screen.getByLabelText('Capital Fit Cap (0.25 = 25%)')
+    // The backend's own three: a run sent from the form as it opens gets the run it had.
+    expect(cash).toHaveProperty('value', '1000000')
+    expect(impact).toHaveProperty('value', '0.25')
+    expect(cap).toHaveProperty('value', '0.25')
+
+    runWalkForward()
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    expect(run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initial_cash: 1_000_000, impact_coeff: 0.25 })
+    )
+    // With the fit off the cap is not in the run, so the form sends none.
+    expect(run.mock.calls[0]?.[0]).not.toHaveProperty('fit_max_weight')
+
+    fireEvent.change(cash, { target: { value: '20000' } })
+    fireEvent.change(impact, { target: { value: '0.4' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fit target to capital' }))
+    fireEvent.change(cap, { target: { value: '0.1' } })
+    runWalkForward()
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    expect(run).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initial_cash: 20000,
+        impact_coeff: 0.4,
+        fit_target_to_capital: true,
+        fit_max_weight: 0.1,
+      })
+    )
+  })
+
+  it('WalkForwardPanel states the bounds the backend puts on the cash, the impact and the cap', () => {
+    render(<WalkForwardPanel catalog={CATALOG} />)
+
+    const cash = screen.getByLabelText('Initial Capital')
+    const impact = screen.getByLabelText('Market Impact Coeff (Y)')
+    const cap = screen.getByLabelText('Capital Fit Cap (0.25 = 25%)')
+    expect(cash).toHaveProperty('min', '10000')
+    expect(cash).toHaveProperty('step', '10000')
+    expect(impact).toHaveProperty('min', '0')
+    expect(impact).toHaveProperty('max', '5')
+    expect(cap).toHaveProperty('min', '0')
+    expect(cap).toHaveProperty('max', '1')
+    expect(cap).toHaveProperty('step', '0.001')
+  })
+
+  it('WalkForwardPanel refuses a number the backend would refuse', async () => {
+    const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
+    render(<WalkForwardPanel catalog={CATALOG} />)
+    // The cap is read with the fit on.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fit target to capital' }))
+
+    const cash = /Initial capital must be a positive number\./
+    const impact = /Square-root impact coefficient must be between 0 and 5\./
+    const cap = /Capital fit cap must be above 0 and at most 1\./
+    // The label, the value, what the field goes back to, and the line that refuses it.
+    const refused: Array<[string, string, string, RegExp]> = [
+      ['Initial Capital', '', '1000000', cash],
+      ['Initial Capital', '-1000', '1000000', cash],
+      ['Market Impact Coeff (Y)', '', '0.25', impact],
+      ['Market Impact Coeff (Y)', '5.1', '0.25', impact],
+      ['Capital Fit Cap (0.25 = 25%)', '', '0.25', cap],
+      ['Capital Fit Cap (0.25 = 25%)', '0', '0.25', cap],
+      ['Capital Fit Cap (0.25 = 25%)', '1.5', '0.25', cap],
+    ]
+    for (const [label, value, back, alert] of refused) {
+      const field = screen.getByLabelText(label)
+      // The field's own bounds are taken off, so the form's check is what refuses it.
+      enterOutsideBounds(field, value)
+      runWalkForward()
+      expect((await screen.findByRole('alert')).textContent).toMatch(alert)
+      // Back at its default, the field stands clear of the next case.
+      fireEvent.change(field, { target: { value: back } })
+    }
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('WalkForwardPanel sends no cap with the fit off, whatever the cap field holds', async () => {
+    const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
+    render(<WalkForwardPanel catalog={CATALOG} />)
+    // With the fit off the cap is not in the run, so a cap the backend would refuse is
+    // not a reason to hold the run back.
+    enterOutsideBounds(screen.getByLabelText('Capital Fit Cap (0.25 = 25%)'), '1.5')
+
+    runWalkForward()
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(run.mock.calls[0]?.[0]).not.toHaveProperty('fit_max_weight')
+  })
+
   it('WalkForwardPanel restates the rules the run was held to, not the ones the form holds', async () => {
     vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue({
       ...WALK_FORWARD_RESPONSE,

@@ -25,6 +25,7 @@ from app.quant.data.universe import INDEX_UNIVERSES, MEMBERSHIP_CAVEAT, MEMBERSH
 from app.quant.factors.evaluation import evaluate_factor, factor_correlation_matrix
 from app.quant.factors.library import DEFAULT_REGISTRY, compute_factors
 from app.quant.factors.preprocess import DEFAULT_MIN_GROUP_SIZE, sector_neutralization_summary
+from app.quant.portfolio.capital_fit import DEFAULT_MAX_WEIGHT
 from app.quant.strategies.allocator import (
     AllocationMethod,
     MultiStrategyAllocator,
@@ -542,6 +543,7 @@ def run_walkforward_on_panel(
     min_trade_notional: float = 0.0,
     cash_buffer_pct: float = 0.0,
     fit_target_to_capital: bool = False,
+    fit_max_weight: float = DEFAULT_MAX_WEIGHT,
 ) -> dict[str, Any]:
     """Execute purged & embargoed walk-forward selection and return OOS diagnostics + DSR.
 
@@ -550,7 +552,8 @@ def run_walkforward_on_panel(
     the capital fit, both as a backtest request takes them; they apply to the
     backtests of every fold. All four default to off: a call that does not name
     them gets the run it had before they were taken. ``rules`` states what the
-    run was held to; the fit keeps to the engine's own cap.
+    run was held to; the fit keeps to ``fit_max_weight``, the engine's own cap
+    unless a call names another.
     """
     deduped = list(dict.fromkeys(c.strip().lower() for c in candidates if c.strip()))
     if not deduped:
@@ -574,6 +577,7 @@ def run_walkforward_on_panel(
         min_trade_notional=min_trade_notional,
         cash_buffer_pct=cash_buffer_pct,
         fit_target_to_capital=fit_target_to_capital,
+        fit_max_weight=fit_max_weight,
     )
     res = run_purged_walk_forward(panel, factories, wf_config=wf_cfg, bt_config=bt_cfg)
 

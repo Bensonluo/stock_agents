@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { readOrderRuleFields, readRunRules, runRulesLines, type RunRules } from './run-rules'
+import {
+  readFitCap,
+  readImpactCoeff,
+  readInitialCash,
+  readOrderRuleFields,
+  readRunRules,
+  runRulesLines,
+  type RunRules,
+} from './run-rules'
 
 // The five fields as a run states them, with none of the rules on and with all of them.
 const NONE = {
@@ -73,6 +81,12 @@ describe('runRulesLines', () => {
       'Capital fit off',
     ])
   })
+
+  it("states the cap a run was held to, and not the engine's own", () => {
+    expect(linesOf({ ...PAPER, fit_max_weight: 0.1 })).toContain(
+      'Capital fit on, at most 10.00% of equity per name'
+    )
+  })
 })
 
 describe('readOrderRuleFields', () => {
@@ -111,5 +125,51 @@ describe('readOrderRuleFields', () => {
     expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '0', cashBuffer: '1' })).toBe(buffer)
     expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '0', cashBuffer: '-0.01' })).toBe(buffer)
     expect(readOrderRuleFields({ turnoverDeadband: '0', minTrade: '0', cashBuffer: '' })).toBe(buffer)
+  })
+})
+
+describe('readInitialCash', () => {
+  it('reads the cash a run starts with', () => {
+    expect(readInitialCash('1000000')).toBe(1000000)
+    expect(readInitialCash('20000')).toBe(20000)
+    expect(readInitialCash('0.5')).toBe(0.5)
+  })
+
+  it('names what a form cannot send', () => {
+    const line = 'Initial capital must be a positive number.'
+    for (const field of ['', 'abc', '0', '-1000']) {
+      expect(readInitialCash(field)).toBe(line)
+    }
+  })
+})
+
+describe('readImpactCoeff', () => {
+  it('takes the edges as the backend takes them', () => {
+    expect(readImpactCoeff('0')).toBe(0)
+    expect(readImpactCoeff('5')).toBe(5)
+    expect(readImpactCoeff('0.25')).toBe(0.25)
+  })
+
+  it('names what a form cannot send', () => {
+    const line = 'Square-root impact coefficient must be between 0 and 5.'
+    for (const field of ['', 'abc', '-0.1', '5.1']) {
+      expect(readImpactCoeff(field)).toBe(line)
+    }
+  })
+})
+
+describe('readFitCap', () => {
+  it('takes the edges as the backend takes them', () => {
+    // Above none and up to the whole equity, and finer than the field's step besides.
+    expect(readFitCap('0.001')).toBe(0.001)
+    expect(readFitCap('0.005')).toBe(0.005)
+    expect(readFitCap('1')).toBe(1)
+  })
+
+  it('names what a form cannot send', () => {
+    const line = 'Capital fit cap must be above 0 and at most 1.'
+    for (const field of ['', 'abc', '0', '-0.1', '1.5']) {
+      expect(readFitCap(field)).toBe(line)
+    }
   })
 })

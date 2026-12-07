@@ -13,7 +13,17 @@ import {
   type QuantCatalog,
   type WalkForwardResponse,
 } from '@/lib/quant-api'
-import { DEADBAND_BOUNDS, readOrderRuleFields } from '@/lib/run-rules'
+import {
+  CASH_FIELD,
+  DEADBAND_BOUNDS,
+  FIT_CAP_BOUNDS,
+  IMPACT_BOUNDS,
+  readFitCap,
+  readImpactCoeff,
+  readInitialCash,
+  readOrderRuleFields,
+  type OrderRuleNumbers,
+} from '@/lib/run-rules'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
@@ -31,6 +41,44 @@ const SPLIT_BOUNDS = {
   purge: { min: 0, max: 60 },
   embargo: { min: 0, max: 60 },
 } as const
+
+// The walk-forward form's number fields as text, as the form holds them.
+interface NumberFields {
+  initialCash: string
+  impactCoeff: string
+  turnoverDeadband: string
+  minTrade: string
+  cashBuffer: string
+  fitCap: string
+  // The cap is the fit's: it is read with the fit on and left out with the fit off.
+  fitTargetToCapital: boolean
+}
+
+/** The same fields as numbers, once each is a value the backend takes. */
+interface Numbers {
+  cash: number
+  impact: number
+  orderRules: OrderRuleNumbers
+  // None when the fit is off, since the request then sends no cap.
+  fitMaxWeight: number | null
+}
+
+/**
+ * The form's number fields read once, or the line that says why one of them cannot
+ * run. The request sends what was checked.
+ */
+function readNumberFields(fields: NumberFields): Numbers | string {
+  const cash = readInitialCash(fields.initialCash)
+  if (typeof cash === 'string') return cash
+  const impact = readImpactCoeff(fields.impactCoeff)
+  if (typeof impact === 'string') return impact
+  // The three order rules a paper account trades under.
+  const orderRules = readOrderRuleFields(fields)
+  if (typeof orderRules === 'string') return orderRules
+  const fitMaxWeight = fields.fitTargetToCapital ? readFitCap(fields.fitCap) : null
+  if (typeof fitMaxWeight === 'string') return fitMaxWeight
+  return { cash, impact, orderRules, fitMaxWeight }
+}
 
 export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const universeIds = Object.keys(catalog.universes)
@@ -51,12 +99,18 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const [purgeBars, setPurgeBars] = useState('5')
   const [embargoBars, setEmbargoBars] = useState('5')
   const [expanding, setExpanding] = useState(false)
+  // What the backtest of a fold starts with and is costed at: the backend's own two, so
+  // that a run sent from the form as it opens gets the run it had.
+  const [initialCash, setInitialCash] = useState('1000000')
+  const [impactCoeff, setImpactCoeff] = useState('0.25')
   // The three order rules a paper account trades under; 0 leaves a walk-forward without them.
   // The deadband starts at 0 because a walk-forward that names none gets the run it had.
   const [turnoverDeadband, setTurnoverDeadband] = useState('0')
   const [minTrade, setMinTrade] = useState('0')
   const [cashBuffer, setCashBuffer] = useState('0')
   const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
+  // The most one kept name may hold under the fit: the engine's own cap, 25 % of the equity.
+  const [fitCap, setFitCap] = useState('0.25')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<WalkForwardResponse | null>(null)
@@ -92,9 +146,17 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
       )
       return
     }
-    const orderRules = readOrderRuleFields({ turnoverDeadband, minTrade, cashBuffer })
-    if (typeof orderRules === 'string') {
-      setError(orderRules)
+    const numbers = readNumberFields({
+      initialCash,
+      impactCoeff,
+      turnoverDeadband,
+      minTrade,
+      cashBuffer,
+      fitCap,
+      fitTargetToCapital,
+    })
+    if (typeof numbers === 'string') {
+      setError(numbers)
       return
     }
 
@@ -111,10 +173,13 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         embargo_bars: embargo,
         expanding,
         rebalance_freq: 'monthly',
-        turnover_deadband: orderRules.turnoverDeadband,
-        min_trade_notional: orderRules.minTrade,
-        cash_buffer_pct: orderRules.cashBuffer,
+        initial_cash: numbers.cash,
+        impact_coeff: numbers.impact,
+        turnover_deadband: numbers.orderRules.turnoverDeadband,
+        min_trade_notional: numbers.orderRules.minTrade,
+        cash_buffer_pct: numbers.orderRules.cashBuffer,
         fit_target_to_capital: fitTargetToCapital,
+        ...(numbers.fitMaxWeight === null ? {} : { fit_max_weight: numbers.fitMaxWeight }),
       })
       setResult(res)
     } catch (err) {
@@ -171,6 +236,32 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
+                <Label htmlFor="wf-initial-cash">Initial Capital</Label>
+                <Input
+                  id="wf-initial-cash"
+                  type="number"
+                  min={CASH_FIELD.min}
+                  step={CASH_FIELD.step}
+                  value={initialCash}
+                  onChange={(e) => setInitialCash(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wf-impact">Market Impact Coeff (Y)</Label>
+                <Input
+                  id="wf-impact"
+                  type="number"
+                  min={IMPACT_BOUNDS.min}
+                  max={IMPACT_BOUNDS.max}
+                  step={0.01}
+                  value={impactCoeff}
+                  onChange={(e) => setImpactCoeff(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="space-y-1.5">
                 <Label htmlFor="wf-deadband">Turnover Deadband (0.01 = 1%)</Label>
                 <Input
                   id="wf-deadband"
@@ -189,6 +280,18 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               <div className="space-y-1.5">
                 <Label htmlFor="wf-cash-buffer">Cash Buffer (0.01 = 1%)</Label>
                 <Input id="wf-cash-buffer" type="number" min={0} max={0.99} step={0.001} value={cashBuffer} onChange={(e) => setCashBuffer(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wf-fit-cap">Capital Fit Cap (0.25 = 25%)</Label>
+                <Input
+                  id="wf-fit-cap"
+                  type="number"
+                  min={FIT_CAP_BOUNDS.min}
+                  max={FIT_CAP_BOUNDS.max}
+                  step={FIT_CAP_BOUNDS.step}
+                  value={fitCap}
+                  onChange={(e) => setFitCap(e.target.value)}
+                />
               </div>
             </div>
 

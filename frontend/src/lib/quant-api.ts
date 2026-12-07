@@ -312,6 +312,10 @@ export interface WalkForwardRequest {
   expanding?: boolean
   rebalance_freq?: 'daily' | 'weekly' | 'biweekly' | 'monthly'
   include_fundamentals?: boolean | null
+  // The cash a fold's backtest starts with, and the square-root impact coefficient it is
+  // costed at. Left out, a walk-forward runs at 1,000,000 and 0.25.
+  initial_cash?: number
+  impact_coeff?: number
   // The three order rules a paper account trades under. Left out, a walk-forward runs
   // without them: no turnover deadband, no minimum trade amount and no cash buffer.
   turnover_deadband?: number
@@ -319,6 +323,10 @@ export interface WalkForwardRequest {
   cash_buffer_pct?: number
   // Fit each target to the equity before any order is drawn, as the backtest request does.
   fit_target_to_capital?: boolean
+  // The most one kept name may hold under the fit. Left out, the engine's own cap of 0.25
+  // stands. The walk-forward form sends it with the fit on; with the fit off the cap is
+  // not in the run.
+  fit_max_weight?: number
 }
 
 export interface WalkForwardFold {
