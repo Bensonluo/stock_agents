@@ -121,7 +121,8 @@ export interface ConsensusTargetPrice {
   count: number // ≥ MIN_TARGET_OBSERVATIONS(3) 才有本块
   mean: number
   median: number
-  window_days: number // = CONSENSUS_RATING_WINDOW_DAYS (180)
+  // = CONSENSUS_RATING_WINDOW_DAYS (180)；yfinance 快照没有评级窗口语义,不带这一项
+  window_days?: number
   implied_upside?: number // mean/price − 1，仅现价 > 0 时发射
 }
 

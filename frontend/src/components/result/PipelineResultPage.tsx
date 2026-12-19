@@ -7,12 +7,14 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
+import { weightReasonZh } from '@/lib/weight-reason-zh'
 import {
   formatNumber, formatPercent, formatCurrency, currencyForSymbol,
 } from '@/lib/format'
 import type { AnalysisResult } from './types'
 import { MarketOverview } from './MarketOverview'
 import { AnalysisDetail } from './AnalysisDetail'
+import { EvidenceIndexSection } from './EvidenceIndex'
 import { SentimentAnalysis } from './SentimentAnalysis'
 import { RiskAssessment } from './RiskAssessment'
 import { CatalystTimeline } from './CatalystTimeline'
@@ -387,7 +389,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                     </span>
                     {weights.mode === 'adaptive' ? (
                       <span className="text-xs text-slate-500">
-                        λ={weights.lambda?.toFixed(2)} · 证据 {weights.runs_evaluated ?? '—'} runs · 前瞻{' '}
+                        λ={weights.lambda?.toFixed(2)} · 证据 {weights.runs_evaluated ?? '—'} 次 · 前瞻{' '}
                         {weights.horizon_bars ?? '—'} 日
                       </span>
                     ) : (
@@ -396,7 +398,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                           className="text-xs text-slate-400 max-w-md truncate"
                           title={weights.reason ?? undefined}
                         >
-                          {weights.reason}
+                          {weightReasonZh(weights) ?? weights.reason}
                         </span>
                       )
                     )}
@@ -440,7 +442,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                     })}
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    复合分 = 各维度分 × 权重 + 风险修饰 10%；权重由历史 IC 证据门控（维度证据不足 12 runs
+                    复合分 = 各维度分 × 权重 + 风险修饰 10%；权重由历史 IC 证据门控（维度证据不足 12 次
                     时保持固定 45/30/15）。
                   </p>
                 </div>
@@ -524,6 +526,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                 </CardHeader>
                 <CardContent>
                   <AnalysisDetail
+                    kind="technical"
                     data={result.technical_analysis}
                     expanded={expandedSection === 'technical'}
                     onToggle={() => setExpandedSection(expandedSection === 'technical' ? null : 'technical')}
@@ -551,6 +554,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       </div>
                     ))}
                   <AnalysisDetail
+                    kind="fundamental"
                     data={result.fundamental_analysis}
                     expanded={expandedSection === 'fundamental'}
                     onToggle={() => setExpandedSection(expandedSection === 'fundamental' ? null : 'fundamental')}
@@ -573,6 +577,12 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                 </CardContent>
               </Card>
             )}
+
+            {/* 证据：每个数字可溯源 */}
+            <EvidenceIndexSection
+              evidenceIndex={result.report?.sections?.evidence_index || {}}
+              title="证据"
+            />
 
             {/* 风险评估 */}
             {result.risk_assessment && (

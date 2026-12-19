@@ -9,6 +9,16 @@ export function formatNumber(num: number | undefined, decimals = 2): string {
   return (num as number).toFixed(decimals)
 }
 
+// 报表原值按中文量级读（4.21e10 → "421.0亿"；不足一万的保留一位小数）。
+// 趋势块不带币种,所以只给量级词,不加货币符号。
+export function formatAmountScale(num: number): string {
+  const abs = Math.abs(num)
+  if (abs < 1e4) return num.toFixed(1)
+  if (abs < 1e8) return `${(num / 1e4).toFixed(1)}万`
+  if (abs < 1e12) return `${(num / 1e8).toFixed(1)}亿`
+  return `${(num / 1e12).toFixed(2)}万亿`
+}
+
 // 格式化比率（0.31 → "31.0%"；VaR/回撤为负值原样带符号）
 export function formatPercent(num: number | undefined | null, decimals = 1): string {
   if (num === undefined || num === null || isNaN(num)) return '-'

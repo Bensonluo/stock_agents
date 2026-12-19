@@ -14,13 +14,15 @@ import {
 } from '@/lib/format'
 import { ResponsiveContainer, AreaChart, Area, YAxis } from 'recharts'
 import {
-  actionZh, actionStyle, trendZh, trendColor, riskZh, riskStyle,
+  actionStyle, trendColor, riskZh, riskStyle,
   sentimentZh, scoreOf, SectionCard, OptionImpliedBlock, ConsensusBlock, TrendBlock,
   formatEntryBand,
 } from './report-shared'
 import { CatalystTimeline } from './CatalystTimeline'
+import { EvidenceIndexSection } from './EvidenceIndex'
+import { actionZh, readingZh, strengthZh } from '@/lib/key-vocabulary'
 import type { SymbolCatalysts } from './types'
-import { BarChart3, Brain, Database, Hash, Newspaper, PieChart, Shield } from 'lucide-react'
+import { BarChart3, Brain, Database, Newspaper, PieChart, Shield } from 'lucide-react'
 
 // ReAct 结构化报告组件 —— 把 answer(JSON)渲染成人类可读的投资报告
 export function ReactReport({ answer, report: structuredReport }: {
@@ -28,7 +30,6 @@ export function ReactReport({ answer, report: structuredReport }: {
   report: Record<string, any> | null
 }) {
   const [activeSymbol, setActiveSymbol] = useState<string>('all')
-  const [openEvidence, setOpenEvidence] = useState<string | null>(null)
   let report: any = structuredReport
   if ((!report || typeof report !== 'object') && typeof answer === 'string' && answer.trim()) {
     try {
@@ -276,7 +277,7 @@ export function ReactReport({ answer, report: structuredReport }: {
             <div className="space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-500">整体展望</span>
-                <span className={cn('font-semibold', trendColor(technical.overall_outlook))}>{trendZh(technical.overall_outlook)}</span>
+                <span className={cn('font-semibold', trendColor(technical.overall_outlook))}>{readingZh(technical.overall_outlook)}</span>
               </div>
               {filterEntries(Object.entries(technical.by_symbol)).map(([sym, t]: [string, any]) => {
                 const weekly = t.weekly_trend || {}
@@ -325,20 +326,20 @@ export function ReactReport({ answer, report: structuredReport }: {
                       </p>
                     ) : (
                       <>
-                        <div className="flex justify-between"><span className="text-slate-500">趋势</span><span className={trendColor(t.trend)}>{trendZh(t.trend)}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">趋势</span><span className={trendColor(t.trend)}>{readingZh(t.trend)}</span></div>
                         {t.adx != null && (
                           <div className="flex justify-between">
                             <span className="text-slate-500">趋势强度</span>
                             <span className={cn('font-medium', t.trend_strength === 'strong' || t.trend_strength === 'very_strong' ? 'text-green-600' : t.trend_strength === 'developing' ? 'text-amber-600' : 'text-slate-500')}>
-                              {t.trend_strength === 'very_strong' ? '极强' : t.trend_strength === 'strong' ? '强势' : t.trend_strength === 'developing' ? '形成中' : '偏弱（区间）'}
+                              {strengthZh(t.trend_strength)}
                               <span className="ml-1.5 font-normal text-slate-400">ADX {t.adx.toFixed(1)}</span>
                             </span>
                           </div>
                         )}
                         {t.macd != null && (
-                          <div className="flex justify-between"><span className="text-slate-500">MACD</span><span className={trendColor(t.macd)}>{trendZh(t.macd)}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-500">MACD</span><span className={trendColor(t.macd)}>{readingZh(t.macd)}</span></div>
                         )}
-                        <div className="flex justify-between"><span className="text-slate-500">RSI</span><span className={trendColor(t.rsi)}>{trendZh(t.rsi)}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">RSI</span><span className={trendColor(t.rsi)}>{readingZh(t.rsi)}</span></div>
                         {(t.support?.s1 != null || t.resistance?.r1 != null) && (
                           <div className="flex justify-between">
                             <span className="text-slate-500">支撑 / 压力</span>
@@ -367,7 +368,7 @@ export function ReactReport({ answer, report: structuredReport }: {
                         )}
                         {crosses.map(([pair, cross]: [string, any]) => cross?.direction && (
                           <div key={pair} className="flex justify-between">
-                            <span className="text-slate-500">交叉 {pair.replace('_', '/')}</span>
+                            <span className="text-slate-500">{(pair as string).replace('_vs_', ' / ')} 周线交叉</span>
                             <span className={cross.direction === 'golden' ? 'text-green-600' : 'text-red-600'}>
                               {cross.direction === 'golden' ? '金叉' : '死叉'}
                               {cross.weeks_since != null ? ` · ${cross.weeks_since} 周前` : ''}
@@ -388,7 +389,7 @@ export function ReactReport({ answer, report: structuredReport }: {
             <div className="space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-500">整体评级</span>
-                <span className="font-semibold">{trendZh(fundamental.overall_rating)}</span>
+                <span className="font-semibold">{readingZh(fundamental.overall_rating)}</span>
               </div>
               {filterEntries(Object.entries(fundamental.by_symbol)).map(([sym, f]: [string, any]) => {
                 const score = scoreOf(f.overall_score)
@@ -749,52 +750,12 @@ export function ReactReport({ answer, report: structuredReport }: {
           </div>
         </SectionCard>
       )}
-      {/* 证据抽屉：每个数字可溯源 */}
-      {Object.keys(evidenceIndex).length > 0 && (
-        <SectionCard icon={Hash} title="证据抽屉（每个数字可溯源）">
-          <div className="space-y-2">
-            {filterEntries(Object.entries(evidenceIndex)).map(([sym, records]: [string, any]) => (
-              <div key={sym} className="border border-slate-200 rounded-lg">
-                <button
-                  onClick={() => setOpenEvidence(openEvidence === sym ? null : sym)}
-                  className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium hover:bg-slate-50 rounded-lg"
-                >
-                  <span>{sym} · {records.length} 条证据</span>
-                  <span className="text-xs text-slate-400">{openEvidence === sym ? '收起' : '展开'}</span>
-                </button>
-                {openEvidence === sym && (
-                  <div className="px-3 pb-3 overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="text-left text-slate-400 border-b border-slate-200">
-                          <th className="py-1 pr-3">指标</th>
-                          <th className="py-1 pr-3">数值</th>
-                          <th className="py-1 pr-3">单位</th>
-                          <th className="py-1 pr-3">as_of</th>
-                          <th className="py-1 pr-3">来源</th>
-                          <th className="py-1">公式</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {records.map((rec: any, i: number) => (
-                          <tr key={rec.metric_id || i} className="border-b border-slate-100 align-top">
-                            <td className="py-1 pr-3 font-medium text-slate-700">{rec.name}</td>
-                            <td className="py-1 pr-3">{rec.value ?? '—'}</td>
-                            <td className="py-1 pr-3 text-slate-500">{rec.unit}</td>
-                            <td className="py-1 pr-3 text-slate-500">{String(rec.as_of || '').slice(0, 10)}</td>
-                            <td className="py-1 pr-3 text-slate-500">{rec.source}</td>
-                            <td className="py-1 text-slate-400">{rec.formula}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </SectionCard>
-      )}
+      {/* 证据清单：每个数字可溯源 */}
+      <EvidenceIndexSection
+        evidenceIndex={evidenceIndex}
+        only={activeSymbol === 'all' ? null : activeSymbol}
+        title="证据"
+      />
     </div>
   )
 }

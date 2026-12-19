@@ -325,7 +325,12 @@ def _score_to_rating(score: float, max_score: float) -> str:
         return "very_poor"
 
 
-def _recommendation(score: float | None) -> str:
+def recommendation_for_score(score: float | None) -> str:
+    """The one rule from a fundamental score to its recommendation.
+
+    A symbol's own card and a report section's overall rating both read
+    through it, so one score is never stated two ways on one page.
+    """
     if score is None:
         return "insufficient_data"
     if score >= 75:
@@ -338,3 +343,6 @@ def _recommendation(score: float | None) -> str:
         return "sell"
     else:
         return "strong_sell"
+
+
+_recommendation = recommendation_for_score

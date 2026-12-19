@@ -39,6 +39,43 @@ describe('ReactResultPage', () => {
     expect(tools.queryByText('fetch_stock_data_tool')).not.toBeInTheDocument()
   })
 
+  it('reads the technical block a symbol carries in the words the pipeline page uses', async () => {
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      report: {
+        sections: {
+          technical_analysis: {
+            overall_outlook: 'bullish',
+            by_symbol: {
+              AAPL: {
+                trend: 'strong_bearish', trend_strength: 'very_strong', adx: 31.2, rsi: 'overbought', macd: 'bearish',
+                weekly_trend: {
+                  status: 'available',
+                  alignment: { state: 'mixed', weeks_in_state: 3 },
+                  recent_crosses: { '5_vs_10': { direction: 'death', weeks_since: 0 } },
+                },
+              },
+            },
+          },
+          fundamental_analysis: { overall_rating: 'hold', by_symbol: { AAPL: { recommendation: 'reduce' } } },
+        },
+      },
+    } as never)
+    render(<ReactResultPage threadId="react-1" />)
+    expect(await screen.findByText('走势很强')).toBeInTheDocument()
+    expect(screen.getByText(/ADX 31\.2/)).toBeInTheDocument()
+    expect(screen.getByText('强势看跌')).toBeInTheDocument()
+    expect(screen.getByText('看跌')).toBeInTheDocument()
+    expect(screen.getByText('超买')).toBeInTheDocument()
+    expect(screen.queryByText('极强')).not.toBeInTheDocument()
+    expect(screen.getByText('5 / 10 周线交叉')).toBeInTheDocument()
+    expect(screen.queryByText('交叉 5/vs_10')).not.toBeInTheDocument()
+    expect(screen.getByText('持有')).toBeInTheDocument()
+    expect(screen.getByText('减仓')).toBeInTheDocument()
+    expect(screen.queryByText(/^中性$/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/very_strong|strong_bearish|overbought/)).not.toBeInTheDocument()
+  })
+
   it('says under the title what was asked, not the id of the run', async () => {
     vi.spyOn(API, 'getReactResult').mockResolvedValue({
       ...RESULT,

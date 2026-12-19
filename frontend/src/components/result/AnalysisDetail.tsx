@@ -2,70 +2,106 @@
 
 import { Button } from '@/components/ui/button'
 import { formatNumber } from '@/lib/format'
+import { detailReader, type DetailKind } from './analysis-detail-reader'
 
-// 分析详情组件
-export function AnalysisDetail({ data, expanded, onToggle }: { data: any; expanded: boolean; onToggle: () => void }) {
-  if (!data || typeof data !== 'object') return <p className="text-slate-500">暂无数据</p>
+const METRIC_LABELS: Record<string, string> = {
+  rsi: 'RSI',
+  macd: 'MACD',
+  sma_20: '20日均线',
+  sma_50: '50日均线',
+  trend: '趋势',
+  pe_ratio: '市盈率',
+  pb_ratio: '市净率',
+  revenue_growth: '营收增长',
+  eps: '每股收益',
+  roe: '净资产收益率',
+  debt_to_equity: '负债率',
+  overall: '综合评价',
+  signal: '信号',
+  recommendation: '建议',
+}
 
-  // 提取关键指标
-  const keyMetrics: { label: string; value: string | number }[] = []
-
-  // 常见的技术/基本面指标
-  const metricLabels: Record<string, string> = {
-    'rsi': 'RSI',
-    'macd': 'MACD',
-    'sma_20': '20日均线',
-    'sma_50': '50日均线',
-    'trend': '趋势',
-    'pe_ratio': '市盈率',
-    'pb_ratio': '市净率',
-    'revenue_growth': '营收增长',
-    'eps': '每股收益',
-    'roe': '净资产收益率',
-    'debt_to_equity': '负债率',
-    'overall': '综合评价',
-    'signal': '信号',
-    'recommendation': '建议',
-  }
-
-  const extractMetrics = (obj: any, prefix = '') => {
+// 原始字段：按出现先后罗列每个标量,只在展开后出现。
+const rawMetrics = (data: Record<string, unknown>): { label: string; value: string | number }[] => {
+  const metrics: { label: string; value: string | number }[] = []
+  const walk = (obj: Record<string, unknown>, prefix = '') => {
     for (const [key, value] of Object.entries(obj)) {
       if (typeof value === 'string' || typeof value === 'number') {
-        const label = metricLabels[key] || metricLabels[prefix + key] || key.replace(/_/g, ' ')
-        keyMetrics.push({
-          label,
-          value: typeof value === 'number' ? formatNumber(value) : value
+        metrics.push({
+          label: METRIC_LABELS[key] ?? METRIC_LABELS[prefix + key] ?? key.replace(/_/g, ' '),
+          value: typeof value === 'number' ? formatNumber(value) : value,
         })
       } else if (typeof value === 'object' && value !== null) {
-        extractMetrics(value, key + '_')
+        walk(value as Record<string, unknown>, key + '_')
       }
     }
   }
+  walk(data)
+  return metrics
+}
 
-  extractMetrics(data)
+const Tiles = ({ rows }: { rows: { label: string; value: string }[] }) => (
+  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+    {rows.map((metric, i) => (
+      <div key={i} className="p-3 bg-slate-50 rounded-lg">
+        <p className="text-xs text-slate-500 mb-1">{metric.label}</p>
+        <p className="font-medium truncate">{metric.value}</p>
+      </div>
+    ))}
+  </div>
+)
 
-  const displayMetrics = expanded ? keyMetrics : keyMetrics.slice(0, 6)
+interface AnalysisDetailProps {
+  data: unknown
+  kind: DetailKind
+  expanded: boolean
+  onToggle: () => void
+}
 
+// 分析详情：读得出(技术面/基本面)时先给挑好的指标,原始字段收在按钮后面；
+// 读不出时照旧罗列原始字段。
+export function AnalysisDetail({ data, kind, expanded, onToggle }: AnalysisDetailProps) {
+  if (!data || typeof data !== 'object') return <p className="text-slate-500">暂无数据</p>
+  const record = data as Record<string, unknown>
+  const reading = detailReader(kind, record)
+
+  if (!reading) {
+    const metrics = rawMetrics(record)
+    const shown = expanded ? metrics : metrics.slice(0, 6)
+    return (
+      <div className="space-y-3">
+        {shown.length > 0 ? (
+          <>
+            <Tiles rows={shown.map((m) => ({ label: m.label, value: String(m.value) }))} />
+            {metrics.length > 6 && (
+              <Button variant="ghost" size="sm" onClick={onToggle} className="w-full">
+                {expanded ? '收起' : `查看更多 (${metrics.length - 6})`}
+              </Button>
+            )}
+          </>
+        ) : (
+          <p className="text-slate-500">暂无详细数据</p>
+        )}
+      </div>
+    )
+  }
+
+  const raw = rawMetrics(record)
   return (
     <div className="space-y-3">
-      {displayMetrics.length > 0 ? (
+      {reading.map(({ symbol, rows }) => (
+        <div key={symbol} className={reading.length > 1 ? 'space-y-2' : undefined}>
+          {reading.length > 1 && <p className="text-sm font-medium text-slate-700">{symbol}</p>}
+          <Tiles rows={rows} />
+        </div>
+      ))}
+      {raw.length > 0 && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-            {displayMetrics.map((metric, i) => (
-              <div key={i} className="p-3 bg-slate-50 rounded-lg">
-                <p className="text-xs text-slate-500 mb-1">{metric.label}</p>
-                <p className="font-medium truncate">{metric.value}</p>
-              </div>
-            ))}
-          </div>
-          {keyMetrics.length > 6 && (
-            <Button variant="ghost" size="sm" onClick={onToggle} className="w-full">
-              {expanded ? '收起' : `查看更多 (${keyMetrics.length - 6})`}
-            </Button>
-          )}
+          <Button variant="ghost" size="sm" onClick={onToggle} className="w-full">
+            {expanded ? '收起原始字段' : `查看原始字段 (${raw.length})`}
+          </Button>
+          {expanded && <Tiles rows={raw.map((m) => ({ label: m.label, value: String(m.value) }))} />}
         </>
-      ) : (
-        <p className="text-slate-500">暂无详细数据</p>
       )}
     </div>
   )

@@ -3,7 +3,8 @@
 import type { ReactNode } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import { formatNumber, formatPercent, formatSignedPercent, formatCurrency, currencyForSymbol } from '@/lib/format'
+import { dominantZh } from '@/lib/key-vocabulary'
+import { formatAmountScale, formatNumber, formatPercent, formatSignedPercent, formatCurrency, currencyForSymbol } from '@/lib/format'
 import type { Consensus, OptionImplied, Trend, TrendQoQMetric, TrendYoYMetric } from './types'
 
 /* ReactReport 的共享格式化器与 SectionCard —— 从组件内提取的纯函数
@@ -24,14 +25,6 @@ export const formatEntryBand = (entry: unknown, currency?: string): string => {
   return '-'
 }
 
-export const actionZh = (a: string): string => {
-  const m: Record<string, string> = {
-    buy: '买入', add: '加仓', hold: '持有', reduce: '减仓', sell: '卖出',
-    strong_buy: '强烈买入', strong_sell: '强烈卖出',
-  }
-  return m[String(a || '').toLowerCase()] || a || '持有'
-}
-
 export const actionStyle = (a: string) => {
   const s = String(a || '').toLowerCase()
   if (['buy', 'add', 'strong_buy'].includes(s))
@@ -39,13 +32,6 @@ export const actionStyle = (a: string) => {
   if (['sell', 'reduce', 'strong_sell'].includes(s))
     return { ring: 'ring-red-200', color: 'text-red-700', bg: 'bg-red-100' }
   return { ring: 'ring-amber-200', color: 'text-amber-700', bg: 'bg-amber-100' }
-}
-
-export const trendZh = (t: string): string => {
-  const s = String(t || '').toLowerCase()
-  if (s.includes('bull') || s.includes('buy')) return '看涨'
-  if (s.includes('bear') || s.includes('sell')) return '看跌'
-  return '中性'
 }
 
 export const trendColor = (t: string): string => {
@@ -244,7 +230,7 @@ export const ConsensusBlock = ({ symbol, consensus: c }: { symbol: string; conse
       )}
       {tp != null && (
         <div className="flex justify-between">
-          <span className="text-slate-500">{`目标价（${tp.count} 家 · 近${tp.window_days}天）`}</span>
+          <span className="text-slate-500">{tp.window_days != null ? `目标价（${tp.count} 家 · 近${tp.window_days}天）` : `目标价（${tp.count} 家）`}</span>
           <span className="font-medium">
             {formatCurrency(tp.mean, currency)}
             <span className="ml-1 font-normal text-slate-400">{`· 中位 ${formatCurrency(tp.median, currency)}`}</span>
@@ -264,7 +250,7 @@ export const ConsensusBlock = ({ symbol, consensus: c }: { symbol: string; conse
               .filter((l) => (ratings.counts[l] ?? 0) > 0)
               .map((l) => `${l} ${ratings.counts[l] ?? 0}`)
               .join(' · ')}
-            <span className="ml-1 font-normal text-slate-400">{`· 主导 ${ratings.dominant}`}</span>
+            <span className="ml-1 font-normal text-slate-400">{`· 主导 ${dominantZh(ratings.dominant)}`}</span>
           </span>
         </div>
       )}
@@ -344,9 +330,9 @@ export const TrendBlock = ({ trend }: { symbol: string; trend: Trend }) => {
           <div key={key} className="flex justify-between">
             <span className="text-slate-500">{TREND_QOQ_LABELS[key] ?? key}</span>
             <span className="font-medium">
-              {m.quarters.map((q) => formatNumber(q.value, 1)).join(' → ')}
+              {m.quarters.map((q) => formatAmountScale(q.value)).join(' → ')}
               <span className={cn('ml-1 font-normal', style.color)}>
-                {`${style.arrow} ${m.latest_qoq_delta >= 0 ? '+' : ''}${formatNumber(m.latest_qoq_delta, 1)}`}
+                {`${style.arrow} ${m.latest_qoq_delta >= 0 ? '+' : ''}${formatAmountScale(m.latest_qoq_delta)}`}
               </span>
             </span>
           </div>

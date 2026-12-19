@@ -1,0 +1,103 @@
+'use client'
+
+import { useState } from 'react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+
+// 一条证据记录：一个指标当次的数值、量纲、时间、来源与公式。
+// 没有名字只有 note 的是一句说明(有评分但没有留下逐项证据)。
+export interface EvidenceRecord {
+  metric_id?: string
+  name?: string
+  value?: number | string | null
+  unit?: string | null
+  as_of?: string | null
+  source?: string
+  formula?: string | null
+  note?: string
+}
+
+export interface EvidenceIndexSectionProps {
+  evidenceIndex: Record<string, EvidenceRecord[]>
+  // 只列这一个代码的记录(页面选中某个标的时);不传则全列。
+  only?: string | null
+  // 给了标题就装进一张带标题的卡片,卡片下带一句说明;不给就只是一段可展开的记录。
+  title?: string
+}
+
+const isNote = (record: EvidenceRecord): boolean => !record.name && !!record.note
+
+// 证据清单：管线报告与智能体报告共用,每个代码一条可展开的记录。
+export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceIndexSectionProps) {
+  const [open, setOpen] = useState<string | null>(null)
+  const entries = Object.entries(evidenceIndex || {}).filter(([symbol, records]) =>
+    only ? symbol === only : Array.isArray(records) && records.length > 0,
+  )
+  if (entries.length === 0) return null
+  const list = (
+    <div className="space-y-2">
+      {entries.map(([symbol, records]) => (
+        <div key={symbol} className="border border-slate-200 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setOpen(open === symbol ? null : symbol)}
+            className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium hover:bg-slate-50 rounded-lg"
+          >
+            <span>{symbol} · {records.length} 条证据</span>
+            <span className="text-xs text-slate-400">{open === symbol ? '收起' : '展开'}</span>
+          </button>
+          {open === symbol && (
+            <div className="px-3 pb-3 space-y-2">
+              {records.filter(isNote).map((record, i) => (
+                <p key={`note-${i}`} className="text-xs text-slate-500">
+                  {record.note}
+                </p>
+              ))}
+              {records.some((record) => !isNote(record)) && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-left text-slate-400 border-b border-slate-200">
+                        <th className="py-1 pr-3">指标</th>
+                        <th className="py-1 pr-3">数值</th>
+                        <th className="py-1 pr-3">单位</th>
+                        <th className="py-1 pr-3">截至</th>
+                        <th className="py-1 pr-3">来源</th>
+                        <th className="py-1">公式</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {records
+                        .filter((record) => !isNote(record))
+                        .map((record, i) => (
+                          <tr key={record.metric_id || i} className="border-b border-slate-100 align-top">
+                            <td className="py-1 pr-3 font-medium text-slate-700">{record.name}</td>
+                            <td className="py-1 pr-3">{record.value ?? '—'}</td>
+                            <td className="py-1 pr-3 text-slate-500">{record.unit}</td>
+                            <td className="py-1 pr-3 text-slate-500">{String(record.as_of || '').slice(0, 10)}</td>
+                            <td className="py-1 pr-3 text-slate-500">{record.source}</td>
+                            <td className="py-1 text-slate-400">{record.formula}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+  if (!title) return list
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">{title}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {list}
+        <p className="mt-2 text-xs text-slate-400">每个数字可溯源：指标当次的数值、时间、来源与公式。</p>
+      </CardContent>
+    </Card>
+  )
+}

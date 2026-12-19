@@ -251,6 +251,40 @@ const consensus = (overrides: Partial<Consensus> = {}): Consensus => ({
 })
 
 describe('ConsensusBlock', () => {
+  it('reads a provider rating label in Chinese beside the count', () => {
+    render(<ConsensusBlock symbol="AAPL" consensus={consensus({ target_price: undefined, ratings: ratingsFixture({ counts: { buy: 30, hold: 6, sell: 2, '买入': 0, '增持': 0, '中性': 0, '减持': 0, '卖出': 0 }, dominant: 'buy', total: 38 }) })} />)
+    expect(screen.getByText('· 主导 买入')).toBeInTheDocument()
+  })
+
+  it('states the target price without a window when the provider carries none', () => {
+    render(<ConsensusBlock symbol="AAPL" consensus={consensus({ target_price: tpFixture({ window_days: undefined as unknown as number }) })} />)
+    expect(screen.getByText('目标价（12 家）')).toBeInTheDocument()
+    expect(screen.queryByText(/近.*天/)).not.toBeInTheDocument()
+  })
+
+  it('reads statement amounts on a Chinese scale instead of raw units', () => {
+    const big = 42_097_000_000
+    render(
+      <TrendBlock
+        symbol="AAPL"
+        trend={usTrend({
+          metrics: {
+            revenue: qoqFixture({
+              quarters: [
+                { quarter: '2025-12-31', value: big * 1.1 },
+                { quarter: '2026-03-31', value: big },
+                { quarter: '2026-06-30', value: big + 922_000_000 },
+              ],
+              latest_qoq_delta: 922_000_000,
+            }),
+          },
+        })}
+      />,
+    )
+    expect(screen.getByText('463.1亿 → 421.0亿 → 430.2亿')).toBeInTheDocument()
+    expect(screen.getByText('↑ +9.2亿')).toBeInTheDocument()
+  })
+
   it('renders every field of a full ok payload (机构预期 badge)', () => {
     render(<ConsensusBlock symbol="600000" consensus={consensus()} />)
 

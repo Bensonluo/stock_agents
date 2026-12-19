@@ -17,6 +17,7 @@ from typing import Any
 from app.analysis.copy_zh import DIMENSION_ZH, RECOMMENDATION_ZH, RISK_LEVEL_ZH, TREND_ZH, zh
 from app.analysis.events import build_catalysts_view, next_earnings_window
 from app.analysis.fundamental import compact_quality_view
+from app.analysis.fundamental.scoring import recommendation_for_score
 from app.analysis.ic import STATIC_DIMENSION_WEIGHTS
 from app.analysis.portfolio import suggest_weights
 from app.analysis.regime import decision_warnings, option_regime_warnings, regime_warnings
@@ -434,10 +435,12 @@ class ReportService:
             if isinstance(trend, dict) and trend:
                 by_symbol[symbol]["trend"] = trend
 
+        # The section's rating reads the average of its symbols' scores through
+        # the engine's own rule: with one symbol it is that symbol's recommendation.
         overall_rating = "hold"
         if numeric_scores:
             avg = sum(numeric_scores) / len(numeric_scores)
-            overall_rating = "buy" if avg >= 65 else "sell" if avg < 35 else "hold"
+            overall_rating = recommendation_for_score(avg)
         return {"by_symbol": by_symbol, "overall_rating": overall_rating}
 
     @classmethod
