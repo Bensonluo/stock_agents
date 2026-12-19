@@ -26,7 +26,11 @@ import {
 } from '@/lib/run-rules'
 import { CapitalFitNote } from './CapitalFitNote'
 import { CashTargetNote } from './CashTargetNote'
+import { DrawdownEpisodesTable } from './DrawdownEpisodesTable'
 import { EndOfRunNote } from './EndOfRunNote'
+import { benchmarkGroups } from './benchmarkGroups'
+import { MetricCardGroups } from './MetricCardGroups'
+import { PeriodReturnTable } from './PeriodReturnTable'
 import { RebalanceNeighboursNote } from './RebalanceNeighboursNote'
 import { SleeveSignalNote } from './SleeveSignalNote'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
@@ -38,6 +42,8 @@ import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { UnpricedTailNote } from './UnpricedTailNote'
 import { RunRulesNote } from './RunRulesNote'
 import { SelectionBufferNote } from './SelectionBufferNote'
+import { trackRecordReading } from '@/lib/track-record'
+import { readRollingQuarter, readRollingYear, rollingReading } from '@/lib/rolling-windows'
 import {
   SELECTION_BUFFER_BOUNDS,
   readSelectionBuffer,
@@ -88,6 +94,15 @@ function readNumberFields(fields: NumberFields): Numbers | string {
   const orderRules = readOrderRuleFields(fields)
   if (typeof orderRules === 'string') return orderRules
   return { cash, vol, impact, orderRules }
+}
+
+// The longest stretch the equity spent below its own peak, in bars, and the
+// stretch still open at the last bar when there is one.
+function underwaterReading(metrics: Record<string, number | null>): string {
+  const longest = metrics.longest_underwater_bars
+  if (longest == null) return '—'
+  const ending = metrics.ending_underwater_bars ?? 0
+  return ending > 0 ? `${longest} bars (${ending} open at the end)` : `${longest} bars`
 }
 
 export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
@@ -447,34 +462,70 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <CashTargetNote lotFit={result.lot_fit} />
           <EndOfRunNote result={result} />
           <RebalanceNeighboursNote result={result} />
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            {[
-              { label: 'Total Return', value: fmtPct(result.metrics.total_return, 2) },
-              { label: 'CAGR', value: fmtPct(result.metrics.cagr, 2) },
-              { label: 'Sharpe', value: fmtNum(result.metrics.sharpe, 2) },
-              { label: 'Sortino', value: fmtNum(result.metrics.sortino, 2) },
-              { label: 'Max Drawdown', value: fmtPct(result.metrics.max_drawdown, 2) },
+          <MetricCardGroups
+            columns="grid-cols-2 lg:grid-cols-4"
+            groups={[
               {
-                label: 'Diversification',
-                value:
-                  result.sleeve_attribution?.diversification_ratio != null
-                    ? `${result.sleeve_attribution.diversification_ratio.toFixed(2)}x`
-                    : '—',
+                title: 'Returns',
+                cards: [
+                  { label: 'Total Return', value: fmtPct(result.metrics.total_return, 2) },
+                  { label: 'CAGR', value: fmtPct(result.metrics.cagr, 2) },
+                  {
+                    label: 'Positive 3M Windows',
+                    value: rollingReading(readRollingQuarter(result.metrics)),
+                  },
+                  {
+                    label: 'Positive 1Y Windows',
+                    value: rollingReading(readRollingYear(result.metrics)),
+                  },
+                ],
               },
-            ].map((kpi) => (
-              <Card key={kpi.label}>
-                <CardContent className="p-4">
-                  <div className="text-xs text-muted-foreground">{kpi.label}</div>
-                  <div className="mt-1 text-xl font-bold font-mono text-foreground">{kpi.value}</div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+              {
+                title: 'Risk-Adjusted',
+                cards: [
+                  { label: 'Sharpe', value: fmtNum(result.metrics.sharpe, 2) },
+                  { label: 'Sortino', value: fmtNum(result.metrics.sortino, 2) },
+                  { label: 'Martin', value: fmtNum(result.metrics.martin_ratio, 2) },
+                  { label: 'Min Track Record', value: trackRecordReading(result.metrics) },
+                ],
+              },
+              {
+                title: 'Drawdown',
+                cards: [
+                  { label: 'Max Drawdown', value: fmtPct(result.metrics.max_drawdown, 2) },
+                  { label: 'Longest Underwater', value: underwaterReading(result.metrics) },
+                  {
+                    label: 'Ulcer Index',
+                    value:
+                      result.metrics.ulcer_index != null
+                        ? fmtPct(result.metrics.ulcer_index, 2)
+                        : '—',
+                  },
+                ],
+              },
+              {
+                title: 'Book',
+                cards: [
+                  {
+                    label: 'Diversification',
+                    value:
+                      result.sleeve_attribution?.diversification_ratio != null
+                        ? `${result.sleeve_attribution.diversification_ratio.toFixed(2)}x`
+                        : '—',
+                  },
+                ],
+              },
+              ...benchmarkGroups(result.metrics),
+            ]}
+          />
+
+          <DrawdownEpisodesTable episodes={result.drawdown_episodes} />
 
           <Card>
             <CardContent className="p-6 space-y-6">
               <EquityBenchmarkChart data={result.equity_curve} />
               <DrawdownChart data={result.equity_curve} />
+              <PeriodReturnTable points={result.equity_curve} />
               {result.sleeve_weights_history.length > 0 && (
                 <SleeveWeightsChart
                   history={result.sleeve_weights_history}

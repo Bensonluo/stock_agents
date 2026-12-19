@@ -25,6 +25,7 @@ from app.quant.backtest.engine import (
     backtest_strategy,
 )
 from app.quant.backtest.pbo import probability_of_backtest_overfitting
+from app.quant.backtest.wfe import walk_forward_efficiency
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.strategies.allocator import MultiStrategyAllocator
 from app.quant.strategies.base import Strategy
@@ -81,6 +82,9 @@ class PurgedWalkForwardResult:
     candidate_test_sharpes: list[dict[str, float | None]] = field(default_factory=list)
     # The probability of backtest overfitting read off the matrix above.
     pbo: dict[str, Any] | None = None
+    # The median fold ratio of out-of-sample to in-sample return, per bar; None when
+    # no fold states one.
+    walk_forward_efficiency: dict[str, float | int] | None = None
 
 
 def generate_purged_splits(
@@ -127,6 +131,13 @@ def _eval_candidate(
     if isinstance(obj, MultiStrategyAllocator):
         return backtest_multi_strategy(panel, obj, rebalance_freq=rebalance_freq, config=bt_cfg)
     return backtest_strategy(panel, obj, rebalance_freq=rebalance_freq, config=bt_cfg)
+
+
+def _finite_or_none(value: Any) -> float | None:
+    """A finite number as a float; anything else as None."""
+    if isinstance(value, int | float) and np.isfinite(value):
+        return float(value)
+    return None
 
 
 def _score_result(res: PortfolioBacktestResult) -> tuple[float, float]:
@@ -179,6 +190,7 @@ def run_purged_walk_forward(
 
         best_name: str | None = None
         best_score = (-1e12, -1e12)
+        best_train_return: int | float | None = None
         fold_train_sharpes: dict[str, float | None] = {}
 
         for name in sorted_names:
@@ -196,6 +208,8 @@ def run_purged_walk_forward(
             if score > best_score:
                 best_score = score
                 best_name = name
+                # Read off the same result the selection read: no second run.
+                best_train_return = _finite_or_none(train_res.metrics.get("total_return"))
 
         assert best_name is not None
         win_tr_sharpe = fold_train_sharpes[best_name]
@@ -236,6 +250,11 @@ def run_purged_walk_forward(
                 "train_sharpe": win_tr_sharpe,
                 "test_sharpe": fold_metrics.get("sharpe"),
                 "test_return": fold_metrics.get("total_return"),
+                # The winner's return on the window it was selected on, and the two
+                # window lengths the walk-forward efficiency reads the returns per bar with.
+                "train_return": best_train_return,
+                "train_bars": sp.train_end - sp.train_start,
+                "test_bars": sp.test_end - sp.test_start,
                 "candidate_train_sharpes": fold_train_sharpes,
             }
         )
@@ -268,7 +287,7 @@ def run_purged_walk_forward(
         mean_is = float(np.mean(winner_train_sharpes))
         degradation = round(mean_is - float(oos_sharpe), 6)
 
-    return PurgedWalkForwardResult(
+    result = PurgedWalkForwardResult(
         folds=folds_out,
         oos_equity=oos_equity,
         oos_returns=oos_returns,
@@ -279,7 +298,10 @@ def run_purged_walk_forward(
         is_vs_oos_degradation=degradation,
         candidate_test_sharpes=candidate_test_sharpes,
         pbo=_fold_matrix_reading(candidate_test_sharpes),
+        walk_forward_efficiency=walk_forward_efficiency(folds_out),
     )
+
+    return result
 
 
 def _fold_matrix_reading(

@@ -25,6 +25,9 @@ import {
 } from '@/lib/parse'
 import { nullBenchmarkVerdict } from '@/lib/verdicts'
 import { BacktestChart } from './BacktestChart'
+import { TradeListTable } from './TradeListTable'
+import { TradeStatsTable } from './TradeStatsTable'
+import { DrawdownEpisodesTable } from '@/components/quant/DrawdownEpisodesTable'
 
 export function BacktestForm() {
   const [strategies, setStrategies] = useState<StrategiesResponse | null>(null)
@@ -302,6 +305,8 @@ function BacktestResult({ result }: BacktestResultProps) {
           {/* Chart */}
           <BacktestChart data={result.equity} initialCash={result.initial_cash} />
 
+          <DrawdownEpisodesTable episodes={result.drawdown_episodes} />
+
           {/* Stats Grid */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="p-4 bg-muted/50 rounded-lg">
@@ -343,6 +348,10 @@ function BacktestResult({ result }: BacktestResultProps) {
               <div className="text-xl font-bold">{result.total_trades}</div>
             </div>
           </div>
+
+          <TradeStatsTable stats={result.trade_stats} />
+
+          <TradeListTable trades={result.trades} />
 
           {result.null_benchmark && <NullBenchmarkCard nb={result.null_benchmark} />}
         </CardContent>

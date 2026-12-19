@@ -10,6 +10,7 @@ import type {
   SystemHealth,
   TimeoutStatsResponse,
 } from './monitoring-types'
+import type { DrawdownEpisode } from './drawdown-episodes'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -416,6 +417,12 @@ export interface BacktestResponse {
   total_trades: number
   equity: Array<{ date: string; value: number }>
   null_benchmark?: NullBenchmark | null
+  // The five deepest stretches under water; absent on a response written before it was stated.
+  drawdown_episodes?: DrawdownEpisode[] | null
+  // The distribution of the run's round trips; absent on a response written before it was stated.
+  trade_stats?: Record<string, unknown> | null
+  // The run's fills in order (action, date, price, cost; a sell also states pnl).
+  trades?: Array<Record<string, unknown>>
   execution_time: number
 }
 

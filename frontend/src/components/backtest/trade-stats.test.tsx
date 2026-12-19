@@ -1,0 +1,41 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { TradeStatsTable } from './TradeStatsTable'
+
+afterEach(cleanup)
+
+describe('TradeStatsTable', () => {
+  it('renders nothing when the result states no trade stats', () => {
+    const { container } = render(<TradeStatsTable stats={null} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('states the trade distribution and what the amounts include', () => {
+    render(
+      <TradeStatsTable
+        stats={{
+          won_trades: 2,
+          lost_trades: 1,
+          profit_factor: 3.5,
+          avg_trade: 12.5,
+          avg_win: 27.5,
+          avg_loss: -30,
+          payoff_ratio: 0.916667,
+          largest_win: 30,
+          largest_loss: -30,
+          avg_bars_held: 4.4,
+          buy_hold_return: 0.05,
+          excess_vs_buy_hold: -0.02,
+        }}
+      />,
+    )
+    const table = screen.getByRole('table', { name: 'TradeStats' })
+    expect(table.querySelectorAll('tbody tr').length).toBe(11)
+    expect(table.textContent).toContain('交易分析')
+    expect(table.textContent).toContain('已扣除买卖两侧的成交费用')
+    expect(table.textContent).toContain('未扣费用')
+    expect(table.querySelector('tbody')?.textContent).toContain('盈利 / 亏损次数2 / 1')
+    expect(table.querySelector('tbody')?.textContent).toContain('相对买入持有-2.00%')
+  })
+})

@@ -113,6 +113,81 @@ class TestCosts:
         with pytest.raises(ValueError):
             CostModel(commission_rate=-0.01)
 
+    def test_a_round_trip_pnl_is_net_of_both_sides_costs(self) -> None:
+        model = CostModel(commission_rate=0.001, slippage_rate=0.0)
+        result = run_backtest(_ohlc(), strategy="sma_crossover", cost_model=model)
+
+        sells = [t for t in result.trades if t["action"] == "sell"]
+        assert len(sells) >= 2, "expected closed round trips"
+
+        # a flat commission is the only cost, so each record's cost states its traded value
+        for entry, exit_ in zip(result.trades[0::2], result.trades[1::2]):
+            bought_for = entry["cost"] / model.commission_rate
+            sold_for = exit_["cost"] / model.commission_rate
+            expected = sold_for - exit_["cost"] - bought_for - entry["cost"]
+            assert exit_["pnl"] == pytest.approx(expected, abs=1e-2)
+
+        # every position is closed, so the round trips add up to the cash the run made
+        profit = float(result.equity.iloc[0]) * result.metrics["total_return"]
+        assert sum(t["pnl"] for t in sells) == pytest.approx(profit, abs=1.0)
+
+    def test_a_round_trip_states_its_size_and_its_return_on_what_it_tied_up(self) -> None:
+        result = run_backtest(_ohlc(), strategy="sma_crossover", cost_model=CN_STOCK)
+        fills = result.trades
+
+        for entry, exit_ in zip(fills[0::2], fills[1::2]):
+            assert entry["shares"] > 0.0
+            assert exit_["shares"] == entry["shares"]
+            tied_up = entry["price"] * entry["shares"] + entry["cost"]
+            assert exit_["return_pct"] == pytest.approx(exit_["pnl"] / tied_up * 100, rel=1e-4)
+
+    @staticmethod
+    def _held_frame() -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "Open": [100.0, 100.0, 101.0, 99.0, 102.0, 104.0],
+                "High": [101.0, 102.0, 120.0, 100.0, 103.0, 150.0],
+                "Low": [99.0, 98.0, 100.0, 80.0, 98.0, 103.0],
+                "Close": [100.0, 101.0, 102.0, 102.0, 104.0, 104.0],
+            },
+            index=pd.bdate_range("2024-01-01", periods=6),
+        )
+
+    def test_a_round_trip_states_the_price_excursions_while_it_was_held(self) -> None:
+        from app.backtest.engine import _simulate
+
+        data = self._held_frame()
+        # the signal of bar 0 is held from bar 1; the signal of bar 3 leaves at bar 4's open
+        target = pd.Series([1.0, 1.0, 1.0, 0.0, 0.0, 0.0], index=data.index)
+        _, trades, _ = _simulate(data, target, ZERO, 10_000.0)
+        assert [t["action"] for t in trades] == ["buy", "sell"]
+        assert trades[1]["date"] == str(data.index[4])
+        exit_ = trades[1]
+        assert exit_["bars_held"] == 3
+        assert exit_["run_up_pct"] == pytest.approx(20.0)
+        assert exit_["drawdown_pct"] == pytest.approx(-20.0)
+
+    def test_the_closing_liquidation_reads_the_excursions_through_the_last_bar(self) -> None:
+        from app.backtest.engine import _simulate
+
+        data = self._held_frame()
+        target = pd.Series(1.0, index=data.index)
+        _, trades, _ = _simulate(data, target, ZERO, 10_000.0)
+        exit_ = trades[1]
+        assert exit_["liquidated_at_end"] is True
+        assert exit_["bars_held"] == 5
+        assert exit_["run_up_pct"] == pytest.approx(50.0)
+        assert exit_["drawdown_pct"] == pytest.approx(-20.0)
+
+    def test_the_excursions_read_the_close_when_no_high_or_low_is_given(self) -> None:
+        from app.backtest.engine import _simulate
+
+        data = self._held_frame().drop(columns=["High", "Low"])
+        target = pd.Series([1.0, 1.0, 1.0, 0.0, 0.0, 0.0], index=data.index)
+        _, trades, _ = _simulate(data, target, ZERO, 10_000.0)
+        assert trades[1]["run_up_pct"] == pytest.approx(2.0)
+        assert trades[1]["drawdown_pct"] == pytest.approx(1.0)
+
 
 class TestMetrics:
     def test_full_metric_suite_is_reported(self) -> None:

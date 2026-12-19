@@ -1,5 +1,6 @@
 import { apiErrorMessage } from './api-error'
 import type { CapitalFitReadout } from './capital-fit'
+import type { DrawdownEpisode } from './drawdown-episodes'
 import type { LotFitSummary } from './lot-fit'
 import type { PaperPerformanceResponse } from './quant-performance-types'
 import type { ProviderBackoffRow } from './provider-backoff'
@@ -341,6 +342,7 @@ export interface QuantBacktestResponse {
   // Read through `readRebalanceNeighbours` before it is shown. Absent unless the request asked.
   rebalance_neighbours?: unknown
   // Read through `readLotFit` before it is shown: the wire shape is checked there.
+  drawdown_episodes?: DrawdownEpisode[] | null
   lot_fit?: LotFitSummary | null
   // Read through `readCapitalFit` before it is shown: the wire shape is checked there.
   // Absent on a response written before the reading existed.
@@ -419,10 +421,18 @@ export interface WalkForwardResponse {
   folds: WalkForwardFold[]
   oos_equity: Array<{ date: string; equity: number; return: number }>
   oos_metrics: Record<string, number | null>
+  oos_drawdown_episodes?: DrawdownEpisode[] | null
   configs_tested: number
   trial_sharpes: number[]
   deflated_sharpe: DeflatedSharpeResult | null
   is_vs_oos_degradation: number | null
+  // The median fold ratio of per-bar out-of-sample to in-sample return of the fold
+  // winners; null when no fold states one. Absent on an older response.
+  walk_forward_efficiency?: {
+    ratio: number
+    folds_read: number
+    folds_total: number
+  } | null
   // Absent on a response written before the rules were restated.
   rules?: WalkForwardRules
   // The probability of backtest overfitting; null unless the request asked for it.

@@ -333,3 +333,88 @@ class TestStooqLastResort:
             end_date="2025-06-01",
         )
         assert result["final_value"] > 0
+
+
+class TestDrawdownEpisodes:
+    @pytest.mark.asyncio
+    async def test_the_v2_response_lists_the_deepest_drawdowns(
+        self, service: BacktestService
+    ) -> None:
+        result = await service.run_backtest_v2(
+            symbol="AAPL",
+            strategy="buy_and_hold",
+            start_date="2024-01-01",
+            end_date="2025-12-31",
+        )
+
+        episodes = result["drawdown_episodes"]
+        assert isinstance(episodes, list) and 1 <= len(episodes) <= 5
+        assert episodes[0]["depth"] == pytest.approx(result["metrics"]["max_drawdown"], abs=1e-6)
+        # The series dips from its first bar and recovers, so the one episode closes.
+        assert episodes[0]["peak_date"] == "2024-01-01"
+        assert episodes[0]["recovery_date"] is not None
+
+    @pytest.mark.asyncio
+    async def test_the_legacy_response_lists_the_deepest_drawdowns(
+        self, service: BacktestService
+    ) -> None:
+        result = await service.run_backtest(
+            symbol="AAPL",
+            strategy="buy_and_hold",
+            start_date="2024-01-01",
+            end_date="2025-12-31",
+        )
+
+        episodes = result["drawdown_episodes"]
+        assert episodes[0]["depth"] * 100 == pytest.approx(result["max_drawdown"], abs=1e-6)
+
+
+class TestLegacyRouteKeepsTheDrawdowns:
+    @pytest.mark.asyncio
+    async def test_the_route_passes_the_drawdowns_through(self, monkeypatch) -> None:
+        # The route rebuilds the legacy response through a model; a field the model
+        # does not name is dropped there, whatever the service states.
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        episode = {
+            "peak_date": "2024-06-03",
+            "trough_date": "2024-08-23",
+            "recovery_date": None,
+            "depth": 0.072,
+            "bars_to_trough": 58,
+            "bars_to_recover": None,
+        }
+
+        async def fake_run(self, *args, **kwargs):
+            return {
+                "final_value": 10_000.0,
+                "total_return": 0.0,
+                "total_return_pct": 0.0,
+                "annual_return": 0.0,
+                "sharpe_ratio": 0.0,
+                "max_drawdown": 7.2,
+                "win_rate": 0.0,
+                "total_trades": 2,
+                "equity": [{"date": "2024-01-02", "value": 10_000.0}],
+                "null_benchmark": None,
+                "drawdown_episodes": [episode],
+                "trades_list": [{"action": "buy", "date": "2024-07-26 00:00:00", "price": 79.1}],
+            }
+
+        monkeypatch.setattr(BacktestService, "run_backtest", fake_run)
+        with TestClient(app) as client:
+            body = client.post(
+                "/api/backtest/run",
+                json={
+                    "symbol": "AAPL",
+                    "strategy": "sma_crossover",
+                    "start_date": "2024-01-01",
+                    "end_date": "2024-12-31",
+                },
+            ).json()
+
+        assert body["drawdown_episodes"] == [episode]
+        # The fills were always computed and never sent; the page pairs them into trades.
+        assert body["trades"] == [{"action": "buy", "date": "2024-07-26 00:00:00", "price": 79.1}]

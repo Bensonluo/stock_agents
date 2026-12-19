@@ -11,6 +11,7 @@ Rules enforced here (the minimum backtest standard):
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -18,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from app.backtest.costs import CostModel
-from app.backtest.metrics import compute_metrics
+from app.backtest.metrics import buy_hold_return_of, compute_metrics
 from app.backtest.null_benchmark import random_entry_null
 
 STRATEGIES = (
@@ -132,6 +133,11 @@ def run_backtest(
         benchmark_equity=benchmark_equity,
         initial_cash=initial_cash,
     )
+    # The run's distance from holding the symbol over the same bars.
+    held = buy_hold_return_of(data["Close"])
+    if held is not None and result.metrics.get("total_return") is not None:
+        result.metrics["buy_hold_return"] = held
+        result.metrics["excess_vs_buy_hold"] = round(result.metrics["total_return"] - held, 6)
     if null_iterations > 0 and result.metrics.get("total_return") is not None:
         result.null_benchmark = random_entry_null(
             data,
@@ -328,6 +334,9 @@ def _simulate(
     trades: list[dict[str, Any]] = []
     total_cost = 0.0
     open_trade: dict[str, Any] | None = None
+    # The bar and the raw open a position was entered at: what its excursions are read against.
+    entry_bar = 0
+    entry_open = 0.0
 
     for i in range(len(data)):
         date = data.index[i]
@@ -346,7 +355,10 @@ def _simulate(
                 "date": str(date),
                 "price": round(fill_price, 6),
                 "cost": round(cost, 6),
+                "shares": round(shares, 6),
             }
+            entry_bar = i
+            entry_open = open_price
         elif not want_in and shares > 0.0 and np.isfinite(open_price) and open_price > 0:
             fill_price = cost_model.sell_price(open_price)
             traded_value = shares * fill_price
@@ -362,7 +374,10 @@ def _simulate(
                         "date": str(date),
                         "price": round(fill_price, 6),
                         "cost": round(cost, 6),
-                        "pnl": round(proceeds - _entry_value(open_trade, shares), 6),
+                        "shares": round(shares, 6),
+                        **_round_trip_readings(open_trade, shares, proceeds),
+                        # filled at this bar's open, so the position never saw this bar
+                        **_held_excursions(data, entry_bar, i, entry_open),
                     }
                 )
             shares = 0.0
@@ -385,7 +400,9 @@ def _simulate(
                 "date": str(data.index[-1]),
                 "price": round(final_price, 6),
                 "cost": round(cost, 6),
-                "pnl": round(proceeds - _entry_value(open_trade, shares), 6),
+                "shares": round(shares, 6),
+                **_round_trip_readings(open_trade, shares, proceeds),
+                **_held_excursions(data, entry_bar, len(data), entry_open),
                 "liquidated_at_end": True,
             }
         )
@@ -397,6 +414,43 @@ def _simulate(
     return equity, trades, total_cost
 
 
-def _entry_value(open_trade: dict[str, Any], shares: float) -> float:
-    """Cash that went into the position (ex-entry costs)."""
-    return shares * open_trade["price"]
+def _held_excursions(
+    data: pd.DataFrame, start: int, stop: int, entry_open: float
+) -> dict[str, float | int]:
+    """How far price rose and fell while a position was held, and for how many bars.
+
+    The bars read are the ones the position was held through, ``[start, stop)``. The
+    excursions are the largest high and the smallest low of those bars as a percentage
+    of the open the position was entered at, before costs and slippage; the drawdown is
+    stated signed, so it is zero or negative. A frame without ``High`` and ``Low``, or a
+    bar that carries none, is read by its close, which understates both.
+    """
+    closes = data["Close"]
+    high = data["High"] if "High" in data.columns else closes
+    low = data["Low"] if "Low" in data.columns else closes
+    window = slice(start, stop)
+    high = high.iloc[window].where(high.iloc[window].notna(), closes.iloc[window])
+    low = low.iloc[window].where(low.iloc[window].notna(), closes.iloc[window])
+    if entry_open <= 0.0:
+        return {"bars_held": stop - start, "run_up_pct": math.nan, "drawdown_pct": math.nan}
+    return {
+        "bars_held": stop - start,
+        "run_up_pct": round((float(high.max()) / entry_open - 1.0) * 100.0, 6),
+        "drawdown_pct": round((float(low.min()) / entry_open - 1.0) * 100.0, 6),
+    }
+
+
+def _round_trip_readings(
+    open_trade: dict[str, Any], shares: float, proceeds: float
+) -> dict[str, float]:
+    """What a closed round trip made, as an amount and as a return on what it tied up.
+
+    ``proceeds`` is already net of the exit cost; the entry cost is deducted here, so the
+    round trips of a run add up to the cash it made and a trade that only covered its
+    costs does not read as a win. The return is taken on the entry value with its cost,
+    the cash the entry took.
+    """
+    pnl = proceeds - shares * open_trade["price"] - open_trade["cost"]
+    tied_up = shares * open_trade["price"] + open_trade["cost"]
+    return_pct = pnl / tied_up * 100 if tied_up > 0 else float("nan")
+    return {"pnl": round(pnl, 6), "return_pct": round(return_pct, 6)}

@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from app.backtest.metrics import drawdown_episodes
 from app.quant.backtest.engine import PortfolioBacktestConfig, backtest_multi_strategy
 from app.quant.backtest.walkforward import (
     CandidateFactory,
@@ -593,6 +594,7 @@ def run_backtest_on_panel(
             ),
             "equity_curve": equity_points,
             "metrics": res.metrics,
+            "drawdown_episodes": drawdown_episodes(eq),
             "cost_attribution": res.cost_attribution,
             "sleeve_attribution": res.sleeve_attribution,
             "sleeve_weights_history": sleeve_weight_points,
@@ -744,10 +746,12 @@ def run_walkforward_on_panel(
             "folds": res.folds,
             "oos_equity": oos_points,
             "oos_metrics": res.oos_metrics,
+            "oos_drawdown_episodes": drawdown_episodes(res.oos_equity),
             "configs_tested": res.configs_tested,
             "trial_sharpes": res.trial_sharpes,
             "deflated_sharpe": res.deflated_sharpe,
             "is_vs_oos_degradation": res.is_vs_oos_degradation,
+            "walk_forward_efficiency": res.walk_forward_efficiency,
             "rules": _order_rules(bt_cfg),
             # The cadence every fold ran at; a result read on its own says which one it was.
             "rebalance_freq": rebalance_freq,

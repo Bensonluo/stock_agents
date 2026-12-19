@@ -22,6 +22,7 @@ from app.backtest import (
 from app.backtest import (
     walk_forward as walk_forward_engine,
 )
+from app.backtest.metrics import TRADE_STAT_KEYS, drawdown_episodes
 from app.backtest.null_benchmark import NULL_ITERATIONS
 from app.config import settings
 from app.utils.logging import get_logger
@@ -119,9 +120,7 @@ class BacktestService:
 
         final_value = float(result.equity.iloc[-1])
         total_return = final_value - initial_cash
-        sells = [trade for trade in result.trades if trade.get("action") == "sell"]
-        won = [trade for trade in sells if (trade.get("pnl") or 0) > 0]
-        lost = [trade for trade in sells if (trade.get("pnl") or 0) <= 0]
+        metrics = result.metrics
         metrics = result.metrics
         cagr = metrics.get("cagr")
         years = max(len(result.equity) / 252, 1e-9)
@@ -142,9 +141,9 @@ class BacktestService:
             "max_drawdown": (metrics.get("max_drawdown") or 0) * 100,
             "win_rate": (metrics.get("win_rate") or 0) * 100,
             "total_trades": int(metrics.get("total_trades") or 0),
-            "won_trades": len(won),
-            "lost_trades": len(lost),
+            "trade_stats": {key: metrics.get(key) for key in TRADE_STAT_KEYS},
             "trades_list": result.trades,
+            "drawdown_episodes": drawdown_episodes(result.equity),
             "equity": _series_to_points(result.equity) or [],
             "null_benchmark": result.null_benchmark,
         }
@@ -201,6 +200,7 @@ class BacktestService:
                 else None
             ),
             "trades": result.trades,
+            "drawdown_episodes": drawdown_episodes(result.equity),
             "manifest": manifest,
             "null_benchmark": result.null_benchmark,
         }

@@ -27,11 +27,18 @@ import {
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { MAX_WALKFORWARD_CANDIDATES, expandCandidates, readBufferList } from '@/lib/selection-buffer'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
+import { benchmarkGroups } from './benchmarkGroups'
+import { DrawdownEpisodesTable } from './DrawdownEpisodesTable'
+import { MetricCardGroups } from './MetricCardGroups'
+import { trackRecordReading } from '@/lib/track-record'
+import { readRollingQuarter, readRollingYear, rollingReading } from '@/lib/rolling-windows'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { UnpricedTailNote } from './UnpricedTailNote'
 import { RunRulesNote } from './RunRulesNote'
 import { WalkForwardCadenceNote } from './WalkForwardCadenceNote'
+import { FoldConsistencyNote } from './FoldConsistencyNote'
+import { readWalkForwardEfficiency, wfeLabel } from '../../lib/walk-forward-efficiency'
 import { PboNote } from './PboNote'
 import { sr0HurdleLabel } from '@/lib/walkforward-readout'
 import { UniverseSelect } from './UniverseSelect'
@@ -212,6 +219,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   }
 
   const dsrProb = result?.deflated_sharpe?.dsr
+  const wfe = result ? readWalkForwardEfficiency(result) : null
 
   return (
     <div className="space-y-6">
@@ -437,31 +445,72 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
           <RunRulesNote rules={result.rules} />
           <WalkForwardCadenceNote result={result} />
           <PboNote result={result} />
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {[
-              { label: 'OOS Return', value: fmtPct(result.oos_metrics.total_return, 2) },
-              { label: 'OOS Sharpe', value: fmtNum(result.oos_metrics.sharpe, 2) },
+          <DrawdownEpisodesTable episodes={result.oos_drawdown_episodes} />
+
+          <MetricCardGroups
+            columns="grid-cols-2 lg:grid-cols-3"
+            groups={[
               {
-                label: 'Deflated Sharpe (DSR)',
-                value: typeof dsrProb === 'number' ? fmtPct(dsrProb, 1) : '—',
+                title: 'Out-of-Sample Performance',
+                cards: [
+                  { label: 'OOS Return', value: fmtPct(result.oos_metrics.total_return, 2) },
+                  { label: 'OOS Sharpe', value: fmtNum(result.oos_metrics.sharpe, 2) },
+                  {
+                    label: 'IS → OOS Degradation',
+                    value: fmtNum(result.is_vs_oos_degradation, 2),
+                  },
+                ],
               },
               {
-                label: sr0HurdleLabel(result.deflated_sharpe?.n_trials),
-                value: fmtNum(result.deflated_sharpe?.sr0_annualized, 2),
+                title: 'After the Search',
+                cards: [
+                  {
+                    label: 'Deflated Sharpe (DSR)',
+                    value: typeof dsrProb === 'number' ? fmtPct(dsrProb, 1) : '—',
+                  },
+                  {
+                    label: sr0HurdleLabel(result.deflated_sharpe?.n_trials),
+                    value: fmtNum(result.deflated_sharpe?.sr0_annualized, 2),
+                  },
+                  ...(wfe ? [{ label: wfeLabel(wfe), value: fmtPct(wfe.ratio, 1) }] : []),
+                ],
               },
               {
-                label: 'IS → OOS Degradation',
-                value: fmtNum(result.is_vs_oos_degradation, 2),
+                title: 'Out-of-Sample Drawdown',
+                cards: [
+                  {
+                    // Read off the stitched out-of-sample equity, fold returns compounded
+                    // into one path.
+                    label: 'OOS Max Drawdown',
+                    value: fmtPct(result.oos_metrics.max_drawdown, 2),
+                  },
+                  {
+                    label: 'OOS Longest Underwater',
+                    value:
+                      result.oos_metrics.longest_underwater_bars != null
+                        ? `${result.oos_metrics.longest_underwater_bars} bars`
+                        : '—',
+                  },
+                  { label: 'OOS Ulcer Index', value: fmtPct(result.oos_metrics.ulcer_index, 2) },
+                ],
               },
-            ].map((kpi) => (
-              <Card key={kpi.label}>
-                <CardContent className="p-4">
-                  <div className="text-xs text-muted-foreground">{kpi.label}</div>
-                  <div className="mt-1 text-xl font-bold font-mono text-foreground">{kpi.value}</div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+              {
+                title: 'Out-of-Sample Evidence',
+                cards: [
+                  { label: 'OOS Min Track Record', value: trackRecordReading(result.oos_metrics) },
+                  {
+                    label: 'OOS Positive 3M Windows',
+                    value: rollingReading(readRollingQuarter(result.oos_metrics)),
+                  },
+                  {
+                    label: 'OOS Positive 1Y Windows',
+                    value: rollingReading(readRollingYear(result.oos_metrics)),
+                  },
+                ],
+              },
+              ...benchmarkGroups(result.oos_metrics, 'OOS '),
+            ]}
+          />
 
           <Card>
             <CardContent className="p-6 space-y-6">
@@ -469,6 +518,8 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 data={result.oos_equity}
                 title="Stitched Strictly Out-of-Sample Equity"
               />
+
+              <FoldConsistencyNote folds={result.folds} />
 
               <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-xs">

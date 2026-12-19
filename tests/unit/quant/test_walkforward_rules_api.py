@@ -248,3 +248,29 @@ class TestTheRulesReachTheBacktestConfig:
             fit_max_weight=0.1,
         )
         assert response["rules"]["fit_max_weight"] == 0.1
+
+
+def test_the_response_lists_the_deepest_out_of_sample_drawdowns(walkforward_rules_client):
+    body = _post(walkforward_rules_client)
+
+    episodes = body["oos_drawdown_episodes"]
+    assert isinstance(episodes, list)
+    assert len(episodes) <= 5
+    # Listed deepest first, so the first is the max drawdown the metrics state.
+    assert episodes[0]["depth"] == pytest.approx(body["oos_metrics"]["max_drawdown"], abs=1e-6)
+    assert episodes[0]["recovery_date"] is None or episodes[0]["bars_to_recover"] >= 1
+    if len(episodes) > 1:
+        assert episodes[1]["depth"] <= episodes[0]["depth"]
+
+
+def test_the_response_states_the_walk_forward_efficiency(walkforward_rules_client):
+    body = _post(walkforward_rules_client)
+
+    for fold in body["folds"]:
+        assert fold["train_bars"] >= 1 and fold["test_bars"] >= 1
+        assert isinstance(fold["train_return"], int | float)
+    reading = body["walk_forward_efficiency"]
+    if reading is not None:
+        assert set(reading) == {"ratio", "folds_read", "folds_total"}
+        assert reading["folds_total"] == len(body["folds"])
+        assert 1 <= reading["folds_read"] <= reading["folds_total"]

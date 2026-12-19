@@ -124,6 +124,13 @@ class BacktestResponse(BaseModel):
     # Random-entry Monte Carlo null ("signal or noise"); None when the run
     # has no meaningful null (buy-and-hold style exposure, too few trades).
     null_benchmark: dict | None = None
+    # The five deepest stretches under water; empty when the run had none.
+    drawdown_episodes: list[dict] = Field(default_factory=list)
+    # The distribution of the run's round trips (counts, averages, the largest
+    # win and loss) beside buy-and-hold; a reading a run cannot state is None.
+    trade_stats: dict = Field(default_factory=dict)
+    # The run's fills in order, as the engine recorded them.
+    trades: list[dict] = Field(default_factory=list)
     execution_time: float
 
 
@@ -180,8 +187,11 @@ async def run_backtest(request: BacktestRequest) -> BacktestResponse:
             max_drawdown=result["max_drawdown"],
             win_rate=result["win_rate"],
             total_trades=result["total_trades"],
+            trade_stats=result.get("trade_stats") or {},
             equity=result["equity"],
             null_benchmark=result.get("null_benchmark"),
+            drawdown_episodes=result.get("drawdown_episodes") or [],
+            trades=result.get("trades_list") or [],
             execution_time=execution_time,
         )
 
