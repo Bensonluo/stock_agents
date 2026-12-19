@@ -472,6 +472,71 @@ class TestUniverseNames:
         assert str(raised.value) == unknown_universe_message("cn_csi300")
 
 
+class TestUnpricedTailBars:
+    """A trailing bar that carries no price is not a bar of the panel."""
+
+    @pytest.mark.parametrize("no_price", [None, float("nan"), 0.0])
+    @pytest.mark.asyncio
+    async def test_the_loader_leaves_out_trailing_bars_without_a_close_and_states_it(
+        self, no_price
+    ) -> None:
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            history = _fake_history(symbol)
+            for name in ("dates", "open", "high", "low", "close", "volume"):
+                history[name] = history[name] + [history[name][-1]]
+            history["dates"][-1] = "2024-06-18"
+            history["close"][-1] = no_price
+            history["open"][-1] = None
+            return history
+
+        panel, meta = await load_market_panel(
+            symbols=["600519"],
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_no_benchmark,
+            use_market_store=False,
+        )
+
+        assert panel.n_bars == 120
+        # 120 business days from 2024-01-02 end on the 17th of June.
+        assert panel.dates[-1].strftime("%Y-%m-%d") == "2024-06-17"
+        assert meta["end"] == "2024-06-17"
+        assert meta["unpriced_tail_bars"] == {"names": 1, "bars": 1, "last": "2024-06-18"}
+        assert panel.tradable_mask().iloc[-1].all()
+
+    @pytest.mark.asyncio
+    async def test_the_names_and_the_bars_left_out_are_counted_apart(self) -> None:
+        async def _history(symbol: str, period: str = "2y") -> dict:
+            history = _fake_history(symbol)
+            if symbol == "000001":
+                for name in ("dates", "open", "high", "low", "close", "volume"):
+                    history[name] = history[name] + [history[name][-1]] * 2
+                history["dates"][-2:] = ["2024-06-18", "2024-06-19"]
+                history["close"][-2:] = [None, float("nan")]
+            return history
+
+        panel, meta = await load_market_panel(
+            symbols=["600519", "000001"],
+            fetch_history_fn=_history,
+            fetch_benchmark_fn=_no_benchmark,
+            use_market_store=False,
+        )
+
+        assert meta["unpriced_tail_bars"] == {"names": 1, "bars": 2, "last": "2024-06-19"}
+        assert panel.n_bars == 120
+
+    @pytest.mark.asyncio
+    async def test_a_history_whose_last_bar_has_a_close_states_nothing(self) -> None:
+        panel, meta = await load_market_panel(
+            symbols=["600519"],
+            fetch_history_fn=_async_fake_history,
+            fetch_benchmark_fn=_no_benchmark,
+            use_market_store=False,
+        )
+
+        assert panel.n_bars == 120
+        assert "unpriced_tail_bars" not in meta
+
+
 class TestStoredHistory:
     """The default history path keeps completed A-share bars in the market data store."""
 

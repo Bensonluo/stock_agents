@@ -21,6 +21,7 @@ from app.quant.service import (
     _candidate_factory,
     build_allocator,
     build_strategy,
+    compute_live_target_weights,
     run_backtest_on_panel,
     split_candidate_key,
     strategies_require_fundamentals,
@@ -337,3 +338,47 @@ class TestWalkForwardCandidates:
         assert strategies_require_fundamentals(["fundamental_value_quality@buffer=0.5"])
         assert not strategies_require_fundamentals(["cross_sectional@buffer=0.5"])
         assert strategies_require_fundamentals(["multi_fundamental_risk_parity@buffer=0.5"])
+
+
+class TestLiveTargetBuffer:
+    """The paper desk's live target takes the buffer the backtest does.
+
+    The live target is the last row of the schedule the backtest runs, so the
+    band is measured against the names each sleeve held in that schedule, as in
+    a backtest. A mandate that names no buffer gets the target it had.
+    """
+
+    @staticmethod
+    def _target(**kwargs):
+        panel = _make_multi_regime_panel(n_bars=320, seed=13)
+        weights, _prices, _adv, _vols, meta = compute_live_target_weights(
+            panel,
+            strategy_ids=["cross_sectional"],
+            rebalance_freq="weekly",
+            **kwargs,
+        )
+        return weights, meta
+
+    def test_a_live_target_without_a_buffer_is_the_plain_top_k_target(self):
+        weights, meta = self._target()
+        plain, plain_meta = self._target(selection_buffer=0.0)
+
+        assert weights == plain
+        assert "selection_buffer" not in meta
+        assert plain_meta == meta
+
+    def test_the_live_target_takes_the_buffer_and_states_it(self):
+        plain, _ = self._target()
+        buffered, meta = self._target(selection_buffer=0.5)
+
+        assert meta["selection_buffer"] == {
+            "buffer": 0.5,
+            "strategies": ["cross_sectional"],
+        }
+        assert sum(buffered.values()) > 0
+        assert set(buffered) <= {"S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7"}
+
+    def test_a_live_target_refuses_a_buffer_outside_0_to_1(self):
+        for buffer in (-0.1, 1.5):
+            with pytest.raises(ValueError, match="selection_buffer"):
+                self._target(selection_buffer=buffer)

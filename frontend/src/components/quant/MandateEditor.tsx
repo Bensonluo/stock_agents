@@ -173,6 +173,12 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
           onText={(turnoverDeadband) => update({ turnoverDeadband })}
         />
         <NumberField
+          id="md-selection-buffer"
+          label="Selection Buffer (0.1 = 10%)"
+          text={form.selectionBuffer}
+          onText={(selectionBuffer) => update({ selectionBuffer })}
+        />
+        <NumberField
           id="md-soft-dd"
           label="Soft Drawdown"
           text={form.softDrawdown}
@@ -195,7 +201,8 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
         Limits are fractions: 0.25 is 25%. Leave soft and hard drawdown both empty to switch
         graded de-risking off. With Fit Target To Capital on, a rebalance keeps the names the
         equity can hold in whole lots and scales them up to carry the target&apos;s total weight,
-        under the max single weight.
+        under the max single weight. A selection buffer keeps a held name in a cross-sectional
+        sleeve while it ranks within the band; 0 is the plain top-k.
       </p>
 
       <div className="flex flex-wrap gap-x-6 gap-y-2">

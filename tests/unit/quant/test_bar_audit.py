@@ -232,5 +232,12 @@ class TestWhereItIsServed:
         meta = cycle_data_meta({"universe": "cn_preset", "bar_audit": audit})
         assert meta["bar_audit"] == audit
 
+    def test_the_cycle_keeps_the_unpriced_tail_block(self) -> None:
+        tail = {"names": 300, "bars": 300, "last": "2026-12-18"}
+        meta = cycle_data_meta({"universe": "cn_preset", "unpriced_tail_bars": tail})
+
+        assert meta["unpriced_tail_bars"] == tail
+        assert "unpriced_tail_bars" not in cycle_data_meta({"universe": "cn_preset"})
+
     def test_the_cycle_states_no_audit_for_a_load_without_one(self) -> None:
         assert "bar_audit" not in cycle_data_meta({"universe": "cn_preset"})

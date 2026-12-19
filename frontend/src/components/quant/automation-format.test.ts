@@ -72,6 +72,7 @@ const storedMandate: PaperMandate = {
   max_sector_weight: null,
   max_drawdown_kill_switch: 0.15,
   turnover_deadband: 0.01,
+  selection_buffer: 0,
 }
 
 function withForm(overrides: Partial<MandateFormState>): MandateFormState {
@@ -106,6 +107,7 @@ describe('mandate form state', () => {
       maxSectorWeight: '0.40',
       maxDrawdownKillSwitch: '0.20',
       turnoverDeadband: '0.005',
+      selectionBuffer: '0',
       fitTargetToCapital: true,
     })
   })
@@ -131,6 +133,7 @@ describe('mandate form state', () => {
       maxSectorWeight: '',
       maxDrawdownKillSwitch: '0.15',
       turnoverDeadband: '0.01',
+      selectionBuffer: '0',
       fitTargetToCapital: true,
     })
   })
@@ -157,8 +160,38 @@ describe('mandateRequestFromForm', () => {
         max_sector_weight: null,
         max_drawdown_kill_switch: 0.15,
         turnover_deadband: 0.01,
+        selection_buffer: 0,
         fit_target_to_capital: true,
       },
+    })
+  })
+
+  it('sends the selection buffer as a mandate has it saved', () => {
+    const saved: PaperMandate = { ...storedMandate, selection_buffer: 0.5 }
+    expect(formFromMandate(saved, catalog).selectionBuffer).toBe('0.5')
+    expect(requestOf(formFromMandate(saved, catalog)).selection_buffer).toBe(0.5)
+
+    // A form that started from no mandate names none: the plain top-k.
+    expect(requestOf(withForm({})).selection_buffer).toBe(0)
+  })
+
+  it('reads a mandate stored before the buffer existed as none, and sends none', () => {
+    const { selection_buffer: _left, ...older } = { ...storedMandate }
+    const request = requestOf(formFromMandate((older as PaperMandate), catalog))
+
+    expect(formFromMandate(older as PaperMandate, catalog).selectionBuffer).toBe('0')
+    expect(request.selection_buffer).toBe(0)
+  })
+
+  it.each(['-0.1', '1.5'])('refuses a selection buffer of %s before sending', (text) => {
+    const outcome = mandateRequestFromForm(withForm({ selectionBuffer: text }))
+
+    expect(outcome).toEqual({ error: 'Selection buffer must be between 0 and 1.' })
+  })
+
+  it('refuses a selection buffer that is not a number', () => {
+    expect(mandateRequestFromForm(withForm({ selectionBuffer: 'ten' }))).toEqual({
+      error: 'Selection buffer must be a number.',
     })
   })
 

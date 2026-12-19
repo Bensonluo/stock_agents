@@ -327,6 +327,7 @@ const mockMandate: PaperMandate = {
   max_drawdown_kill_switch: 0.2,
   turnover_deadband: 0.005,
   fit_target_to_capital: true,
+  selection_buffer: 0,
 }
 
 const mockRebalanceRes: OMSRebalanceResponse = {
@@ -526,6 +527,66 @@ describe('Quant Workbench panels', () => {
     expect(mocks.runWalkForward).toHaveBeenCalledTimes(1)
   })
 
+  it('WalkForwardPanel sends the cadence it is given and restates it from the result', async () => {
+    mocks.runWalkForward.mockResolvedValue({ ...mockWalkForwardRes, rebalance_freq: 'biweekly' })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.change(screen.getByLabelText('Rebalance Cadence'), { target: { value: 'biweekly' } })
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+
+    expect(await screen.findByRole('note', { name: 'Rebalance cadence' })).toHaveTextContent(
+      'Rebalance Cadence · Biweekly, in every fold'
+    )
+    expect(mocks.runWalkForward).toHaveBeenCalledWith(expect.objectContaining({ rebalance_freq: 'biweekly' }))
+  })
+
+  it('WalkForwardPanel starts at a monthly cadence and shows no cadence note when the result states none', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+    await screen.findAllByText(/Fold/i)
+
+    expect(mocks.runWalkForward).toHaveBeenCalledWith(expect.objectContaining({ rebalance_freq: 'monthly' }))
+    expect(screen.queryByRole('note', { name: 'Rebalance cadence' })).not.toBeInTheDocument()
+  })
+
+  it('WalkForwardPanel asks for the overfitting reading only when its switch is on', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+    await screen.findAllByText(/Fold/i)
+
+    expect(mocks.runWalkForward).toHaveBeenLastCalledWith(expect.objectContaining({ estimate_pbo: false }))
+    expect(screen.queryByRole('note', { name: 'Probability of backtest overfitting' })).toBeNull()
+
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      pbo: { pbo: 0.25, combinations: 20, blocks: 6, blocks_left_out: 1, strategies: 4, median_logit: -0.3 },
+    })
+    fireEvent.click(screen.getByLabelText('Estimate the probability of backtest overfitting'))
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+
+    expect(await screen.findByRole('note', { name: 'Probability of backtest overfitting' })).toHaveTextContent(
+      'In 5 of 20 splits'
+    )
+    expect(mocks.runWalkForward).toHaveBeenLastCalledWith(expect.objectContaining({ estimate_pbo: true }))
+  })
+
+  it('WalkForwardPanel keeps the hurdle and the trial count apart on the card', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+
+    expect(await screen.findByText('0.42')).toBeInTheDocument()
+    expect(screen.getByText('SR0 Hurdle · 2 trials')).toBeInTheDocument()
+    expect(screen.queryByText('SR0 Hurdle (N trials)')).toBeNull()
+  })
+
+  it('WalkForwardPanel names no trial count when the result carries no deflated Sharpe reading', async () => {
+    mocks.runWalkForward.mockResolvedValue({ ...mockWalkForwardRes, deflated_sharpe: null })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+
+    expect(await screen.findByText('SR0 Hurdle')).toBeInTheDocument()
+    expect(screen.queryByText(/trials/)).toBeNull()
+  })
+
   it('WalkForwardPanel names a trial per buffer beside each candidate', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.change(screen.getByLabelText('Selection Buffers to Try (e.g. 0.25, 0.5)'), {
@@ -586,6 +647,47 @@ describe('Quant Workbench panels', () => {
     expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ selection_buffer: 0.3 }))
   })
 
+  it('MultiStrategyPanel reads the other frequencies when asked, and restates them from the result', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      rebalance_neighbours: {
+        run: 'monthly',
+        rows: [
+          { rebalance_freq: 'monthly', sharpe: 1.216, total_return: 0.1273 },
+          { rebalance_freq: 'daily', sharpe: 0.8496, total_return: 0.1006 },
+          { rebalance_freq: 'weekly', sharpe: 1.1042, total_return: 0.118 },
+          { rebalance_freq: 'biweekly', sharpe: 1.0098, total_return: 0.1011 },
+        ],
+      },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByLabelText('Read the other rebalance frequencies too'))
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    const note = await screen.findByRole('note', { name: 'Rebalance neighbours' })
+    expect(note).toHaveTextContent('this run at Monthly')
+    expect(note).toHaveTextContent("This run's 1.22 is the high end of it.")
+    expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ rebalance_neighbours: true }))
+  })
+
+  it('MultiStrategyPanel can run at a daily cadence, which the neighbours read beside the others', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.change(screen.getByLabelText('Rebalance Cadence'), { target: { value: 'daily' } })
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('1.62')
+
+    expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ rebalance_freq: 'daily' }))
+  })
+
+  it('MultiStrategyPanel leaves the neighbours out of a request that does not ask', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('1.62')
+
+    expect(mocks.runBacktest.mock.calls[0][0]).not.toHaveProperty('rebalance_neighbours')
+    expect(screen.queryByRole('note', { name: 'Rebalance neighbours' })).not.toBeInTheDocument()
+  })
+
   it('MultiStrategyPanel starts at no buffer and shows no note when the result states none', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
@@ -593,6 +695,91 @@ describe('Quant Workbench panels', () => {
 
     expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ selection_buffer: 0 }))
     expect(screen.queryByText(/Selection Buffer ·/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['MultiStrategyPanel', /Run Portfolio Backtest/i, '1.62'],
+    ['WalkForwardPanel', /Run Purged Walk-Forward/i, '89.0%'],
+  ])('%s restates the unpriced tail bars from its result', async (_name, button, ready) => {
+    const tail = { names: 300, bars: 301, last: '2026-12-18' }
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      data_meta: { ...mockBacktestRes.data_meta, unpriced_tail_bars: tail },
+    })
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      data_meta: { ...mockWalkForwardRes.data_meta, unpriced_tail_bars: tail },
+    })
+    const Panel = _name === 'MultiStrategyPanel' ? MultiStrategyPanel : WalkForwardPanel
+    render(<Panel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    await screen.findByText(ready)
+
+    const note = screen.getByRole('note', { name: 'Unpriced tail bars' })
+    expect(note).toHaveTextContent('Unpriced Tail Bars · 300 names · 301 bars')
+    expect(note).toHaveTextContent('as late as 2026-12-18 that carries no price')
+  })
+
+  it('MultiStrategyPanel shows no unpriced tail note when the result states none', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('1.62')
+
+    expect(screen.queryByRole('note', { name: 'Unpriced tail bars' })).toBeNull()
+  })
+
+  it('PaperOMSPanel sends the selection buffer of a manual rebalance and starts at none', async () => {
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Execute Signal Rebalance/i }))
+    await waitFor(() =>
+      expect(mocks.rebalanceAccount).toHaveBeenCalledWith(
+        'desk-us-1',
+        expect.objectContaining({ selection_buffer: 0 })
+      )
+    )
+
+    fireEvent.change(screen.getByLabelText('Rebalance Selection Buffer (0.1 = 10%)'), { target: { value: '0.3' } })
+    fireEvent.click(screen.getByRole('button', { name: /Execute Signal Rebalance/i }))
+
+    await waitFor(() =>
+      expect(mocks.rebalanceAccount).toHaveBeenLastCalledWith(
+        'desk-us-1',
+        expect.objectContaining({ selection_buffer: 0.3 })
+      )
+    )
+  })
+
+  it('PaperOMSPanel refuses a selection buffer outside 0 to 1 before sending', async () => {
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+    await screen.findByRole('button', { name: /Execute Signal Rebalance/i })
+    enterOutsideBounds(screen.getByLabelText('Rebalance Selection Buffer (0.1 = 10%)'), '1.5')
+    fireEvent.click(screen.getByRole('button', { name: /Execute Signal Rebalance/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/between 0 and 1/)
+    expect(mocks.rebalanceAccount).not.toHaveBeenCalled()
+  })
+
+  it('MultiStrategyPanel states the target and the book at the end of the run', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      latest_target: { AAPL: 0.4, MSFT: 0.3 },
+      latest_weights: { AAPL: 0.36, MSFT: 0.2 },
+      latest_target_executed: true,
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    const note = await screen.findByRole('note', { name: 'End of run' })
+    expect(note).toHaveTextContent('End of Run · Target 70% invested · Book 56% held')
+    expect(note).toHaveTextContent('kept part of it out')
+  })
+
+  it('MultiStrategyPanel shows no end-of-run note when the result states no target', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('1.62')
+
+    expect(screen.queryByRole('note', { name: 'End of run' })).toBeNull()
   })
 
   it('MultiStrategyPanel refuses a selection buffer outside 0 to 1 before sending', async () => {

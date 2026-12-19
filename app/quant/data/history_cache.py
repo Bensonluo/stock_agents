@@ -15,7 +15,11 @@ A stored payload is fresh when both hold:
   day's bar when the load ran would otherwise be reused until the next close.
 
 A bar dated the day of an intraday fetch is still forming, so it is dropped
-before the payload is stored and stays in what the caller receives. Failures
+before the payload is stored and stays in what the caller receives. So is a
+trailing bar that carries no close: a source can answer after the close with
+the day's volume and no price, and a bar without a price is not the close.
+Such a payload does not hold the settled bar, so the next load asks again.
+Failures
 are returned and never stored, so a symbol that failed is retried on the next
 load. Only A-share symbols are stored: the close of the other markets depends
 on the exchange's calendar and on daylight-saving time, which this module does
@@ -26,7 +30,7 @@ latest weekday close printed no bar, nothing is fresh, and loads fetch again.
 from __future__ import annotations
 
 import math
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Any
 
@@ -73,8 +77,9 @@ def sanitize_cn_history(payload: Any, *, now: datetime) -> dict[str, Any] | None
 
     A payload holds bars when ``dates`` and ``close`` are non-empty lists of
     one length; a failed fetch carries neither. The copy carries plain JSON: a
-    non-finite number becomes ``None``, and the bar of a session still running
-    is left out. The caller's payload is not touched.
+    non-finite number becomes ``None``, the bar of a session still running is
+    left out, and so are trailing bars that carry no close. The caller's
+    payload is not touched.
     """
     if not isinstance(payload, dict):
         return None
@@ -85,7 +90,41 @@ def sanitize_cn_history(payload: Any, *, now: datetime) -> dict[str, Any] | None
     cleaned = {name: _finite(value) for name, value in payload.items()}
     if _is_forming(dates[-1], now):
         cleaned = {name: _without_last(value, len(dates)) for name, value in cleaned.items()}
+    cleaned, _ = without_unpriced_tail(cleaned)
     return cleaned if cleaned["dates"] else None
+
+
+def without_unpriced_tail(payload: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
+    """``payload`` without its trailing bars that carry no close, and how many were left out.
+
+    Only the tail is read: a close missing in the middle of a history stays, as
+    a suspended name's missing bar does. What is not a bar series comes back as
+    it is, with nothing left out. The given mapping is not touched.
+    """
+    dates = payload.get("dates")
+    closes = payload.get("close")
+    if not _is_series(dates) or not _is_series(closes) or len(dates) != len(closes):
+        return dict(payload), 0
+    kept = len(dates)
+    while kept > 0 and not _has_price(closes[kept - 1]):
+        kept -= 1
+    if kept == len(dates):
+        return dict(payload), 0
+    trimmed = {
+        name: value[:kept] if isinstance(value, list) and len(value) == len(dates) else value
+        for name, value in payload.items()
+    }
+    return trimmed, len(dates) - kept
+
+
+def _has_price(value: Any) -> bool:
+    """Whether ``value`` is a close: a finite number above zero."""
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    )
 
 
 def _is_series(value: Any) -> bool:
@@ -160,5 +199,9 @@ class StoredHistoryFetcher:
         dates = document.payload.get("dates")
         last_bar = dates[-1] if isinstance(dates, list) and dates else None
         if not is_cn_history_fresh(document.fetched_at, last_bar, now):
+            return None
+        # A row stored before a price-less bar was left out holds no close for that day.
+        closes = document.payload.get("close")
+        if not isinstance(closes, list) or not closes or not _has_price(closes[-1]):
             return None
         return document.payload

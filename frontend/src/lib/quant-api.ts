@@ -142,6 +142,7 @@ export interface QuantDataMeta {
   // Present when the provider back-off skipped attempts of a leg during the load, or
   // holds one when the load ends.
   provider_backoff?: Record<string, ProviderBackoffRow> | null
+  unpriced_tail_bars?: { names: number; bars: number; last: string } | null
 }
 
 export interface FactorICSummary {
@@ -172,6 +173,9 @@ export interface FactorTearsheet {
   rebalance_freq: string | null
   evaluated_dates: number
   mean_coverage: number
+  // The bars the factor needs before it has a value, and the bars the window held.
+  min_bars?: number
+  window_bars?: number
   turnover: {
     rank_autocorr_1d: number | null
     rank_autocorr_5d: number | null
@@ -206,6 +210,27 @@ export interface FactorEvalResponse {
   tearsheets: Record<string, FactorTearsheet>
   correlation_matrix: Record<string, Record<string, number | null>>
   sector_neutralization?: SectorNeutralizationSummary | null
+  // Present when the run read at least one IC t-statistic: its tests counted as one family.
+  multiple_testing?: {
+    alpha: number
+    method: string
+    factors: number
+    tests: number
+    p_threshold: number | null
+    conventional_t: number
+    hlz_t: number
+    cleared: number
+    pairs: number
+    unread: number
+    rows: {
+      factor: string
+      horizon: number
+      t_stat_nw: number
+      p_value: number
+      p_adjusted: number
+      significant: boolean
+    }[]
+  } | null
 }
 
 export interface QuantBacktestRequest {
@@ -238,6 +263,8 @@ export interface QuantBacktestRequest {
   // A share of the cut, 0 to 1: a name a cross-sectional sleeve holds stays while it
   // ranks within k * (1 + buffer). Left out, the selection is the plain top-k.
   selection_buffer?: number
+  // Read the same run at the other three rebalance frequencies too. Left out, it is not read.
+  rebalance_neighbours?: boolean
 }
 
 export interface EquityPoint {
@@ -256,6 +283,11 @@ export interface SleeveSummary {
   annualized_volatility: number | null
   sharpe: number | null
   cumulative_return_contribution: number | null
+  // Written when the sleeve named no target at least once: how many rebalances, why,
+  // and the first date it named one (null when it named none in the run).
+  rebalances_without_signal?: number
+  first_signal_date?: string | null
+  inactive_reasons?: Record<string, number>
 }
 
 export interface QuantBacktestResponse {
@@ -280,6 +312,13 @@ export interface QuantBacktestResponse {
   } | null
   sleeve_weights_history: Array<Record<string, string | number>>
   latest_weights: Record<string, number>
+  // The target the run ends on (the schedule's last row, before the order rules): the
+  // quantity a paper desk's live signal reads. Absent on a result from before it existed.
+  latest_target?: Record<string, number>
+  // The date of that row, and whether the run had a bar left to trade it on. A schedule's
+  // last row is usually the panel's last bar, so this is most often false.
+  latest_target_date?: string | null
+  latest_target_executed?: boolean | null
   trades: Array<{
     date: string
     symbol: string
@@ -299,6 +338,8 @@ export interface QuantBacktestResponse {
   // Read through `readSelectionBufferReadout` before it is shown: the wire shape is
   // checked there. Absent on a run made with the buffer off.
   selection_buffer?: unknown
+  // Read through `readRebalanceNeighbours` before it is shown. Absent unless the request asked.
+  rebalance_neighbours?: unknown
   // Read through `readLotFit` before it is shown: the wire shape is checked there.
   lot_fit?: LotFitSummary | null
   // Read through `readCapitalFit` before it is shown: the wire shape is checked there.
@@ -333,6 +374,8 @@ export interface WalkForwardRequest {
   // stands. The walk-forward form sends it with the fit on; with the fit off the cap is
   // not in the run.
   fit_max_weight?: number
+  // Also run every candidate out of sample in every fold and state the PBO.
+  estimate_pbo?: boolean
 }
 
 export interface WalkForwardFold {
@@ -382,6 +425,17 @@ export interface WalkForwardResponse {
   is_vs_oos_degradation: number | null
   // Absent on a response written before the rules were restated.
   rules?: WalkForwardRules
+  // The probability of backtest overfitting; null unless the request asked for it.
+  pbo?: {
+    pbo: number
+    combinations: number
+    blocks: number
+    blocks_left_out: number
+    strategies: number
+    median_logit: number
+  } | null
+  // The cadence every fold ran at. Absent on a response written before it was stated.
+  rebalance_freq?: string
 }
 
 // Allocation methods usable without fixed sleeve weights. A whitelist, so a future

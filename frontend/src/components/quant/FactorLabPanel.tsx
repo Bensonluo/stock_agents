@@ -17,6 +17,8 @@ import { CorrelationMatrixTable } from './QuantCharts'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
+import { MultipleTestingNote } from './MultipleTestingNote'
+import { FactorWindowNote } from './FactorWindowNote'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
 import { fmtNum, fmtPct, parseSymbols } from './format'
@@ -242,6 +244,8 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             <IndexMembershipNote membership={result.data_meta.membership} />
             <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
             <SectorNeutralizationNote summary={result.sector_neutralization} />
+            <FactorWindowNote result={result} />
+            <MultipleTestingNote result={result} />
 
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-xs">

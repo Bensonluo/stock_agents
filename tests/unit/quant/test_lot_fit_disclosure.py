@@ -346,8 +346,16 @@ class TestResearchResponseLotFit:
             initial_cash=200_000.0,
         )
 
-        assert set(response["lot_fit"]) == SUMMARY_KEYS
+        # The strategies name no target while their history is short: the count
+        # of those all-cash rebalances is stated beside the readout
+        assert set(response["lot_fit"]) == SUMMARY_KEYS | {"warmup_rebalances"}
         assert response["lot_fit"]["rebalances"] >= 1
+        # Counted on signal dates; the idle count on executed rebalances, so the
+        # warm-up count may run one ahead when the last rebalance has no next bar
+        assert response["lot_fit"]["idle_rebalances"] <= response["lot_fit"]["warmup_rebalances"]
+        assert (
+            response["lot_fit"]["warmup_rebalances"] <= response["lot_fit"]["idle_rebalances"] + 1
+        )
         assert response["lot_fit"]["avg_below_lot_names"] >= 0.0
         assert response["lot_fit"]["last"] is not None
         assert set(response["lot_fit"]["last"]) == LAST_KEYS

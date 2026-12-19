@@ -18,6 +18,7 @@ import {
   type QuantCatalog,
 } from '@/lib/quant-api'
 import { backoffInSignalMeta } from '@/lib/provider-backoff'
+import { SELECTION_BUFFER_BOUNDS, readSelectionBuffer } from '@/lib/selection-buffer'
 import { fmtMoney, fmtPct } from './format'
 import { PaperCapitalFitNote } from './CapitalFitNote'
 import { FitTargetCheckbox } from './FitTargetCheckbox'
@@ -83,6 +84,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
     allocationMethods.includes('risk_parity') ? 'risk_parity' : (allocationMethods[0] ?? 'equal')
   )
   const [fitTargetToCapital, setFitTargetToCapital] = useState(true)
+  const [selectionBuffer, setSelectionBuffer] = useState('0')
 
   const toggleStrategy = (id: string) => {
     setSelectedStrategies((prev) =>
@@ -195,6 +197,11 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
       setError('Select at least one strategy sleeve for rebalancing.')
       return
     }
+    const buffer = readSelectionBuffer(selectionBuffer)
+    if (typeof buffer === 'string') {
+      setError(buffer)
+      return
+    }
     const accountId = detail.account.account_id
     void runBusy(async () => {
       const report = await QUANT_API.rebalanceAccount(accountId, {
@@ -205,6 +212,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
         regime_tilts: true,
         target_vol: 0.12,
         fit_target_to_capital: fitTargetToCapital,
+        selection_buffer: buffer,
       })
       setLastReport(report)
       await loadDetail(accountId)
@@ -469,6 +477,20 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                           )
                         })}
                       </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      {/* Named apart from the mandate editor's buffer on the same page: this one is
+                        for the single rebalance the button runs. */}
+                      <Label htmlFor="oms-selection-buffer">Rebalance Selection Buffer (0.1 = 10%)</Label>
+                      <Input
+                        id="oms-selection-buffer"
+                        type="number"
+                        min={SELECTION_BUFFER_BOUNDS.min}
+                        max={SELECTION_BUFFER_BOUNDS.max}
+                        step={SELECTION_BUFFER_BOUNDS.step}
+                        value={selectionBuffer}
+                        onChange={(e) => setSelectionBuffer(e.target.value)}
+                      />
                     </div>
                     <FitTargetCheckbox
                       id="oms-fit"

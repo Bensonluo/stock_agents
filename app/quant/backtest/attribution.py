@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -40,6 +41,7 @@ def compute_sleeve_attribution(
     sleeve_returns: pd.DataFrame,
     sleeve_weights_history: pd.DataFrame,
     portfolio_returns: pd.Series,
+    inactive_history: Sequence[Mapping[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Attribute return, volatility, Sharpe, and diversification across strategy sleeves."""
     if sleeve_returns.empty:
@@ -80,6 +82,11 @@ def compute_sleeve_attribution(
             "cumulative_return_contribution": round(contrib, 6),
         }
 
+    if inactive_history is not None and len(inactive_history) == len(sleeve_weights_history):
+        _state_sleeves_without_signal(
+            sleeves_summary, sleeve_weights_history.index, inactive_history
+        )
+
     # Combine weighted sleeve stream for an apples-to-apples diversification ratio
     blended_stream = (daily_w * sr).sum(axis=1)
     blended_std = float(blended_stream.std(ddof=1)) if len(blended_stream) > 1 else 0.0
@@ -112,3 +119,31 @@ def compute_sleeve_attribution(
         "portfolio_annualized_volatility": port_vol,
         "correlation_matrix": corr_dict,
     }
+
+
+def _state_sleeves_without_signal(
+    sleeves: dict[str, dict[str, Any]],
+    dates: pd.Index,
+    inactive_history: Sequence[Mapping[str, str]],
+) -> None:
+    """Write onto each sleeve how often, until when and why it named no target.
+
+    ``inactive_history`` holds one row per rebalance date of ``dates``. The
+    three fields are written to a sleeve that was inactive at least once; a
+    sleeve always active keeps the fields it had. A sleeve that named no target
+    through the last rebalance reads ``first_signal_date`` as ``None``.
+    """
+    for name in sleeves:
+        rows = [(date, row[name]) for date, row in zip(dates, inactive_history) if name in row]
+        if not rows:
+            continue
+        reasons: dict[str, int] = {}
+        for _, reason in rows:
+            reasons[reason] = reasons.get(reason, 0) + 1
+        first = next((date for date, row in zip(dates, inactive_history) if name not in row), None)
+        sleeves[name] = {
+            **sleeves[name],
+            "rebalances_without_signal": len(rows),
+            "first_signal_date": None if first is None else first.strftime("%Y-%m-%d"),
+            "inactive_reasons": reasons,
+        }

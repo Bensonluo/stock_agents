@@ -300,6 +300,32 @@ describe('cashTargetLines', () => {
     ])
   })
 
+  it('says the rebalances were every sleeve warming up when the readout states it', () => {
+    expect(cashTargetLines(summary({ warmup_rebalances: 6 }))).toEqual([
+      'All-cash Targets · 6 of 24 rebalances',
+      'No name carried a target weight at those rebalances, so nothing was bought. At each of them every sleeve was still warming up: a strategy names no target until it has the history it needs. The first rebalance with a target for positions was executed on 2025-07-01.',
+    ])
+  })
+
+  it('counts the warm-up rebalances when some all-cash rebalances had another cause', () => {
+    expect(cashTargetLines(summary({ warmup_rebalances: 4 }))[1]).toBe(
+      'No name carried a target weight at those rebalances, so nothing was bought. At 4 of them every sleeve was still warming up: a strategy names no target until it has the history it needs. The first rebalance with a target for positions was executed on 2025-07-01.'
+    )
+    expect(cashTargetLines(summary({ warmup_rebalances: 1 }))[1]).toContain('At 1 of them')
+  })
+
+  it('reads the warm-up count, which may run one ahead of the executed count', () => {
+    expect(readLotFit({ ...summary(), warmup_rebalances: 7 })?.warmup_rebalances).toBe(7)
+    // A result that states none keeps the wording it had
+    expect(readLotFit(summary())).not.toHaveProperty('warmup_rebalances')
+  })
+
+  it('leaves out a readout whose warm-up count is not a count within reach of the idle one', () => {
+    expect(readLotFit({ ...summary(), warmup_rebalances: 8 })).toBeNull()
+    expect(readLotFit({ ...summary(), warmup_rebalances: 1.5 })).toBeNull()
+    expect(readLotFit({ ...summary(), warmup_rebalances: -1 })).toBeNull()
+  })
+
   it('uses the singular for a run of one rebalance', () => {
     expect(cashTargetLines(summary({ rebalances: 1, idle_rebalances: 1 }))[0]).toBe(
       'All-cash Targets · 1 of 1 rebalance'

@@ -113,6 +113,9 @@ class QuantBacktestRequest(UniverseSelection):
     fit_target_to_capital: bool = Field(default=False)
     # A name a cross-sectional sleeve holds stays while it ranks within k * (1 + buffer).
     selection_buffer: float = Field(default=0.0, ge=0.0, le=1.0)
+    # Read the same run at the other three rebalance frequencies too. Costs three
+    # more backtests, so a request that does not name it gets the run it had.
+    rebalance_neighbours: bool = Field(default=False)
 
 
 class WalkForwardRequest(UniverseSelection):
@@ -141,6 +144,10 @@ class WalkForwardRequest(UniverseSelection):
     # The most one kept name may hold once the fit has scaled the names it keeps
     # up: the engine's own cap unless a request names another.
     fit_max_weight: float = Field(default=DEFAULT_MAX_WEIGHT, gt=0.0, le=1.0)
+    # Also run every candidate out of sample in every fold and state the probability
+    # of backtest overfitting. Off unless asked for: it costs one more backtest per
+    # candidate per fold.
+    estimate_pbo: bool = Field(default=False)
 
 
 class CreateAccountRequest(BaseModel):
@@ -187,6 +194,7 @@ class OMSRebalanceRequest(BaseModel):
     turnover_deadband: float = Field(default=0.005, ge=0.0, le=0.25)
     # The paper desk fits the target to the equity unless the request turns it off.
     fit_target_to_capital: bool = Field(default=True)
+    selection_buffer: float = Field(default=0.0, ge=0.0, le=1.0)
 
     @model_validator(mode="after")
     def _validate_mode(self) -> OMSRebalanceRequest:
@@ -303,6 +311,7 @@ async def quant_backtest_endpoint(
             cash_buffer_pct=req.cash_buffer_pct,
             fit_target_to_capital=req.fit_target_to_capital,
             selection_buffer=req.selection_buffer,
+            rebalance_neighbours=req.rebalance_neighbours,
         )
         return {"data_meta": sanitize_json(data_meta), **result}
     except ValueError as exc:
@@ -342,6 +351,7 @@ async def quant_walkforward_endpoint(
             cash_buffer_pct=req.cash_buffer_pct,
             fit_target_to_capital=req.fit_target_to_capital,
             fit_max_weight=req.fit_max_weight,
+            estimate_pbo=req.estimate_pbo,
         )
         return {"data_meta": sanitize_json(data_meta), **result}
     except ValueError as exc:
@@ -490,6 +500,7 @@ async def rebalance_oms_account(
                     allocation_method=req.allocation_method,
                     regime_tilts=req.regime_tilts,
                     target_vol=req.target_vol,
+                    selection_buffer=req.selection_buffer,
                 )
             )
             sectors = sectors or dict(panel.sectors)

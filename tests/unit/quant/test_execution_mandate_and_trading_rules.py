@@ -348,3 +348,28 @@ class TestPaperMandatePersistence:
         assert row is not None
         assert row["turnover"] == pytest.approx(0.20, abs=1e-6)
         assert ledger.get_nav_row("cn-1", "2026-12-03") is None
+
+
+class TestMandateSelectionBuffer:
+    def test_a_mandate_names_no_buffer_unless_asked(self):
+        mandate = PaperMandate(symbols=("AAPL",), strategies=("cross_sectional",))
+
+        assert mandate.selection_buffer == 0.0
+
+    def test_a_mandate_keeps_its_buffer_through_storage(self):
+        mandate = PaperMandate(symbols=("AAPL",), selection_buffer=0.5)
+
+        assert (
+            PaperMandate.from_dict(json.loads(json.dumps(mandate.to_dict()))).selection_buffer
+            == 0.5
+        )
+
+    def test_a_mandate_stored_before_the_field_existed_reads_as_no_buffer(self):
+        row = {"symbols": ["AAPL"], "strategies": ["cross_sectional"], "rebalance_freq": "weekly"}
+
+        assert PaperMandate.from_dict(row).selection_buffer == 0.0
+
+    @pytest.mark.parametrize("buffer", [-0.1, 1.5])
+    def test_a_mandate_refuses_a_buffer_outside_0_to_1(self, buffer):
+        with pytest.raises(ValueError, match="selection_buffer"):
+            PaperMandate(symbols=("AAPL",), selection_buffer=buffer)

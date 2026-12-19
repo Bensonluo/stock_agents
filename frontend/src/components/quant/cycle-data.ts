@@ -4,6 +4,7 @@
 
 import { readBarAudit, type BarAuditExample } from '@/lib/bar-audit'
 import { backoffLegs } from '@/lib/provider-backoff'
+import { unpricedTailLine } from '@/lib/unpriced-tail'
 import { readSectorMissingReason } from '@/lib/quant-universe-types'
 import { membershipInSignalMeta } from './universe-options'
 
@@ -158,7 +159,7 @@ function staleLines(signalMeta: Record<string, unknown> | null | undefined): str
 /**
  * The lines an account's row states about the data its day was built on, most
  * important first: the names that were not loaded, the attempts the provider
- * back-off skipped, fundamental filings that are short, bars outside their board's price limit, and a member or industry
+ * back-off skipped, fundamental filings that are short, bars outside their board's price limit, trailing bars left out for carrying no price, and a member or industry
  * list that is stale. Empty while the load left nothing to state, so a row reads as
  * it did before the cycle carried data facts, and a row that predates them reads
  * the same.
@@ -171,6 +172,7 @@ export function cycleDataLines(signalMeta: Record<string, unknown> | null | unde
     backoffLine(dataMeta.provider_backoff),
     fundamentalsLine(dataMeta),
     auditLine(dataMeta),
+    unpricedTailLine(dataMeta),
     ...staleLines(signalMeta),
   ].filter((line): line is string => line !== '')
 }

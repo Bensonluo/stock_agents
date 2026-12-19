@@ -292,6 +292,22 @@ describe('cycleDataLines', () => {
     })
   })
 
+  describe('unpriced tail bars', () => {
+    it('states the bars left out after the price-limit line', () => {
+      expect(
+        lines({ unpriced_tail_bars: { names: 300, bars: 301, last: '2026-12-18' } })
+      ).toEqual([
+        'Unpriced tail bars: 301 bars in 300 names, as late as 2026-12-18, were left out; ' +
+          'the panel ends on the last bar that has a price.',
+      ])
+    })
+
+    it('says nothing while the load states none', () => {
+      expect(lines({ unpriced_tail_bars: null })).toEqual([])
+      expect(lines({ unpriced_tail_bars: { names: 2, bars: 1, last: '2026-12-18' } })).toEqual([])
+    })
+  })
+
   describe('the CN fundamentals', () => {
     it('counts the filings and the market caps against every name asked', () => {
       expect(lines({ fundamentals: DAY.fundamentals })).toEqual([

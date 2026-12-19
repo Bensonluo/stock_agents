@@ -15,7 +15,7 @@ from langgraph.graph import END, StateGraph
 from app.analysis.regime import decision_warnings, option_regime_warnings, regime_warnings
 from app.config import settings
 from app.react_agent.prompts import REASONING_SYSTEM_PROMPT
-from app.react_agent.state import ReActState, create_initial_react_state
+from app.react_agent.state import ReActState, create_initial_react_state, merge_dicts
 from app.research import synthesize
 from app.services.report_service import derive_recommendation
 from app.tools import get_all_tools, get_tool, register_all_tools
@@ -102,9 +102,12 @@ async def tool_execute_node(state: ReActState) -> dict[str, Any]:
 
     tool_result_messages: list[ToolMessage] = []
     tool_calls = last_message.tool_calls
-    tools_used = list(state.get("tools_used", []))
-    tool_call_history = list(state.get("tool_call_history", []))
-    errors = list(state.get("errors", []))
+    # Only what this turn adds. `tools_used`, `tool_call_history` and `errors`
+    # accumulate through a reducer that appends what the node returns, so a node
+    # that returned the list it had read would list the earlier turns twice.
+    tools_used: list[str] = []
+    tool_call_history: list[dict] = []
+    errors: list[dict] = []
 
     # Read-modify-write tool_results so we return the FULL dict and the
     # `merge_dicts` reducer doesn't lose prior tool results (and so the
@@ -631,6 +634,26 @@ def _extract_findings(messages: list) -> str:
     return "; ".join(findings[:3]) if findings else "No findings available."
 
 
+# Keys the graph's state accumulates by appending or merging what a node returns.
+# The agent's own copy of the state is kept apart from the graph's, so it folds
+# each node's update the same way; any other key is replaced.
+_MERGED_KEYS = frozenset(
+    {"messages", "agent_outputs", "errors", "tools_used", "tool_call_history", "tool_results"}
+)
+_UNSET = object()
+
+
+def _merged_value(state: dict[str, Any], key: str, value: Any) -> Any:
+    """Fold one key of a node's update into the agent's state, as the graph would."""
+    if key not in _MERGED_KEYS:
+        return value
+    if key == "tool_results":
+        return merge_dicts(state.get("tool_results"), value)
+    if isinstance(value, list):
+        return list(state.get(key) or []) + value
+    return value
+
+
 class ReActAgent:
     """ReAct autonomous agent for stock analysis."""
 
@@ -656,13 +679,10 @@ class ReActAgent:
         async for event in self.graph.astream(initial_state):
             for node_name, node_state in event.items():
                 if node_state is not None:
-                    # Merge state, but append messages instead of replacing
                     for key, value in node_state.items():
-                        if key == "messages" and isinstance(value, list):
-                            existing = final_state.get("messages", [])
-                            final_state["messages"] = existing + value
-                        else:
-                            final_state[key] = value
+                        merged = _merged_value(final_state, key, value)
+                        if merged is not _UNSET:
+                            final_state[key] = merged
                 if progress_callback:
                     await progress_callback(node_name, node_state or {})
 

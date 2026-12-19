@@ -12,6 +12,7 @@ import {
   type QuantCatalog,
 } from '@/lib/quant-api'
 import { parseSymbols } from './format'
+import { readSelectionBuffer } from '@/lib/selection-buffer'
 import { universeOptions, type UniverseOption } from './universe-options'
 
 export interface MandateFormState {
@@ -34,6 +35,7 @@ export interface MandateFormState {
   maxSectorWeight: string
   maxDrawdownKillSwitch: string
   turnoverDeadband: string
+  selectionBuffer: string
   // The capital fit, on or off: it has no setting of its own.
   fitTargetToCapital: boolean
 }
@@ -57,6 +59,7 @@ const EMPTY_MANDATE_FORM: Omit<MandateFormState, 'strategies'> = {
   maxSectorWeight: '0.40',
   maxDrawdownKillSwitch: '0.20',
   turnoverDeadband: '0.005',
+  selectionBuffer: '0',
   fitTargetToCapital: true,
 }
 
@@ -81,6 +84,8 @@ export function formFromMandate(mandate: PaperMandate | null, catalog: QuantCata
     maxSectorWeight: fieldText(mandate.max_sector_weight),
     maxDrawdownKillSwitch: fieldText(mandate.max_drawdown_kill_switch),
     turnoverDeadband: fieldText(mandate.turnover_deadband),
+    // A mandate stored before the field existed names none: the plain top-k.
+    selectionBuffer: fieldText(mandate.selection_buffer ?? 0),
     // A mandate stored before the rule existed carries no switch, and reads as the
     // desk's default.
     fitTargetToCapital: mandate.fit_target_to_capital ?? true,
@@ -116,6 +121,10 @@ function buildRequest(form: MandateFormState): PaperMandateRequest {
   const maxSectorWeight = numberField('Max sector weight', form.maxSectorWeight, true)
   const maxDrawdownKillSwitch = numberField('Drawdown kill switch', form.maxDrawdownKillSwitch, false)
   const turnoverDeadband = numberField('Turnover deadband', form.turnoverDeadband, false)
+  // The same reader the backtest form uses, so both refuse a value in the same words.
+  const buffer = readSelectionBuffer(form.selectionBuffer)
+  if (typeof buffer === 'string') throw new FormError(buffer)
+  const selectionBuffer = buffer
   if ((softDrawdown === null) !== (hardDrawdown === null)) {
     throw new FormError('Soft and hard drawdown are set together.')
   }
@@ -153,6 +162,7 @@ function buildRequest(form: MandateFormState): PaperMandateRequest {
     max_sector_weight: maxSectorWeight,
     max_drawdown_kill_switch: maxDrawdownKillSwitch,
     turnover_deadband: turnoverDeadband,
+    selection_buffer: selectionBuffer,
     fit_target_to_capital: form.fitTargetToCapital,
   }
 }

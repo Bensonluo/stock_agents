@@ -29,7 +29,7 @@ from app.quant.data.fundamentals import (
     align_market_caps_to_panel,
 )
 from app.quant.data.fundamentals_fetcher import fetch_cn_fundamentals_and_valuations
-from app.quant.data.history_cache import StoredHistoryFetcher
+from app.quant.data.history_cache import StoredHistoryFetcher, without_unpriced_tail
 from app.quant.data.panel import MarketKind, MarketPanel
 from app.quant.data.store import MarketDataStore, get_market_store
 from app.quant.data.universe import (
@@ -374,11 +374,19 @@ async def load_market_panel(
             if isinstance(stated, str) and stated.strip():
                 return sym, None, stated
             return sym, None, f"insufficient bars ({len(dates)} < {min_bars})"
-        return sym, payload, None
+        # A trailing bar with no close is not a bar the panel can price: it is left
+        # out here, the way the store leaves it out, and the meta states it.
+        history, left_out = without_unpriced_tail(payload)
+        if left_out:
+            unpriced_tail.append((sym, str(dates[-1]), left_out))
+        if len(history["dates"]) < min_bars:
+            return sym, None, f"insufficient bars ({len(history['dates'])} < {min_bars})"
+        return sym, history, None
 
     # The histories are what the back-off gates; the benchmark and the
     # fundamentals follow their own chains.
     backoff_before = provider_backoff_snapshot()
+    unpriced_tail: list[tuple[str, str, int]] = []
     results = await asyncio.gather(*(_fetch_one(sym) for sym in deduped_symbols))
     backoff_meta = _backoff_meta(backoff_before, provider_backoff_snapshot())
 
@@ -436,6 +444,12 @@ async def load_market_panel(
         meta["history_store"] = stored_history.stats()
     if backoff_meta:
         meta["provider_backoff"] = backoff_meta
+    if unpriced_tail:
+        meta["unpriced_tail_bars"] = {
+            "names": len({sym for sym, _, _ in unpriced_tail}),
+            "bars": sum(left_out for _, _, left_out in unpriced_tail),
+            "last": max(date for _, date, _ in unpriced_tail),
+        }
     # A bar outside its board's daily limit is stated, never repaired or dropped.
     bar_audit = audit_histories(histories)
     if bar_audit is not None:

@@ -106,6 +106,8 @@ class MultiStrategySchedule:
     sleeve_returns: pd.DataFrame
     sleeve_correlation: pd.DataFrame | None
     latest_inactive_sleeves: dict[str, str] = field(default_factory=dict)
+    # One row per rebalance date: the sleeves that named no target, and why
+    inactive_history: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -371,6 +373,7 @@ def run_multi_strategy_schedule(
     combined_rows: list[pd.Series] = []
     sleeve_w_rows: list[dict[str, float]] = []
     last_inactive_sleeves: dict[str, str] = {}
+    inactive_history: list[dict[str, str]] = []
 
     prev_combined: pd.Series | None = None
     prev_targets: dict[str, pd.Series] | None = None
@@ -414,6 +417,7 @@ def run_multi_strategy_schedule(
         sleeve_w_rows.append(res.sleeve_weights)
         raw_inactive = res.overlay_meta.get("inactive_sleeves")
         last_inactive_sleeves = dict(raw_inactive) if isinstance(raw_inactive, dict) else {}
+        inactive_history.append(dict(last_inactive_sleeves))
 
         prev_combined = res.combined_weights
         prev_targets = res.sleeve_targets
@@ -448,4 +452,5 @@ def run_multi_strategy_schedule(
         sleeve_returns=sleeve_ret_mat,
         sleeve_correlation=sleeve_corr,
         latest_inactive_sleeves=last_inactive_sleeves,
+        inactive_history=inactive_history,
     )

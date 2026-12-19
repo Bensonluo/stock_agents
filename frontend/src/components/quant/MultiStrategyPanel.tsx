@@ -26,12 +26,16 @@ import {
 } from '@/lib/run-rules'
 import { CapitalFitNote } from './CapitalFitNote'
 import { CashTargetNote } from './CashTargetNote'
+import { EndOfRunNote } from './EndOfRunNote'
+import { RebalanceNeighboursNote } from './RebalanceNeighboursNote'
+import { SleeveSignalNote } from './SleeveSignalNote'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { LotFitNote } from './LotFitNote'
 import { MinimumTradeNote } from './MinimumTradeNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
+import { UnpricedTailNote } from './UnpricedTailNote'
 import { RunRulesNote } from './RunRulesNote'
 import { SelectionBufferNote } from './SelectionBufferNote'
 import {
@@ -112,6 +116,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [minTrade, setMinTrade] = useState('0')
   const [cashBuffer, setCashBuffer] = useState('0')
   const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
+  const [rebalanceNeighbours, setRebalanceNeighbours] = useState(false)
   // The selection buffer in share terms; 0 is the plain top-k.
   const [selectionBuffer, setSelectionBuffer] = useState('0')
   const [loading, setLoading] = useState(false)
@@ -171,6 +176,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         cash_buffer_pct: numbers.orderRules.cashBuffer,
         fit_target_to_capital: fitTargetToCapital,
         selection_buffer: buffer,
+        ...(rebalanceNeighbours ? { rebalance_neighbours: true } : {}),
       })
       setResult(res)
     } catch (err) {
@@ -242,6 +248,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   }
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
+                  <option value="daily">Daily</option>
                   <option value="weekly">Weekly</option>
                   <option value="biweekly">Biweekly</option>
                   <option value="monthly">Monthly</option>
@@ -358,6 +365,22 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               hint={FIT_TARGET_HINT}
             />
 
+            <div className="space-y-1">
+              <label htmlFor="ms-neighbours" className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                <input
+                  id="ms-neighbours"
+                  type="checkbox"
+                  checked={rebalanceNeighbours}
+                  onChange={(event) => setRebalanceNeighbours(event.target.checked)}
+                />
+                Read the other rebalance frequencies too
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Runs the same backtest at the three other frequencies and shows each Sharpe beside this one.
+                It takes longer; the daily run is the slowest.
+              </p>
+            </div>
+
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium leading-none">
@@ -414,6 +437,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
+          <UnpricedTailNote tail={result.data_meta.unpriced_tail_bars} />
           <RunRulesNote rules={result.manifest.config} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
           <SelectionBufferNote selectionBuffer={result.selection_buffer} />
@@ -421,6 +445,8 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <CapitalFitNote capitalFit={result.capital_fit} manifest={result.manifest} />
           <MinimumTradeNote lotFit={result.lot_fit} />
           <CashTargetNote lotFit={result.lot_fit} />
+          <EndOfRunNote result={result} />
+          <RebalanceNeighboursNote result={result} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
               { label: 'Total Return', value: fmtPct(result.metrics.total_return, 2) },
@@ -493,6 +519,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                       </tbody>
                     </table>
                   </div>
+                  <SleeveSignalNote sleeves={result.sleeve_attribution.sleeves} />
                   <CorrelationMatrixTable
                     matrix={result.sleeve_attribution.correlation_matrix}
                     title="Sleeve Return Correlation"

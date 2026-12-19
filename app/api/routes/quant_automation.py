@@ -135,6 +135,8 @@ class PaperMandateRequest(BaseModel):
     turnover_deadband: float = Field(default=0.005, ge=0.0, le=0.25)
     # A mandate asks for the fit unless it turns it off.
     fit_target_to_capital: bool = Field(default=True)
+    # 0 is the plain top-k; the backtest request takes the same field.
+    selection_buffer: float = Field(default=0.0, ge=0.0, le=1.0)
 
     @model_validator(mode="before")
     @classmethod

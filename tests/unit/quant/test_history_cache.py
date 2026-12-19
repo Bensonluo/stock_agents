@@ -121,13 +121,13 @@ class TestSanitize:
     @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
     def test_a_non_finite_number_becomes_none_without_touching_the_input(self, value) -> None:
         payload = _bars(THURSDAY, FRIDAY)
-        payload["close"] = [10.5, value]
+        payload["close"] = [value, 10.5]  # not the last bar: that one is left out instead
 
         cleaned = sanitize_cn_history(payload, now=_cn(4, 16, 0))
 
         assert cleaned is not None
-        assert math.isnan(payload["close"][1]) or math.isinf(payload["close"][1])
-        assert cleaned["close"] == [10.5, None]
+        assert math.isnan(payload["close"][0]) or math.isinf(payload["close"][0])
+        assert cleaned["close"] == [None, 10.5]
         assert cleaned["amount"] == payload["amount"]
 
     @pytest.mark.parametrize(
@@ -177,17 +177,50 @@ class TestSanitize:
     def test_nothing_is_stored_when_the_forming_bar_was_the_only_bar(self) -> None:
         assert sanitize_cn_history(_bars(FRIDAY), now=_cn(4, 10, 0)) is None
 
-    def test_a_none_in_a_series_still_builds_a_panel(self) -> None:
+    def test_a_none_in_the_middle_of_a_series_still_builds_a_panel(self) -> None:
         days = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2026-10-01", periods=45)]
         payload = _bars(*days)
-        payload["close"] = payload["close"][:-1] + [float("nan")]
+        payload["close"] = payload["close"][:20] + [float("nan")] + payload["close"][21:]
 
         cleaned = sanitize_cn_history(payload, now=_cn(4, 16, 0))
 
         assert cleaned is not None
         panel = MarketPanel.from_symbol_histories({"600519": cleaned}, market="cn")
         assert panel.close["600519"].isna().sum() == 1
-        assert math.isnan(panel.close["600519"].iloc[-1])
+        assert math.isnan(panel.close["600519"].iloc[20])
+
+    @pytest.mark.parametrize("no_price", [None, True, float("nan"), 0.0, -1.0, float("inf")])
+    def test_a_trailing_bar_without_a_close_is_not_stored(self, no_price) -> None:
+        """A source can carry the settled day with a volume and no price: not a close."""
+        payload = _bars("2026-12-02", THURSDAY, FRIDAY)
+        payload["close"][-1] = no_price
+        payload["volume"][-1] = 2_400.0
+
+        cleaned = sanitize_cn_history(payload, now=_cn(4, 20, 0))
+
+        assert cleaned is not None
+        assert cleaned["dates"] == ["2026-12-02", THURSDAY]
+        for name in ("open", "high", "low", "close", "volume", "amount"):
+            assert len(cleaned[name]) == 2
+        # The caller's payload still has it.
+        assert payload["dates"][-1] == FRIDAY
+        assert payload["volume"][-1] == 2_400.0
+
+    def test_every_trailing_bar_without_a_close_is_left_out_until_one_has_it(self) -> None:
+        payload = _bars(THURSDAY, FRIDAY, "2026-12-08")
+        payload["close"][2] = None
+        payload["close"][1] = float("nan")
+
+        cleaned = sanitize_cn_history(payload, now=_cn(9, 16, 0))
+
+        assert cleaned is not None
+        assert cleaned["dates"] == [THURSDAY]
+
+    def test_nothing_is_stored_when_no_bar_has_a_close(self) -> None:
+        payload = _bars(THURSDAY, FRIDAY)
+        payload["close"] = [None, None]
+
+        assert sanitize_cn_history(payload, now=_cn(4, 20, 0)) is None
 
 
 class _Clock:
@@ -281,6 +314,50 @@ class TestStoredHistoryFetcher:
         assert lagging["dates"] == [THURSDAY]
         assert complete["dates"] == [THURSDAY, FRIDAY]
         assert len(network.calls) == 2
+
+    @pytest.mark.asyncio
+    async def test_a_settled_day_answered_without_its_price_is_asked_for_again(
+        self, tmp_path: Path
+    ) -> None:
+        """Fetched at 16:00 with the day's bar but no price: the close is still missing."""
+        unpriced = _bars(THURSDAY, FRIDAY)
+        unpriced["close"][-1] = float("nan")
+        priced = _bars(THURSDAY, FRIDAY)
+        network = _Network(payloads=[unpriced, priced])
+        clock = _Clock(_cn(4, 16, 0))
+        fetcher = StoredHistoryFetcher(
+            store=MarketDataStore(tmp_path / "market.db"), fetch=network, clock=clock
+        )
+
+        first = await fetcher("600519", "2y")
+        clock.now = _cn(4, 20, 0)
+        second = await fetcher("600519", "2y")
+
+        # The caller receives what the source said, each time.
+        assert math.isnan(first["close"][-1])
+        assert second["close"] == [10.5, 10.5]
+        assert len(network.calls) == 2
+        assert fetcher.stats() == {"cached": 0, "fetched": 2, "stored": 2}
+
+    @pytest.mark.asyncio
+    async def test_a_payload_stored_before_the_rule_is_not_read_as_the_close(
+        self, tmp_path: Path
+    ) -> None:
+        """A row written with a price-less last bar holds no close, however recent."""
+        store = MarketDataStore(tmp_path / "market.db")
+        stale = _bars(THURSDAY, FRIDAY)
+        stale["close"][-1] = None
+        await store.put("bars/2y/600519", stale, now=_cn(4, 16, 0))
+        network = _Network()
+        fetcher = StoredHistoryFetcher(store=store, fetch=network, clock=_Clock(_cn(4, 18, 0)))
+
+        answered = await fetcher("600519", "2y")
+
+        assert answered["close"] == [10.5, 11.0]
+        assert network.calls == [("600519", "2y")]
+        stored = await store.get("bars/2y/600519")
+        assert stored is not None
+        assert stored.payload["dates"] == [THURSDAY, FRIDAY]
 
     @pytest.mark.asyncio
     async def test_a_failure_is_returned_and_never_stored(self, tmp_path: Path) -> None:

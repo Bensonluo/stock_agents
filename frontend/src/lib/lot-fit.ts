@@ -45,6 +45,9 @@ export interface LotFitSummary {
   // Averages of what the minimum trade amount kept out, written with a reading's three.
   avg_below_min_names?: number
   avg_below_min_weight?: number
+  // Rebalances at which every sleeve was short of the history its strategy needs,
+  // so that the target was cash alone. Written when there was at least one.
+  warmup_rebalances?: number
   capital_fit_share_max: number
   last: LotFitLast | null
 }
@@ -173,6 +176,7 @@ export function readLotFit(raw: unknown): LotFitSummary | null {
   const minimum = readGroup(raw, MINIMUM_AVERAGES)
   const { fit_share, first_target_date, last } = raw
   if (amounts === null || minimum === null) return null
+  if (!isWarmup(raw.warmup_rebalances, amounts.idle_rebalances)) return null
   if (!isFitShare(fit_share)) return null
   if (first_target_date !== null && typeof first_target_date !== 'string') return null
   const lastRow = readLast(last)
@@ -190,6 +194,7 @@ export function readLotFit(raw: unknown): LotFitSummary | null {
     avg_below_lot_names: amounts.avg_below_lot_names,
     avg_below_lot_weight: amounts.avg_below_lot_weight,
     ...minimum,
+    ...(typeof raw.warmup_rebalances === 'number' ? { warmup_rebalances: raw.warmup_rebalances } : {}),
     capital_fit_share_max: amounts.capital_fit_share_max,
     last: lastRow,
   }
@@ -354,16 +359,34 @@ function statedMinimum(fit: PaperLotFit | null): MinimumReading | null {
   return { min_trade_notional, below_min_names, below_min_weight }
 }
 
+/**
+ * A warm-up count is a whole number from 0 to one past the idle count: the backend counts
+ * it on signal dates and the idle count on executed rebalances, and a last signal date
+ * without a next bar is counted by the one and not by the other. A result that states
+ * none is read as none.
+ */
+function isWarmup(value: unknown, idle: number): boolean {
+  if (value === undefined) return true
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= idle + 1
+}
+
 /** The lines of the all-cash note, empty when every rebalance had a target. */
 export function cashTargetLines(summary: LotFitSummary): string[] {
   const idle = summary.idle_rebalances
   if (idle <= 0) return []
   const first = summary.first_target_date
+  const warmup = summary.warmup_rebalances ?? 0
+  const warming =
+    warmup >= idle
+      ? ' At each of them every sleeve was still warming up: a strategy names no target until it has the history it needs.'
+      : warmup > 0
+        ? ` At ${warmup} of them every sleeve was still warming up: a strategy names no target until it has the history it needs.`
+        : ''
   return [
     `All-cash Targets · ${idle} of ${count(summary.rebalances, 'rebalance')}`,
     first === null
       ? 'No name carried a target weight at any rebalance, so nothing was bought.'
-      : `No name carried a target weight at those rebalances, so nothing was bought. The first rebalance with a target for positions was executed on ${first}.`,
+      : `No name carried a target weight at those rebalances, so nothing was bought.${warming} The first rebalance with a target for positions was executed on ${first}.`,
   ]
 }
 

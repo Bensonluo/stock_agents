@@ -179,3 +179,25 @@ def lot_fit_summary(rows: Sequence[tuple[str, LotFit]]) -> dict[str, Any]:
         "capital_fit_share_max": round(max(fit.capital_fit_share for fit in fits), 2),
         "last": {"date": last_date, **last.as_dict()},
     }
+
+
+# The reason a sleeve gives while the history it was handed is shorter than
+# its strategy needs before it names a target.
+WARMUP_REASON = "insufficient_history"
+
+
+def count_warmup_rebalances(inactive: Sequence[Mapping[str, str]], sleeves: Sequence[str]) -> int:
+    """Count the rebalances at which every sleeve was short of history.
+
+    Each item is one rebalance: the sleeves that named no target and the reason
+    each gave. A rebalance counts when every name in ``sleeves`` is in the row
+    with the warm-up reason: the book was then all cash because of it. A
+    rebalance at which a shorter history kept out some sleeves while others
+    named a target does not count.
+    """
+    wanted = set(sleeves)
+    return sum(
+        1
+        for row in inactive
+        if wanted and set(row) == wanted and all(reason == WARMUP_REASON for reason in row.values())
+    )

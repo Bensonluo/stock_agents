@@ -78,8 +78,9 @@ def _capture_walk_forward(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Replace the walk-forward run with a capture of the backtest config it is handed."""
     captured: dict[str, Any] = {}
 
-    def _fake(panel, candidates, *, wf_config=None, bt_config=None):
+    def _fake(panel, candidates, *, wf_config=None, bt_config=None, estimate_pbo=False):
         captured["config"] = bt_config
+        captured["estimate_pbo"] = estimate_pbo
         return PurgedWalkForwardResult(
             folds=[],
             oos_equity=pd.Series(dtype=float),
@@ -204,6 +205,9 @@ class TestTheRulesReachTheBacktestConfig:
             initial_cash=1_000_000.0, impact_coeff=0.25
         )
         assert response["rules"] == NO_RULES
+        # Not asked for, the overfitting reading is not run and the response says so.
+        assert captured["estimate_pbo"] is False
+        assert response["pbo"] is None
 
     def test_a_service_call_with_the_rules_hands_them_over(self, monkeypatch):
         captured = _capture_walk_forward(monkeypatch)

@@ -312,6 +312,7 @@ async def _apply_rebalance(
         rebalance_freq=cast(RebalanceFreq, mandate.rebalance_freq),
         max_single_weight=mandate.max_single_weight,
         max_sector_weight=mandate.max_sector_weight,
+        selection_buffer=mandate.selection_buffer,
     )
 
     # Portfolio-level drawdown de-risking at execution prices, as the engine applies it.

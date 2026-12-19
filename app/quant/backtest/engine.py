@@ -38,7 +38,12 @@ from app.quant.portfolio.capital_fit import (
     capital_fit_summary,
     fit_target_to_capital,
 )
-from app.quant.portfolio.lot_fit import LotFit, lot_fit, lot_fit_summary
+from app.quant.portfolio.lot_fit import (
+    LotFit,
+    count_warmup_rebalances,
+    lot_fit,
+    lot_fit_summary,
+)
 from app.quant.portfolio.risk_overlay import apply_turnover_deadband, drawdown_risk_scale
 from app.quant.portfolio.trade_rules import (
     cap_gross,
@@ -114,6 +119,8 @@ class PortfolioBacktestResult:
     equity_curve: pd.Series
     daily_returns: pd.Series
     cash_series: pd.Series
+    # The book as marked at each close. Not the target: weights drift between
+    # rebalances and whole lots keep part of a target out.
     weights_history: pd.DataFrame
     turnover_series: pd.Series
     trades: list[dict[str, Any]]
@@ -128,6 +135,9 @@ class PortfolioBacktestResult:
     lot_fit: dict[str, Any] = field(default_factory=dict)
     # What fitting each target to its equity kept, in the runs that asked for it
     capital_fit: dict[str, Any] = field(default_factory=dict)
+    # The last row of the strategy schedule: the target the run ends on, before
+    # the order rules. None for a run built without a schedule.
+    latest_target: pd.Series | None = None
 
 
 def _resolve_defaults(
@@ -654,8 +664,15 @@ def backtest_multi_strategy(
         },
     )
     sleeve_attr = compute_sleeve_attribution(
-        ms.sleeve_returns, ms.sleeve_weights_history, base.daily_returns
+        ms.sleeve_returns,
+        ms.sleeve_weights_history,
+        base.daily_returns,
+        inactive_history=ms.inactive_history,
     )
+    lot_fit_readout = dict(base.lot_fit)
+    warmup = count_warmup_rebalances(ms.inactive_history, list(ms.sleeve_weights_history.columns))
+    if warmup > 0:
+        lot_fit_readout["warmup_rebalances"] = warmup
     return PortfolioBacktestResult(
         equity_curve=base.equity_curve,
         daily_returns=base.daily_returns,
@@ -670,6 +687,7 @@ def backtest_multi_strategy(
         sleeve_weights_history=ms.sleeve_weights_history,
         sleeve_returns=ms.sleeve_returns,
         sleeve_attribution=sleeve_attr,
-        lot_fit=base.lot_fit,
+        lot_fit=lot_fit_readout,
         capital_fit=base.capital_fit,
+        latest_target=ms.combined_weights.iloc[-1].fillna(0.0),
     )

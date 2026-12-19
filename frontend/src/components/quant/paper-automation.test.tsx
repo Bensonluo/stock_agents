@@ -110,6 +110,7 @@ const savedMandate: PaperMandate = {
   max_drawdown_kill_switch: 0.2,
   turnover_deadband: 0.005,
   fit_target_to_capital: true,
+  selection_buffer: 0,
 }
 
 function detailWith(mandate: PaperMandate | null): OMSAccountDetail {

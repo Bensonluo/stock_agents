@@ -10,7 +10,7 @@ after multiple-testing selection bias.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -24,6 +24,7 @@ from app.quant.backtest.engine import (
     backtest_multi_strategy,
     backtest_strategy,
 )
+from app.quant.backtest.pbo import probability_of_backtest_overfitting
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.strategies.allocator import MultiStrategyAllocator
 from app.quant.strategies.base import Strategy
@@ -75,6 +76,11 @@ class PurgedWalkForwardResult:
     configs_tested: int
     deflated_sharpe: dict[str, Any] | None
     is_vs_oos_degradation: float | None
+    # Per fold, every candidate's Sharpe over the fold's out-of-sample window; empty
+    # unless the run was asked to estimate the probability of backtest overfitting.
+    candidate_test_sharpes: list[dict[str, float | None]] = field(default_factory=list)
+    # The probability of backtest overfitting read off the matrix above.
+    pbo: dict[str, Any] | None = None
 
 
 def generate_purged_splits(
@@ -138,8 +144,15 @@ def run_purged_walk_forward(
     *,
     wf_config: PurgedWalkForwardConfig | None = None,
     bt_config: PortfolioBacktestConfig | None = None,
+    estimate_pbo: bool = False,
 ) -> PurgedWalkForwardResult:
-    """Run purged walk-forward model selection and stitch strictly OOS returns."""
+    """Run purged walk-forward model selection and stitch strictly OOS returns.
+
+    ``estimate_pbo`` also runs every candidate, not only the fold's winner, on the
+    causal panel through the fold's end and reads the probability of backtest
+    overfitting off their out-of-sample Sharpes (one row per fold). It costs one
+    more backtest per candidate per fold; off, the run is the one it was.
+    """
     if not candidates:
         raise ValueError("At least one candidate strategy factory is required")
 
@@ -158,6 +171,7 @@ def run_purged_walk_forward(
     trial_sharpes: list[float] = []
     oos_chunks: list[pd.Series] = []
     winner_train_sharpes: list[float] = []
+    candidate_test_sharpes: list[dict[str, float | None]] = []
 
     for sp in splits:
         # Train panel physically stops at `train_end - 1` (zero test-period visibility)
@@ -191,8 +205,21 @@ def run_purged_walk_forward(
         # Evaluate ONLY the train-selected winner on causal panel through `test_end - 1`,
         # then slice strictly the out-of-sample window `[test_start, test_end)`
         eval_panel = panel.slice_until(dates[sp.test_end - 1])
-        oos_full = _eval_candidate(eval_panel, candidates[best_name], wf_cfg.rebalance_freq, bt_cfg)
-        oos_slice = oos_full.daily_returns.iloc[sp.test_start : sp.test_end]
+        fold_sharpes: dict[str, float | None] = {}
+        oos_slices: dict[str, pd.Series] = {}
+        # The winner always runs; the others only when the overfitting reading is asked for.
+        oos_names = sorted_names if estimate_pbo else [best_name]
+        for name in oos_names:
+            full = _eval_candidate(eval_panel, candidates[name], wf_cfg.rebalance_freq, bt_cfg)
+            oos_slices[name] = full.daily_returns.iloc[sp.test_start : sp.test_end]
+            fold_equity = bt_cfg.initial_cash * (1.0 + oos_slices[name]).cumprod()
+            fold_sharpes[name] = compute_metrics(fold_equity, initial_cash=bt_cfg.initial_cash).get(
+                "sharpe"
+            )
+        if estimate_pbo:
+            candidate_test_sharpes.append(fold_sharpes)
+
+        oos_slice = oos_slices[best_name]
         oos_chunks.append(oos_slice)
 
         fold_equity = bt_cfg.initial_cash * (1.0 + oos_slice).cumprod()
@@ -250,4 +277,34 @@ def run_purged_walk_forward(
         configs_tested=len(sorted_names),
         deflated_sharpe=dsr,
         is_vs_oos_degradation=degradation,
+        candidate_test_sharpes=candidate_test_sharpes,
+        pbo=_fold_matrix_reading(candidate_test_sharpes),
     )
+
+
+def _fold_matrix_reading(
+    candidate_test_sharpes: list[dict[str, float | None]],
+) -> dict[str, Any] | None:
+    """The probability of backtest overfitting off the folds' candidate Sharpes.
+
+    A window in which a candidate had no Sharpe (it never traded, so its return
+    never varied) reads 0: it is a result of the window, not a missing one.
+    """
+    if not candidate_test_sharpes:
+        return None
+    names = sorted(candidate_test_sharpes[0])
+    matrix = np.array(
+        [
+            [
+                (
+                    float(row.get(name))
+                    if isinstance(row.get(name), int | float) and np.isfinite(row.get(name))
+                    else 0.0
+                )
+                for name in names
+            ]
+            for row in candidate_test_sharpes
+        ],
+        dtype=float,
+    )
+    return probability_of_backtest_overfitting(matrix)

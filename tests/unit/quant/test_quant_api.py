@@ -193,8 +193,14 @@ class TestQuantResearchEndpoints:
             "capital_fit_share_max",
             "fit_share",
             "last",
-        }
+        } | {"warmup_rebalances"}
         assert body["lot_fit"]["rebalances"] >= 1
+        # The strategies sit out their first rebalances for want of history
+        assert body["lot_fit"]["warmup_rebalances"] >= 1
+        for sleeve in body["sleeve_attribution"]["sleeves"].values():
+            assert sleeve["rebalances_without_signal"] >= 1
+            assert sleeve["inactive_reasons"]["insufficient_history"] >= 1
+            assert isinstance(sleeve["first_signal_date"], str)
 
     def test_purged_walkforward_endpoint_returns_folds_oos_metrics_and_dsr(self, quant_client):
         resp = quant_client.post(

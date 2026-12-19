@@ -24,6 +24,7 @@ from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.data.universe import INDEX_UNIVERSES, MEMBERSHIP_CAVEAT, MEMBERSHIP_POINT_IN_TIME
 from app.quant.factors.evaluation import evaluate_factor, factor_correlation_matrix
 from app.quant.factors.library import DEFAULT_REGISTRY, compute_factors
+from app.quant.factors.multiple_testing import multiple_testing_reading
 from app.quant.factors.preprocess import DEFAULT_MIN_GROUP_SIZE, sector_neutralization_summary
 from app.quant.portfolio.capital_fit import DEFAULT_MAX_WEIGHT
 from app.quant.strategies.allocator import (
@@ -381,6 +382,10 @@ def evaluate_factors_on_panel(
             "rebalance_freq": raw["rebalance_freq"],
             "evaluated_dates": raw["evaluated_dates"],
             "mean_coverage": raw["mean_coverage"],
+            # The bars the factor needs before it has a value, beside the bars the
+            # window held: past the second, its rows read no IC and say why.
+            "min_bars": DEFAULT_REGISTRY.get(name).min_bars,
+            "window_bars": int(len(panel.dates)),
             "turnover": raw["turnover"],
             "horizons": {str(h): payload for h, payload in raw["by_horizon"].items()},
         }
@@ -392,8 +397,48 @@ def evaluate_factors_on_panel(
             "tearsheets": tearsheets,
             "correlation_matrix": corr_df,
             "sector_neutralization": sector_summary,
+            "multiple_testing": multiple_testing_reading(tearsheets),
         }
     )
+
+
+REBALANCE_FREQUENCIES: tuple[RebalanceFreq, ...] = ("daily", "weekly", "biweekly", "monthly")
+
+
+def rebalance_neighbours_reading(
+    panel: MarketPanel,
+    *,
+    allocator: MultiStrategyAllocator,
+    config: PortfolioBacktestConfig,
+    run_freq: RebalanceFreq,
+    metrics: dict[str, Any],
+) -> dict[str, Any]:
+    """Read one run at every rebalance frequency, the one it was asked for first.
+
+    The asked-for row comes from the run itself and is not run again; the other
+    three are the same panel, strategies, allocator and order rules at another
+    frequency. Each row carries a Sharpe ratio and a total return, nothing more.
+    """
+    rows: list[dict[str, Any]] = [
+        {
+            "rebalance_freq": run_freq,
+            "sharpe": metrics.get("sharpe"),
+            "total_return": metrics.get("total_return"),
+        }
+    ]
+    for freq in REBALANCE_FREQUENCIES:
+        if freq == run_freq:
+            continue
+        other = backtest_multi_strategy(panel, allocator, rebalance_freq=freq, config=config)
+        other_metrics = other.metrics
+        rows.append(
+            {
+                "rebalance_freq": freq,
+                "sharpe": other_metrics.get("sharpe"),
+                "total_return": other_metrics.get("total_return"),
+            }
+        )
+    return {"run": run_freq, "rows": rows}
 
 
 def run_backtest_on_panel(
@@ -415,6 +460,7 @@ def run_backtest_on_panel(
     cash_buffer_pct: float = 0.0,
     fit_target_to_capital: bool = False,
     selection_buffer: float = 0.0,
+    rebalance_neighbours: bool = False,
 ) -> dict[str, Any]:
     """Run causal multi-strategy backtest and format a bounded JSON response.
 
@@ -428,6 +474,10 @@ def run_backtest_on_panel(
     ``fit_target_to_capital`` fits each target to the equity that has to hold
     it before any order is drawn, and the fitted book keeps to the request's
     own ``max_single_weight``. It is off by default too.
+
+    ``rebalance_neighbours`` reads the same run at the other three rebalance
+    frequencies, so a result can be told from a lucky frequency. It is off by
+    default: the reading costs three more backtests, and a daily one is the slowest.
     """
     allocator = build_allocator(
         strategy_ids,
@@ -450,6 +500,17 @@ def run_backtest_on_panel(
         fit_max_weight=max_single_weight,
     )
     res = backtest_multi_strategy(panel, allocator, rebalance_freq=rebalance_freq, config=bt_cfg)
+    neighbours = (
+        rebalance_neighbours_reading(
+            panel,
+            allocator=allocator,
+            config=bt_cfg,
+            run_freq=rebalance_freq,
+            metrics=res.metrics,
+        )
+        if rebalance_neighbours
+        else None
+    )
 
     # Compute drawdown & normalized benchmark series for UI charting
     eq = res.equity_curve
@@ -484,6 +545,26 @@ def run_backtest_on_panel(
         if np.isfinite(w) and abs(float(w)) > 1e-6
     }
 
+    # The target the run ends on: the schedule's last row, the one a paper desk's
+    # live signal reads for the same panel, strategies and buffer. `latest_weights`
+    # above is the book as marked at the last close, after drift and whole lots.
+    latest_target: dict[str, float] = {}
+    # Whether the run had a bar left to trade the last target on. A schedule's last
+    # row is usually the panel's last bar, so the book the run ends on is the one the
+    # rebalance before built; a paper desk's live signal reads that last row.
+    latest_target_date: str | None = None
+    latest_target_executed: bool | None = None
+    if res.latest_target is not None:
+        target_date = pd.Timestamp(res.latest_target.name)
+        if not pd.isna(target_date):
+            latest_target_date = target_date.strftime("%Y-%m-%d")
+            latest_target_executed = bool(target_date < panel.dates[-1])
+        latest_target = {
+            str(sym): round(float(w), 6)
+            for sym, w in res.latest_target.items()
+            if np.isfinite(w) and float(w) > 1e-6
+        }
+
     sleeve_weight_points: list[dict[str, Any]] = []
     if res.sleeve_weights_history is not None and not res.sleeve_weights_history.empty:
         for dt, row in res.sleeve_weights_history.iterrows():
@@ -516,6 +597,9 @@ def run_backtest_on_panel(
             "sleeve_attribution": res.sleeve_attribution,
             "sleeve_weights_history": sleeve_weight_points,
             "latest_weights": latest_weights,
+            "latest_target": latest_target,
+            "latest_target_date": latest_target_date,
+            "latest_target_executed": latest_target_executed,
             "trades": res.trades[-200:],
             "trades_total": len(res.trades),
             "blocked_orders": res.blocked_orders[-100:],
@@ -524,6 +608,7 @@ def run_backtest_on_panel(
             "sector_neutralization": sector_summary,
             "lot_fit": res.lot_fit,
             "capital_fit": res.capital_fit,
+            **({"rebalance_neighbours": neighbours} if neighbours is not None else {}),
         }
     )
 
@@ -602,8 +687,13 @@ def run_walkforward_on_panel(
     cash_buffer_pct: float = 0.0,
     fit_target_to_capital: bool = False,
     fit_max_weight: float = DEFAULT_MAX_WEIGHT,
+    estimate_pbo: bool = False,
 ) -> dict[str, Any]:
     """Execute purged & embargoed walk-forward selection and return OOS diagnostics + DSR.
+
+    ``estimate_pbo`` also runs every candidate out of sample in every fold and
+    states the probability of backtest overfitting as ``pbo``; a run that does
+    not ask for it carries ``None`` and costs what it did.
 
     ``turnover_deadband``, ``min_trade_notional`` and ``cash_buffer_pct`` are the
     three order rules a paper account trades under, and ``fit_target_to_capital``
@@ -637,7 +727,9 @@ def run_walkforward_on_panel(
         fit_target_to_capital=fit_target_to_capital,
         fit_max_weight=fit_max_weight,
     )
-    res = run_purged_walk_forward(panel, factories, wf_config=wf_cfg, bt_config=bt_cfg)
+    res = run_purged_walk_forward(
+        panel, factories, wf_config=wf_cfg, bt_config=bt_cfg, estimate_pbo=estimate_pbo
+    )
 
     oos_points = [
         {
@@ -657,6 +749,9 @@ def run_walkforward_on_panel(
             "deflated_sharpe": res.deflated_sharpe,
             "is_vs_oos_degradation": res.is_vs_oos_degradation,
             "rules": _order_rules(bt_cfg),
+            # The cadence every fold ran at; a result read on its own says which one it was.
+            "rebalance_freq": rebalance_freq,
+            "pbo": res.pbo,
         }
     )
 
@@ -671,8 +766,15 @@ def compute_live_target_weights(
     rebalance_freq: RebalanceFreq = "monthly",
     max_single_weight: float = 0.25,
     max_sector_weight: float | None = 0.40,
+    selection_buffer: float = 0.0,
 ) -> tuple[dict[str, float], dict[str, float], dict[str, float], dict[str, float], dict[str, Any]]:
-    """Generate latest point-in-time target weights and market inputs for PaperOMS."""
+    """Generate latest point-in-time target weights and market inputs for PaperOMS.
+
+    ``selection_buffer`` is the one a backtest request takes. The target is the
+    last row of the schedule a backtest runs, so a buffered sleeve reads the names
+    it held at the rebalance before, as it does in a backtest; the allocation
+    metadata states the buffer when it is on.
+    """
     allocator = build_allocator(
         strategy_ids,
         allocation_method=allocation_method,
@@ -680,6 +782,7 @@ def compute_live_target_weights(
         target_vol=target_vol,
         max_single_weight=max_single_weight,
         max_sector_weight=max_sector_weight,
+        selection_buffer=selection_buffer,
     )
     sched = run_multi_strategy_schedule(allocator, panel, rebalance_freq=rebalance_freq)
     latest_weights_series = sched.combined_weights.iloc[-1].fillna(0.0)
@@ -716,6 +819,12 @@ def compute_live_target_weights(
     }
     if sched.latest_inactive_sleeves:
         alloc_meta["inactive_sleeves"] = dict(sched.latest_inactive_sleeves)
+    buffered = [s.name for s in allocator.strategies if getattr(s, "selection_buffer", 0.0) > 0]
+    if selection_buffer > 0 and buffered:
+        alloc_meta["selection_buffer"] = {
+            "buffer": selection_buffer,
+            "strategies": buffered,
+        }
     return (
         target_weights,
         prices,

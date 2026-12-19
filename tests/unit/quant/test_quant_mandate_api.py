@@ -10,7 +10,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes.quant import get_quant_ledger
+import app.api.routes.quant as quant_routes
+from app.api.routes.quant import get_panel_loader, get_quant_ledger
 from app.api.routes.quant_automation import PaperMandateRequest, _mandate_market
 from app.main import app
 from app.quant.execution.ledger import QuantLedger
@@ -53,6 +54,7 @@ class TestMandateEndpoint:
             "strategies": ["Cross_Sectional", "defensive"],
             "rebalance_freq": "weekly",
             "turnover_deadband": 0.01,
+            "selection_buffer": 0.5,
         }
 
         put = client.put(url, json=payload)
@@ -62,6 +64,7 @@ class TestMandateEndpoint:
         assert mandate["strategies"] == ["cross_sectional", "defensive"]
         assert mandate["rebalance_freq"] == "weekly"
         assert mandate["turnover_deadband"] == 0.01
+        assert mandate["selection_buffer"] == 0.5
         assert mandate["allocation_method"] == "risk_parity"
         assert mandate["enabled"] is True
 
@@ -91,6 +94,8 @@ class TestMandateEndpoint:
             {"soft_drawdown": None},  # only one of the drawdown pair
             {"soft_drawdown": 0.20, "hard_drawdown": 0.10},  # hard must exceed soft
             {"max_single_weight": 0.0},
+            {"selection_buffer": 1.5},
+            {"selection_buffer": -0.1},
             {"unexpected": True},
         ]
         for override in rejected:
@@ -139,3 +144,79 @@ class TestMandateEndpoint:
 
         with pytest.raises(ValueError, match="Unknown universe 'retired_universe'"):
             _mandate_market(unvalidated)
+
+
+class TestManualRebalanceSelectionBuffer:
+    """A manual live-signal rebalance takes the buffer a backtest request takes."""
+
+    @staticmethod
+    def _arm(monkeypatch):
+        class _Panel:
+            symbols: list[str] = []
+            sectors: dict[str, str] = {}
+
+        async def _loader(**kwargs):
+            return _Panel(), {}
+
+        asked: list[dict[str, object]] = []
+
+        def _signal(panel, **kwargs):
+            asked.append(kwargs)
+            return {}, {}, {}, {}, {}
+
+        app.dependency_overrides[get_panel_loader] = lambda: _loader
+        monkeypatch.setattr(quant_routes, "compute_live_target_weights", _signal)
+        return asked
+
+    def test_a_manual_rebalance_hands_its_buffer_to_the_signal(self, client, monkeypatch):
+        _create_account(client)
+        asked = self._arm(monkeypatch)
+        try:
+            response = client.post(
+                f"{ACCOUNT_URL}/rebalance",
+                json={
+                    "rebalance_id": "reb-buffer",
+                    "universe": "us_core_leaders",
+                    "strategies": ["cross_sectional"],
+                    "selection_buffer": 0.5,
+                    "fit_target_to_capital": False,
+                },
+            )
+        finally:
+            app.dependency_overrides.pop(get_panel_loader, None)
+
+        assert response.status_code == 200, response.text
+        assert [call.get("selection_buffer") for call in asked] == [0.5]
+
+    def test_a_manual_rebalance_that_names_no_buffer_sends_none(self, client, monkeypatch):
+        _create_account(client)
+        asked = self._arm(monkeypatch)
+        try:
+            response = client.post(
+                f"{ACCOUNT_URL}/rebalance",
+                json={
+                    "rebalance_id": "reb-plain",
+                    "universe": "us_core_leaders",
+                    "strategies": ["cross_sectional"],
+                    "fit_target_to_capital": False,
+                },
+            )
+        finally:
+            app.dependency_overrides.pop(get_panel_loader, None)
+
+        assert response.status_code == 200, response.text
+        assert [call.get("selection_buffer") for call in asked] == [0.0]
+
+    def test_a_manual_rebalance_refuses_a_buffer_outside_0_to_1(self, client):
+        _create_account(client)
+        response = client.post(
+            f"{ACCOUNT_URL}/rebalance",
+            json={
+                "rebalance_id": "reb-bad",
+                "universe": "us_core_leaders",
+                "strategies": ["cross_sectional"],
+                "selection_buffer": 1.5,
+            },
+        )
+
+        assert response.status_code == 422

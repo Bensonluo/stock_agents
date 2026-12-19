@@ -29,7 +29,11 @@ import { MAX_WALKFORWARD_CANDIDATES, expandCandidates, readBufferList } from '@/
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
+import { UnpricedTailNote } from './UnpricedTailNote'
 import { RunRulesNote } from './RunRulesNote'
+import { WalkForwardCadenceNote } from './WalkForwardCadenceNote'
+import { PboNote } from './PboNote'
+import { sr0HurdleLabel } from '@/lib/walkforward-readout'
 import { UniverseSelect } from './UniverseSelect'
 import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtNum, fmtPct } from './format'
@@ -112,8 +116,10 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const [minTrade, setMinTrade] = useState('0')
   const [cashBuffer, setCashBuffer] = useState('0')
   const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
+  const [rebalanceFreq, setRebalanceFreq] = useState<'daily' | 'weekly' | 'biweekly' | 'monthly'>('monthly')
   // The most one kept name may hold under the fit: the engine's own cap, 25 % of the equity.
   const [fitCap, setFitCap] = useState('0.25')
+  const [estimatePbo, setEstimatePbo] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<WalkForwardResponse | null>(null)
@@ -187,13 +193,14 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         purge_bars: purge,
         embargo_bars: embargo,
         expanding,
-        rebalance_freq: 'monthly',
+        rebalance_freq: rebalanceFreq,
         initial_cash: numbers.cash,
         impact_coeff: numbers.impact,
         turnover_deadband: numbers.orderRules.turnoverDeadband,
         min_trade_notional: numbers.orderRules.minTrade,
         cash_buffer_pct: numbers.orderRules.cashBuffer,
         fit_target_to_capital: fitTargetToCapital,
+        estimate_pbo: estimatePbo,
         ...(numbers.fitMaxWeight === null ? {} : { fit_max_weight: numbers.fitMaxWeight }),
       })
       setResult(res)
@@ -220,7 +227,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleRun} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-7 gap-4">
               <div className="md:col-span-2">
                 <UniverseSelect
                   id="wf-universe"
@@ -246,6 +253,22 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               <div className="space-y-1.5">
                 <Label htmlFor="wf-embargo">Embargo Bars</Label>
                 <Input id="wf-embargo" type="number" min={SPLIT_BOUNDS.embargo.min} max={SPLIT_BOUNDS.embargo.max} value={embargoBars} onChange={(e) => setEmbargoBars(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wf-freq">Rebalance Cadence</Label>
+                <select
+                  id="wf-freq"
+                  value={rebalanceFreq}
+                  onChange={(e) =>
+                    setRebalanceFreq(e.target.value as 'daily' | 'weekly' | 'biweekly' | 'monthly')
+                  }
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="biweekly">Biweekly</option>
+                  <option value="monthly">Monthly</option>
+                </select>
               </div>
             </div>
 
@@ -325,6 +348,22 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               </p>
             </div>
 
+            <div className="space-y-1">
+              <label htmlFor="wf-pbo" className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                <input
+                  id="wf-pbo"
+                  type="checkbox"
+                  checked={estimatePbo}
+                  onChange={(event) => setEstimatePbo(event.target.checked)}
+                />
+                Estimate the probability of backtest overfitting
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Runs every candidate out of sample in every fold, not only the one each fold
+                selected, so the run takes longer. The reading rests on one block per fold.
+              </p>
+            </div>
+
             <FitTargetCheckbox
               id="wf-fit"
               checked={fitTargetToCapital}
@@ -394,7 +433,10 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
+          <UnpricedTailNote tail={result.data_meta.unpriced_tail_bars} />
           <RunRulesNote rules={result.rules} />
+          <WalkForwardCadenceNote result={result} />
+          <PboNote result={result} />
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               { label: 'OOS Return', value: fmtPct(result.oos_metrics.total_return, 2) },
@@ -404,7 +446,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 value: typeof dsrProb === 'number' ? fmtPct(dsrProb, 1) : '—',
               },
               {
-                label: 'SR0 Hurdle (N trials)',
+                label: sr0HurdleLabel(result.deflated_sharpe?.n_trials),
                 value: fmtNum(result.deflated_sharpe?.sr0_annualized, 2),
               },
               {

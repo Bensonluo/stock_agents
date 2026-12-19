@@ -9,6 +9,7 @@ before this the planner kept no record of them either.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -388,6 +389,34 @@ class TestDailyCycle:
         assert report["blocked_orders"]["total"] == 1
         assert report["blocked_orders"]["min_trade_notional"] == MINIMUM
         assert report["blocked_orders"]["notional"] == order["notional"]
+
+    @pytest.mark.asyncio
+    async def test_the_cycle_hands_the_mandates_selection_buffer_to_the_signal(
+        self, tmp_path, make_panel, monkeypatch
+    ):
+        ledger = QuantLedger(db_path=tmp_path / "cycle.db")
+        ledger.create_account("desk-1", "Desk", initial_cash=200_000.0, market="us")
+        ledger.set_mandate("desk-1", replace(_DAILY, selection_buffer=0.5))
+        panel = make_panel(end=DUE_DAY)
+        asked: list[dict[str, object]] = []
+
+        async def _load(**kwargs):
+            return panel, {"universe": kwargs.get("universe"), "bars": panel.n_bars}
+
+        def _signal(signal_panel, **kwargs):
+            asked.append(kwargs)
+            return {}, {}, {}, {}, {}
+
+        monkeypatch.setattr(daily_cycle, "compute_live_target_weights", _signal)
+        await run_paper_daily_cycle(
+            ledger=ledger,
+            loader=_load,
+            marks_fetcher=self._no_marks,
+            actions_fetcher=self._no_actions,
+            now=datetime.fromisoformat(f"{DUE_DAY}T16:00:00"),
+        )
+
+        assert [call.get("selection_buffer") for call in asked] == [0.5]
 
     @pytest.mark.asyncio
     async def test_cycle_that_only_marks_the_account_states_no_orders(self, tmp_path, make_panel):

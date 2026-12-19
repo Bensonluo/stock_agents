@@ -90,6 +90,9 @@ export interface PaperMandate {
   // reader's side: a mandate stored before the rule existed carries none, and reads as
   // the desk's default.
   fit_target_to_capital?: boolean
+  // The rank band a cross-sectional sleeve keeps a held name in; 0 is the plain top-k.
+  // Optional on the reader's side: a mandate stored before the field existed reads as 0.
+  selection_buffer?: number
 }
 
 /** Mirrors `PaperMandateRequest` on the backend: exactly one of universe / symbols. */
@@ -264,6 +267,8 @@ export interface OMSRebalanceRequest {
   // Fit the target to the account's equity before any order is drawn. Left out, the
   // desk fits the target; false plans on it as written.
   fit_target_to_capital?: boolean
+  // The rank band a cross-sectional sleeve keeps a held name in; left out, the plain top-k.
+  selection_buffer?: number
 }
 
 export interface OMSRebalanceResponse {

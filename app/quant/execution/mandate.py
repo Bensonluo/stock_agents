@@ -34,7 +34,9 @@ class PaperMandate:
     before any order is drawn, so that a small account holds the names it can
     carry in lots instead of the ones whose lots happen to be cheap; no kept name
     then weighs over ``max_single_weight``. It is on unless a mandate turns it
-    off.
+    off. ``selection_buffer`` widens the rank band a cross-sectional sleeve keeps
+    a held name in; the target is read from the schedule a backtest runs, so no
+    held set is stored. 0 is the plain top-k.
     """
 
     enabled: bool = True
@@ -53,6 +55,7 @@ class PaperMandate:
     max_drawdown_kill_switch: float = 0.20
     turnover_deadband: float = 0.005
     fit_target_to_capital: bool = True
+    selection_buffer: float = 0.0
 
     def __post_init__(self) -> None:
         if bool(self.universe) == bool(self.symbols):
@@ -61,6 +64,10 @@ class PaperMandate:
             raise ValueError("A mandate needs at least one strategy sleeve")
         if (self.soft_drawdown is None) != (self.hard_drawdown is None):
             raise ValueError("soft_drawdown and hard_drawdown must be set together")
+        if not (0.0 <= self.selection_buffer <= 1.0):
+            raise ValueError(
+                f"selection_buffer must be within 0 and 1, got {self.selection_buffer}"
+            )
 
     @property
     def panel_key(self) -> tuple[str | None, tuple[str, ...], str]:

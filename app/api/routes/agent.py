@@ -381,13 +381,20 @@ async def _run_analysis(thread_id: str, query: str, symbols: list[str], max_iter
         progress = _progress_states.get(thread_id, {})
         progress["current_step"] = _STEP_MAP.get(node_name, node_name)
         progress["iteration"] = node_state.get("iteration", progress.get("iteration", 0))
-        progress["tools_used"] = list(node_state.get("tools_used", progress.get("tools_used", [])))
+        # A node returns only what its turn added to these two; the progress keeps
+        # the run's whole list, as the graph's state does.
+        added = node_state.get("tools_used")
+        if added:
+            progress["tools_used"] = [*progress.get("tools_used", []), *added]
 
-        history = list(node_state.get("tool_call_history", progress.get("tool_call_history", [])))
-        if history:
+        added = node_state.get("tool_call_history")
+        if added:
             progress["tool_call_history"] = [
-                {"tool": h.get("tool", ""), "args": h.get("args", {}), "status": "completed"}
-                for h in history
+                *progress.get("tool_call_history", []),
+                *(
+                    {"tool": h.get("tool", ""), "args": h.get("args", {}), "status": "completed"}
+                    for h in added
+                ),
             ]
 
         _progress_states[thread_id] = progress
