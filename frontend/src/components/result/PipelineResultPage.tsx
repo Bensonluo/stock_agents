@@ -216,9 +216,9 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               <ArrowLeft className="h-5 w-5" />
             </Button>
             <div>
-              <h1 className="text-xl font-bold text-slate-900">分析报告</h1>
+              <h1 className="text-2xl font-bold text-slate-900">分析报告</h1>
               <p className="text-sm text-slate-500">
-                {result.symbols?.join('、')} · {threadId?.slice(0, 12)}...
+                {result.symbols?.join('、')}
               </p>
             </div>
           </div>

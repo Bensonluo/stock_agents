@@ -23,7 +23,7 @@ export default function PaperPage() {
         <Link href="/" className="text-blue-600 hover:underline">
           个股研究
         </Link>{' '}
-        发起一次多 Agent 研究报告。
+        发起一次多智能体研究报告。
       </p>
     </div>
   )

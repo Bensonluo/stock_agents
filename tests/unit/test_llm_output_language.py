@@ -33,3 +33,9 @@ def test_reader_facing_prompt_states_the_output_language(module: str, holder: st
 def test_rule_defaults_to_chinese_and_follows_the_query() -> None:
     assert "Simplified Chinese" in OUTPUT_LANGUAGE_RULE
     assert "user's query" in OUTPUT_LANGUAGE_RULE
+
+
+def test_report_template_titles_the_report_for_a_chinese_reader() -> None:
+    from app.react_agent.prompts import REASONING_SYSTEM_PROMPT
+
+    assert '"title": "个股研究报告:SYMBOL"' in REASONING_SYSTEM_PROMPT

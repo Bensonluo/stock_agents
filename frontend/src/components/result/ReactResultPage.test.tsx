@@ -38,4 +38,25 @@ describe('ReactResultPage', () => {
     expect(tools.getByText('unlisted_tool')).toBeInTheDocument()
     expect(tools.queryByText('fetch_stock_data_tool')).not.toBeInTheDocument()
   })
+
+  it('says under the title what was asked, not the id of the run', async () => {
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      query: '当前估值处于什么区间',
+      symbols: ['AAPL', '600519'],
+    } as never)
+    render(<ReactResultPage threadId="react-0123456789abcdef" />)
+
+    expect(await screen.findByText('AAPL、600519 · 当前估值处于什么区间')).toBeInTheDocument()
+    expect(screen.queryByText(/react-0123456789/)).not.toBeInTheDocument()
+  })
+
+  it('titles the page for a reader, not by the architecture that wrote it', async () => {
+    vi.spyOn(API, 'getReactResult').mockResolvedValue(RESULT as never)
+    render(<ReactResultPage threadId="react-1" />)
+    const headings = await screen.findAllByRole('heading')
+    expect(headings.filter((node) => node.tagName === 'H1').map((node) => node.textContent)).toEqual(['智能体研究报告'])
+    // A markdown answer heading of level 1 sits under the page title, as level 2.
+    expect(headings.map((node) => node.tagName)).toContain('H2')
+  })
 })

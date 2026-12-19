@@ -38,7 +38,7 @@ class ReportV2(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal["2.0"] = REPORT_SCHEMA_VERSION
-    title: str = Field(default="Investment Research Report")
+    title: str = Field(default="个股研究报告")
     query: str = Field(default="", description="User question this report answers")
     symbols: list[str] = Field(default_factory=list, description="Symbols analyzed")
     as_of: datetime = Field(
@@ -102,7 +102,7 @@ class ReportV2(BaseModel):
             )
 
         return cls(
-            title=report.get("title") or "Investment Research Report",
+            title=report.get("title") or "个股研究报告",
             query=metadata.get("query") or "",
             symbols=symbols,
             as_of=generated_at,

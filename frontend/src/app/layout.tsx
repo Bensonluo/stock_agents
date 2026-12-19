@@ -7,7 +7,7 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Stock Agent · 智能股票研究平台',
-  description: '量化投研工作台:个股的多 Agent 研究报告与单股回测,选股策略的因子检验、组合回测与滚动前推检验,以及模拟盘。',
+  description: '量化投研工作台:个股的多智能体研究报告与单股回测,选股策略的因子检验、组合回测与滚动前推检验,以及模拟盘。',
 }
 
 export const viewport: Viewport = {
@@ -44,7 +44,7 @@ export default function RootLayout({
           </main>
           <footer className="site-footer border-t border-slate-200/70 mt-12">
             <div className="container mx-auto px-4 py-5 text-center text-xs text-muted-foreground">
-              Stock Agent · 多 Agent 股票研究系统 · 报告仅供研究参考,不构成投资建议
+              Stock Agent · 多智能体股票研究系统 · 报告仅供研究参考,不构成投资建议
             </div>
           </footer>
         </div>

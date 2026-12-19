@@ -117,7 +117,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold">ReAct 智能体监控</h1>
+            <h1 className="text-2xl font-bold">智能体研究监控</h1>
             <p className="text-sm text-muted-foreground font-mono">线程 {threadId.slice(0, 24)}...</p>
           </div>
         </div>

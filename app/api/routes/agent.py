@@ -38,7 +38,7 @@ try:
         _db.update_status(
             _r.thread_id,
             "failed",
-            result=json.dumps({"answer": "Analysis interrupted by server restart"}),
+            result=json.dumps({"answer": "服务器重启,这次分析被中断,请重新发起。"}),
             execution_time=0,
         )
         logger.info(f"Marked stale running record as failed: {_r.thread_id}")
@@ -79,6 +79,9 @@ class ResultResponse(BaseModel):
     tools_used: list[str]
     cost: float
     tool_names_zh: dict[str, str] = Field(default_factory=lambda: dict(TOOL_NAMES_ZH))
+    # What was asked; None for a run stored before the result carried it.
+    query: str | None = None
+    symbols: list[str] | None = None
 
 
 class ProgressResponse(BaseModel):
@@ -295,11 +298,22 @@ async def get_result(thread_id: str):
                 iterations=stored.get("iterations", 0),
                 tools_used=stored.get("tools_used", []),
                 cost=stored.get("cost", 0),
+                query=record.query or None,
+                symbols=_stored_symbols(record.symbols),
             )
     except Exception as e:
         logger.warning(f"DB fallback failed for {thread_id}: {e}")
 
     raise HTTPException(status_code=404, detail="Analysis not found or still processing")
+
+
+def _stored_symbols(raw: str) -> list[str] | None:
+    """The symbols a stored record names; it keeps them as a JSON list."""
+    try:
+        symbols = json.loads(raw) if raw else []
+    except (TypeError, ValueError):
+        return None
+    return [str(symbol) for symbol in symbols] or None
 
 
 _STEP_MAP = {
@@ -428,6 +442,7 @@ async def _run_analysis(thread_id: str, query: str, symbols: list[str], max_iter
                 max_iterations=max_iterations,
                 progress_callback=on_node_complete,
             )
+        result = {**result, "query": query, "symbols": symbols}
         _results[thread_id] = result
         _progress_states[thread_id]["status"] = "completed"
         _progress_states[thread_id]["current_step"] = "completed"
@@ -439,11 +454,13 @@ async def _run_analysis(thread_id: str, query: str, symbols: list[str], max_iter
         # wrapper's finally still releases the capacity slot.
         logger.error(f"ReAct analysis timed out for {thread_id} after {run_timeout}s")
         result = {
-            "answer": f"Analysis timed out after {run_timeout}s (react_run_timeout)",
+            "answer": f"分析超时:超过 {run_timeout} 秒仍未完成(react_run_timeout)。",
             "report": None,
             "iterations": 0,
             "tools_used": [],
             "cost": 0,
+            "query": query,
+            "symbols": symbols,
         }
         _results[thread_id] = result
         _progress_states[thread_id]["status"] = "failed"
@@ -453,11 +470,13 @@ async def _run_analysis(thread_id: str, query: str, symbols: list[str], max_iter
     except Exception as e:
         logger.error(f"ReAct analysis failed for {thread_id}: {e}")
         result = {
-            "answer": f"Analysis failed: {str(e)}",
+            "answer": f"分析失败:{type(e).__name__}: {e}。",
             "report": None,
             "iterations": 0,
             "tools_used": [],
             "cost": 0,
+            "query": query,
+            "symbols": symbols,
         }
         _results[thread_id] = result
         _progress_states[thread_id]["status"] = "failed"

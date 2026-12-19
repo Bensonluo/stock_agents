@@ -50,4 +50,9 @@ describe('ReactMonitor', () => {
     expect(within(used).queryByText('analyze_technical')).not.toBeInTheDocument()
     expect(screen.getByText('unlisted_tool')).toBeInTheDocument()
   })
+
+  it('titles the page for a reader, not by the architecture that runs it', async () => {
+    render(<ReactMonitor threadId="react-1" />)
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('智能体研究监控')
+  })
 })

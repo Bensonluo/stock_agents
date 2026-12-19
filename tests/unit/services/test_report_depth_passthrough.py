@@ -379,7 +379,25 @@ class TestRiskEvidenceWiring:
         assert records == [
             {
                 "source": "data_availability",
-                "note": "no analyzable market data; decision degraded",
+                "note": "没有可分析的行情数据,结论按降级处理。",
+            }
+        ]
+
+    def test_scored_symbol_without_evidence_records_says_so(self) -> None:
+        # A ReAct report carries the scores but no evidence records: the note
+        # must not call scored data "no data to analyse".
+        data = _thin_data()
+        data["fundamental_analysis"]["TEST"]["overall_score"] = {
+            "score": 61,
+            "rating": "neutral",
+        }
+
+        records = ReportService.build_sections(data)["evidence_index"]["TEST"]
+
+        assert records == [
+            {
+                "source": "data_availability",
+                "note": "已有分析结果,但这次运行没有留下逐项证据记录,数字无法逐条溯源。",
             }
         ]
 
@@ -390,11 +408,11 @@ class TestRiskEvidenceWiring:
         records = ReportService.build_sections(data)["evidence_index"]["TEST"]
 
         # risk_evidence honestly returns nothing without a data cutoff; the
-        # technical/fundamental evidence (none here) leaves the fallback.
+        # symbol keeps its scores, so the record says evidence is missing.
         assert records == [
             {
                 "source": "data_availability",
-                "note": "no analyzable market data; decision degraded",
+                "note": "已有分析结果,但这次运行没有留下逐项证据记录,数字无法逐条溯源。",
             }
         ]
 

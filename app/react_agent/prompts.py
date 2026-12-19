@@ -2,7 +2,7 @@
 
 from app.utils.llm_language import OUTPUT_LANGUAGE_RULE
 
-PROMPT_VERSION = "1.3.0"
+PROMPT_VERSION = "1.3.1"
 
 REASONING_SYSTEM_PROMPT = (
     """You are an expert stock analysis agent. You analyze stocks autonomously using the tools available to you.
@@ -34,7 +34,7 @@ REASONING APPROACH:
 
 FINAL REPORT STRUCTURE — your final answer must be a JSON object with this exact structure:
 {{
-  "title": "Investment Research Report: SYMBOL",
+  "title": "个股研究报告:SYMBOL",
   "executive_summary": "...",
   "sections": {{
     "overview": {{

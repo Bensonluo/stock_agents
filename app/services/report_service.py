@@ -600,6 +600,15 @@ class ReportService:
                             ),
                         )
                     ]
+            if not records and cls._symbol_is_scored(c, symbol):
+                # Scores without evidence records: the analysis tools kept
+                # their evidence out of what reached the report builder.
+                records = [
+                    {
+                        "source": "data_availability",
+                        "note": "已有分析结果,但这次运行没有留下逐项证据记录,数字无法逐条溯源。",
+                    }
+                ]
             if not records:
                 # Degraded symbols (e.g. thin AkShare A-share payloads with no
                 # historical data) can lack analysis output entirely; surface
@@ -608,11 +617,21 @@ class ReportService:
                 records = [
                     {
                         "source": "data_availability",
-                        "note": "no analyzable market data; decision degraded",
+                        "note": "没有可分析的行情数据,结论按降级处理。",
                     }
                 ]
             index[symbol] = records
         return index
+
+    @classmethod
+    def _symbol_is_scored(cls, c: dict[str, Any], symbol: str) -> bool:
+        """Whether a symbol carries a computed score or technical readings."""
+        analysis = c["technical_analysis"].get(symbol) or {}
+        if analysis.get("indicators"):
+            return True
+        fundamental = c["fundamental_analysis"].get(symbol) or {}
+        score = (fundamental.get("overall_score") or {}).get("score")
+        return isinstance(score, int | float) and math.isfinite(score)
 
     @classmethod
     def _catalysts(cls, c: dict[str, Any]) -> dict[str, Any]:

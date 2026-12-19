@@ -108,4 +108,4 @@ class TestDeadCodeStaysDeleted:
 
 class TestVersionBump:
     def test_prompt_version(self) -> None:
-        assert prompts.PROMPT_VERSION == "1.3.0"
+        assert prompts.PROMPT_VERSION == "1.3.1"

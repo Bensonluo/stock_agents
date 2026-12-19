@@ -146,4 +146,16 @@ describe('HomePage opened from a holding', () => {
       query.value = ''
     }
   })
+
+  it('opens with the page header every inner page uses, above the research form', () => {
+    render(<HomePage />)
+
+    const title = screen.getByRole('heading', { level: 1 })
+    const header = title.closest('header')
+    expect(header).not.toBeNull()
+    expect(header!.textContent).toContain('投研')
+    expect(title.textContent).toBe('个股研究')
+    // The form follows the header in the page's flow; nothing floats over a band.
+    expect(document.querySelector('.bg-slate-950')).toBeNull()
+  })
 })

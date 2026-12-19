@@ -24,6 +24,9 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
+  // What was asked; a run stored before the result carried it states nothing.
+  const resultContext = [result?.symbols?.join('、'), result?.query].filter(Boolean).join(' · ')
+
   // 复制原始 Markdown 报告(非安全上下文下降级为无反馈)
   const handleCopy = async () => {
     if (!result?.answer) return
@@ -90,8 +93,12 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
               <ArrowLeft className="h-5 w-5" />
             </Button>
             <div>
-              <h1 className="text-xl font-bold text-slate-900">ReAct 分析报告</h1>
-              <p className="text-sm text-slate-500">{threadId.slice(0, 24)}...</p>
+              <h1 className="text-2xl font-bold text-slate-900">智能体研究报告</h1>
+              {resultContext && (
+                <p className="text-sm text-slate-500 truncate max-w-md" title={resultContext}>
+                  {resultContext}
+                </p>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">

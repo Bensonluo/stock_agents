@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import ReactMarkdown from 'react-markdown'
+import { demotedHeadings } from '@/lib/markdown-headings'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import {
@@ -40,7 +41,9 @@ export function ReactReport({ answer, report: structuredReport }: {
   if (!report || typeof report !== 'object') {
     return (
       <div className="prose prose-slate max-w-none">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer || '暂无报告内容'}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={demotedHeadings}>
+          {answer || '暂无报告内容'}
+        </ReactMarkdown>
       </div>
     )
   }

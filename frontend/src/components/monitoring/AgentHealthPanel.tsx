@@ -47,7 +47,7 @@ export function AgentHealthPanel() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm flex items-center gap-2">
             <Shield className="h-4 w-4" />
-            Agent 运行健康
+            智能体运行健康
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -70,13 +70,13 @@ export function AgentHealthPanel() {
         <CardTitle className="text-sm flex items-center justify-between">
           <span className="flex items-center gap-2">
             <Shield className="h-4 w-4" />
-            Agent 运行健康
+            智能体运行健康
           </span>
           <span className="flex items-center gap-2">
             {health.unhealthy_agents.length > 0 && (
               <Badge variant="destructive">{health.unhealthy_agents.length} 个异常</Badge>
             )}
-            <Badge variant="outline">{health.total_agents} 个 Agent</Badge>
+            <Badge variant="outline">{health.total_agents} 个智能体</Badge>
           </span>
         </CardTitle>
       </CardHeader>

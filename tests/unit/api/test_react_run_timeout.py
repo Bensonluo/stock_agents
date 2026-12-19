@@ -68,7 +68,7 @@ class TestHungRunIsBounded:
         assert progress["status"] == "failed"
         assert progress["current_step"] == "failed"
         assert progress["completed_at"] is not None
-        assert "timed out" in agent._results["react-t-timeout"]["answer"]
+        assert "分析超时" in agent._results["react-t-timeout"]["answer"]
         # Names the knob and the budget so the operator knows where to look.
         assert "react_run_timeout" in agent._results["react-t-timeout"]["answer"]
         assert "0.05" in agent._results["react-t-timeout"]["answer"]

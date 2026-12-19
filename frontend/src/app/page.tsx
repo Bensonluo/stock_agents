@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { API } from '@/lib/utils'
 import { SignalQualityCard } from '@/components/history/SignalQualityCard'
+import { PageHeader } from '@/components/layout/PageHeader'
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + '/api'
 
@@ -207,30 +208,15 @@ function HomeWorkbench() {
   }
 
   return (
-    <div className="pb-10">
-      {/* ===== Hero ===== */}
-      <section className="relative overflow-hidden bg-slate-950">
-        <div className="absolute inset-0 bg-grid-slate" aria-hidden />
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 h-96 w-[48rem] rounded-full bg-blue-600/25 blur-3xl" aria-hidden />
-        <div className="absolute -bottom-40 right-0 h-80 w-80 rounded-full bg-indigo-500/15 blur-3xl" aria-hidden />
+    <div className="max-w-4xl mx-auto px-4 py-6">
+      <PageHeader
+        eyebrow="投研"
+        title="个股研究"
+        description="输入股票代码与研究问题,智能体自主调用数据、分析、估值与风险工具,汇总成一份证据可查的研究报告。"
+        icon={Sparkles}
+      />
 
-        <div className="relative max-w-4xl mx-auto px-4 pt-16 pb-24 md:pt-20 md:pb-28 text-center">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/70 px-3 py-1 text-xs text-slate-300 mb-6">
-            <Sparkles className="h-3.5 w-3.5 text-blue-400" />
-            V2 · 证据约束的多 Agent 研究
-          </div>
-          <h1 className="text-balance text-4xl md:text-5xl font-bold tracking-tight text-white leading-tight">
-            让每一次投资判断
-            <span className="bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">都有据可查</span>
-          </h1>
-          <p className="text-balance mt-4 text-slate-400 max-w-2xl mx-auto leading-relaxed">
-            输入股票代码与研究问题,Agent 自主调用数据、分析、估值与风险工具,汇总成一份研究报告。
-          </p>
-        </div>
-      </section>
-
-      {/* ===== 分析卡(悬浮于 Hero 之上) ===== */}
-      <div className="max-w-4xl mx-auto px-4 -mt-16 relative z-10">
+      <div className="mt-6">
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList className="grid w-full grid-cols-2 mb-4 shadow-sm">
             <TabsTrigger value="analyze" className="flex items-center gap-2">
@@ -338,7 +324,7 @@ function HomeWorkbench() {
                   )}
                 </Button>
                 <p className="text-center text-xs text-muted-foreground">
-                  Agent 将自主调用数据、分析、估值与风险工具,约 1-2 分钟出报告
+                  智能体将自主调用数据、分析、估值与风险工具,约 1-2 分钟出报告
                   <span className="ml-2 hidden sm:inline text-slate-400">
                     · <kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[10px]">⌘/Ctrl</kbd>
                     {' + '}
@@ -420,7 +406,7 @@ function HomeWorkbench() {
                                 </Badge>
                                 {isReact && (
                                   <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
-                                    Agent
+                                    智能体
                                   </Badge>
                                 )}
                               </div>

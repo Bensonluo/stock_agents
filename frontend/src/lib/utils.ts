@@ -307,7 +307,7 @@ export const API = {
       body: JSON.stringify(data),
     })
     if (!response.ok) {
-      throw new Error(await apiErrorMessage(response, 'Failed to start ReAct analysis'))
+      throw new Error(await apiErrorMessage(response, '启动智能体分析失败'))
     }
     return response.json() as Promise<ReactAnalyzeResponse>
   },
@@ -772,4 +772,7 @@ export interface ReactResultResponse {
   tools_used: string[]
   tool_names_zh?: Record<string, string>
   cost: number
+  /** What was asked; absent for a run stored before the result carried it. */
+  query?: string | null
+  symbols?: string[] | null
 }
