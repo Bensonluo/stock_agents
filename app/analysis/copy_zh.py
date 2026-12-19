@@ -75,6 +75,26 @@ TREND_EN: dict[str, str] = {
     "strong_bearish": "firmly bearish",
 }
 
+# Where the price sits among the valuation's own cases ("what is priced in").
+PRICED_IN: dict[str, dict[str, str]] = {
+    "zh": {
+        "bear": "悲观情形",
+        "base": "基准情形",
+        "bull": "乐观情形",
+        "within": "现价落在三种情形之间,最接近{case}(距{short} {distance})。",
+        "above_bear": "三种情形都高于现价,悲观情形也高出 {distance}。",
+        "below_bull": "三种情形都低于现价,乐观情形也低出 {distance}。",
+    },
+    "en": {
+        "bear": "bear case",
+        "base": "base case",
+        "bull": "bull case",
+        "within": "The price sits within the three cases, closest to the {case} ({distance} from it).",
+        "above_bear": "All three cases sit above the price; even the bear case is {distance} above it.",
+        "below_bull": "All three cases sit below the price; even the bull case is {distance} below it.",
+    },
+}
+
 # The per-horizon watch lines of the recommendations block.
 WATCH_EN: dict[str, str] = {
     "alignment": "Weekly averages in a {state} alignment ({weeks} weeks)",

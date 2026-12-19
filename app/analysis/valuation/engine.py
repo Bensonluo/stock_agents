@@ -260,3 +260,45 @@ def _evidence_for(
         )
         for scenario, value in values.items()
     ]
+
+
+def priced_in_view(view: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Where the current price sits among the valuation's own cases.
+
+    Sell-side research states what a price already implies. The scenarios are
+    the engine's own (bear, base, bull), each an upside or downside from the
+    price; the reading locates the price among them by the median upside of
+    the methods per case and names the case it is nearest to. ``None`` without
+    all three cases. An annotation: no score, weight or decision reads it.
+    """
+    if not isinstance(view, dict) or view.get("status") != "available":
+        return None
+    scenarios = view.get("scenarios") or {}
+    by_scenario: dict[str, float] = {}
+    methods: set[str] = set()
+    for name in ("bear", "base", "bull"):
+        upsides = [
+            item.get("upside_pct")
+            for method, item in (scenarios.get(name) or {}).items()
+            if isinstance(item, dict) and isinstance(item.get("upside_pct"), int | float)
+        ]
+        if not upsides:
+            return None
+        ordered = sorted(upsides)
+        middle = len(ordered) // 2
+        by_scenario[name] = (
+            ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+        )
+        methods.update(scenarios[name])
+    bear, bull = by_scenario["bear"], by_scenario["bull"]
+    reading: dict[str, Any] = {
+        "status": "available",
+        "methods": len(methods),
+        "by_scenario": by_scenario,
+    }
+    if bear >= 0:
+        return {**reading, "nearest": "bear", "nearest_distance_pct": bear, "outside": "above_bear"}
+    if bull <= 0:
+        return {**reading, "nearest": "bull", "nearest_distance_pct": bull, "outside": "below_bull"}
+    nearest = min(by_scenario, key=lambda name: abs(by_scenario[name]))
+    return {**reading, "nearest": nearest, "nearest_distance_pct": by_scenario[nearest]}

@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from app.analysis.copy_zh import WATCH_EN, decision_copy
+from app.analysis.copy_zh import PRICED_IN, WATCH_EN, decision_copy
 from app.analysis.events import build_catalysts_view, next_earnings_window
 from app.analysis.fundamental import compact_quality_view
 from app.analysis.fundamental.scoring import recommendation_for_score
@@ -24,7 +24,7 @@ from app.analysis.regime import decision_warnings, option_regime_warnings, regim
 from app.analysis.risk import risk_evidence
 from app.analysis.sentences_en import english_sentence, english_sentences
 from app.analysis.technical import compact_weekly_view
-from app.analysis.valuation import compact_valuation_view
+from app.analysis.valuation import compact_valuation_view, priced_in_view
 from app.utils.llm_language import report_language
 
 # Bars of price history carried into the report for sparkline rendering.
@@ -385,6 +385,7 @@ class ReportService:
             else:
                 score = None
                 rating = rating if rating != "fair" else "insufficient_data"
+            lang = report_language(c.get("query") or "", c.get("symbols") or [])
             by_symbol[symbol] = {
                 "overall_score": score,
                 "rating": rating,
@@ -395,6 +396,10 @@ class ReportService:
                 "valuation_scenarios": compact_valuation_view(analysis.get("valuation_scenarios")),
                 "quality": compact_quality_view(analysis.get("quality")),
             }
+            # What the price already implies, read off the scenarios above.
+            priced_in = cls._priced_in(by_symbol[symbol]["valuation_scenarios"], lang)
+            if priced_in:
+                by_symbol[symbol]["priced_in"] = priced_in
             # Depth passthrough: the scorer computed a numeric score and the
             # raw metric values behind every dimension rating; dropping them
             # made each rating un-auditable on the wire. Optional-key
@@ -666,6 +671,26 @@ class ReportService:
             if view["events"] or view["earnings_surprise"]:
                 by_symbol[symbol] = cls._events_in(view, lang)
         return {"by_symbol": by_symbol} if by_symbol else {}
+
+    @staticmethod
+    def _priced_in(view: dict[str, Any] | None, lang: str) -> dict[str, Any] | None:
+        """The price's place among the valuation's cases, with one sentence."""
+        reading = priced_in_view(view)
+        if not reading:
+            return None
+        words = PRICED_IN["en" if lang == "en" else "zh"]
+        nearest = reading["nearest"]
+        distance = reading["nearest_distance_pct"]
+        outside = reading.get("outside")
+        if outside:
+            sentence = words[outside].format(distance=f"{abs(distance):.1f}%")
+        else:
+            sentence = words["within"].format(
+                case=words[nearest],
+                short=words[nearest].removesuffix("情形"),
+                distance=f"{distance:+.1f}%",
+            )
+        return {**reading, "reading": sentence}
 
     @staticmethod
     def _events_in(view: dict[str, Any], lang: str) -> dict[str, Any]:

@@ -472,6 +472,9 @@ export function ReactReport({ answer, report: structuredReport }: {
                             )
                           })}
                         </div>
+                        {f.priced_in?.reading && (
+                          <p className="mt-1 text-xs text-slate-600">{f.priced_in.reading}</p>
+                        )}
                       </div>
                     )}
                     {f.consensus && <ConsensusBlock symbol={sym} consensus={f.consensus} />}

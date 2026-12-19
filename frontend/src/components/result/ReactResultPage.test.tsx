@@ -120,6 +120,31 @@ describe('ReactResultPage', () => {
     expect(within(card).getByText('四项之中，盈利能力得分较高（71 / 100），估值得分较低（30 / 100）。')).toBeInTheDocument()
   })
 
+  it('states where the price sits among the valuation cases under the scenarios', async () => {
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      report: {
+        sections: {
+          fundamental_analysis: {
+            overall_rating: 'hold',
+            by_symbol: {
+              AAPL: {
+                recommendation: 'hold',
+                valuation_scenarios: {
+                  status: 'available',
+                  scenarios: { bear: { m: { value: 71.0, upside_pct: -29.0 } }, base: { m: { value: 103.2, upside_pct: 3.2 } }, bull: { m: { value: 123.5, upside_pct: 23.5 } } },
+                },
+                priced_in: { status: 'available', nearest: 'base', reading: '现价落在三种情形之间,最接近基准情形(距基准 +3.2%)。' },
+              },
+            },
+          },
+        },
+      },
+    } as never)
+    render(<ReactResultPage threadId="react-1" />)
+    expect(await screen.findByText('现价落在三种情形之间,最接近基准情形(距基准 +3.2%)。')).toBeInTheDocument()
+  })
+
   it('says when a symbol\'s statement quality could not be read for lack of data', async () => {
     vi.spyOn(API, 'getReactResult').mockResolvedValue({
       ...RESULT,
