@@ -15,6 +15,7 @@ from app.analysis.regime import (
 from app.analysis.sizing import RISK_BUDGET_PCT, STOP_MULTIPLE, atr_position_size
 from app.orchestration.state import AgentState
 from app.services.report_service import derive_recommendation
+from app.utils.llm_language import OUTPUT_LANGUAGE_RULE
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -519,7 +520,9 @@ class DecisionMakingAgent(StatelessAgent):
 2. Top pick and reasoning
 3. Main risks to watch
 
-Keep it concise and actionable. Frame the strategy in the market and catalyst context above when provided; name the nearest catalyst date when one is listed."""
+Keep it concise and actionable. Frame the strategy in the market and catalyst context above when provided; name the nearest catalyst date when one is listed.
+
+{OUTPUT_LANGUAGE_RULE}"""
 
             response = await self.invoke_llm(prompt)
 

@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, StateGraph
 
+from app.analysis.copy_zh import COMMITTEE_VERDICT_ZH, zh
 from app.analysis.regime import decision_warnings, option_regime_warnings, regime_warnings
 from app.config import settings
 from app.react_agent.prompts import REASONING_SYSTEM_PROMPT
@@ -372,7 +373,7 @@ def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
             "risk_level": risk.get("risk_level", "insufficient_data"),
             "risk_score": risk.get("risk_score"),
             "committee_verdict": verdict,
-            "rationale": f"{recommendation['reasoning']}; committee={verdict}",
+            "rationale": f"{recommendation['reasoning']};风险委员会={zh(COMMITTEE_VERDICT_ZH, verdict)}",
         }
         # Post-gate warnings — the same shared generators the pipeline
         # decision agent emits (app/analysis/regime.py), computed on the

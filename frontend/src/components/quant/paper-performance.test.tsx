@@ -274,6 +274,24 @@ describe('PaperPerformanceCard', () => {
     expect(region.textContent).not.toContain('近 1 年窗口赚钱占比')
   })
 
+  it('states the short-overlap note of the benchmark comparison in Chinese', async () => {
+    mocks.getAccountPerformance.mockResolvedValue({
+      ...samplePerf,
+      benchmark_comparison: {
+        ...samplePerf.benchmark_comparison,
+        overlap_observations: 7,
+        sample_warning:
+          'Only 7 overlapping return periods; relative risk ratios stabilize after 20+ sessions.',
+      },
+    })
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    expect(
+      await screen.findByText('与基准重叠的收益区间只有 7 个,相对风险比率要等记录更长时才趋于稳定。')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/overlapping return periods/)).not.toBeInTheDocument()
+  })
+
   it('states the rolling windows of the benchmark beside the account curve', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 

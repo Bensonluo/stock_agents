@@ -340,15 +340,15 @@ def _warnings(
 ) -> list:
     warnings = []
     if level in ["high", "very_high"]:
-        warnings.append("High risk stock. Consider smaller position size.")
+        warnings.append("标的自身风险高,可考虑降低仓位。")
     if vol > 0.03:
-        warnings.append(f"High daily volatility ({vol * 100:.1f}%).")
+        warnings.append(f"日波动较大({vol * 100:.1f}%)。")
     if dd > 0.3:
-        warnings.append(f"History of deep drawdowns ({dd * 100:.1f}%).")
+        warnings.append(f"历史上出现过深度回撤({dd * 100:.1f}%)。")
     if beta_status != "available":
-        warnings.append("Beta unavailable: aligned benchmark history is insufficient.")
+        warnings.append("β 不可用:对齐后的基准历史不足。")
     if liquidity_level == "thin":
-        warnings.append("Thin average daily turnover: exiting size takes days, not hours.")
+        warnings.append("日均成交额偏低:退出较大仓位需要数日而非数小时。")
     return warnings
 
 
@@ -370,5 +370,5 @@ def _minimal_risk(data: dict, symbol: str = "") -> dict:
             "max_position_size": None,
             "status": "insufficient_data",
         },
-        "warnings": ["Insufficient data for detailed risk assessment"],
+        "warnings": ["数据不足以做详细的风险评估"],
     }

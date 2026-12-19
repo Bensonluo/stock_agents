@@ -82,7 +82,7 @@ def test_assess_symbol_usd_floor_flags_thin_and_warns() -> None:
     assert liquidity["currency"] == "USD"
     assert liquidity["min_adv"] == floor
     assert liquidity["status"] == "available"
-    assert any("turnover" in warning for warning in result["warnings"])
+    assert any("成交额" in warning for warning in result["warnings"])
 
 
 def test_assess_symbol_cny_floor_reads_amount_series() -> None:
@@ -101,7 +101,7 @@ def test_assess_symbol_cny_floor_reads_amount_series() -> None:
     assert liquidity["level"] == "adequate"
     assert liquidity["currency"] == "CNY"
     assert liquidity["min_adv"] == floor
-    assert not any("turnover" in warning for warning in result["warnings"])
+    assert not any("成交额" in warning for warning in result["warnings"])
 
 
 def test_missing_volume_degrades_to_insufficient_data_annotation() -> None:
@@ -111,7 +111,7 @@ def test_missing_volume_degrades_to_insufficient_data_annotation() -> None:
     assert liquidity["adv_20d"] is None
     assert liquidity["level"] is None
     assert liquidity["status"] == "insufficient_data"
-    assert not any("turnover" in warning for warning in result["warnings"])
+    assert not any("成交额" in warning for warning in result["warnings"])
 
 
 def test_liquidity_is_annotation_only_risk_score_keys_unchanged() -> None:

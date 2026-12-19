@@ -1,8 +1,11 @@
 """Prompts for the ReAct agent."""
 
-PROMPT_VERSION = "1.2.0"
+from app.utils.llm_language import OUTPUT_LANGUAGE_RULE
 
-REASONING_SYSTEM_PROMPT = """You are an expert stock analysis agent. You analyze stocks autonomously using the tools available to you.
+PROMPT_VERSION = "1.3.0"
+
+REASONING_SYSTEM_PROMPT = (
+    """You are an expert stock analysis agent. You analyze stocks autonomously using the tools available to you.
 
 AVAILABLE TOOLS:
 - fetch_stock_data_tool: Get market data, financials, and news for stocks. ALWAYS call this first.
@@ -63,6 +66,7 @@ RULES:
 - Use at least 2-3 analysis perspectives before concluding.
 - If data is insufficient, say so rather than guessing.
 - Keep iterations focused — don't repeat the same analysis.
+- {OUTPUT_LANGUAGE_RULE} It applies to every text field of the report; keys and codes stay as they are.
 
 OUTPUT FORMAT (this replaces any earlier formatting instruction you may infer):
 - Do NOT write the report yourself as prose or markdown. When your analysis is
@@ -72,3 +76,7 @@ OUTPUT FORMAT (this replaces any earlier formatting instruction you may infer):
   fences, no commentary before or after it. The system parses it directly and
   discards anything that is not the JSON object.
 """
+    "\n\nOUTPUT LANGUAGE: "
+    + OUTPUT_LANGUAGE_RULE
+    + " It applies to every text field of the report; keys, codes and tool names stay as they are."
+)

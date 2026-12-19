@@ -104,7 +104,7 @@ class TestDerivedOptionWarnings:
 
         assert rec["action"] == "buy"
         assert len(rec["warnings"]) == 1
-        assert "complacent" in rec["warnings"][0]
+        assert "自满" in rec["warnings"][0]
 
     def test_buy_without_option_block_leaves_warnings_out(self) -> None:
         rec = ReportService.build_sections(_buy_data(None))["recommendations"]["by_symbol"]["TEST"]

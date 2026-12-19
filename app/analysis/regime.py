@@ -129,17 +129,15 @@ def decision_warnings(action: str, risk: dict, confidence: float) -> list[str]:
     warnings: list[str] = []
 
     if confidence < 0.5:
-        warnings.append(
-            "Low confidence in this recommendation. Consider waiting for clearer signals."
-        )
+        warnings.append("本条建议的置信度较低,可等信号更清晰后再定。")
 
     risk_level = risk.get("risk_level", "")
     if risk_level in ["high", "very_high"]:
         if "buy" in action:
-            warnings.append("High risk stock - use strict stop-loss and limit position size.")
+            warnings.append("标的自身风险高 — 买入需严格止损并限制仓位。")
 
     if "strong" in action:
-        warnings.append("Strong conviction signal - ensure it aligns with your risk tolerance.")
+        warnings.append("信号确信度高 — 请确认它与自己的风险承受度相符。")
 
     return warnings
 
@@ -159,24 +157,16 @@ def regime_warnings(action: str, regime: dict | None) -> list[str]:
     warnings: list[str] = []
     if regime.get("trend") == "bear":
         vs_sma = regime.get("price_vs_sma200")
-        where = (
-            f" ({vs_sma:+.1%} vs its 200-day average)" if isinstance(vs_sma, int | float) else ""
-        )
-        warnings.append(
-            "Counter-trend entry: the benchmark is in a bear regime"
-            f"{where} — counter-trend buys historically carry lower hit rates."
-        )
+        where = f"({vs_sma:+.1%},相对 200 日均线)" if isinstance(vs_sma, int | float) else ""
+        warnings.append("逆势入场:基准处于下跌趋势" f"{where} — 逆势买入的历史胜率偏低。")
     if regime.get("volatility_regime") == "elevated":
         ratio = regime.get("vol_ratio_20d_vs_full")
-        scale = f" ({ratio:.1f}x its full-window level)" if isinstance(ratio, int | float) else ""
-        warnings.append(
-            f"Market volatility is elevated{scale} — expect wider swings and size accordingly."
-        )
+        scale = f"({ratio:.1f} 倍于全窗口水平)" if isinstance(ratio, int | float) else ""
+        warnings.append(f"市场波动处于高位{scale} — 波动会更大,仓位需相应收敛。")
     drawdown = regime.get("drawdown_from_52w_high")
     if isinstance(drawdown, int | float) and drawdown <= -0.20:
         warnings.append(
-            f"Benchmark sits {abs(drawdown):.1%} below its 52-week high — "
-            "falling-knife risk; prefer scaling in over a single entry."
+            f"基准较 52 周高点低 {abs(drawdown):.1%} — " "有接飞刀的风险;宜分批建仓而非一次入场。"
         )
     return warnings
 
@@ -200,17 +190,16 @@ def option_regime_warnings(action: str, option_implied: dict | None) -> list[str
         return []
     qvix = option_implied.get("qvix")
     pct = qvix.get("percentile_1y") if isinstance(qvix, dict) else None
-    where = f" (QVIX at the {pct:.0%} 1-year percentile)" if isinstance(pct, int | float) else ""
+    where = f"(QVIX 处于 1 年分位 {pct:.0%})" if isinstance(pct, int | float) else ""
     regime = option_implied.get("regime")
     if regime == "恐慌":
         return [
-            f"Options market is pricing panic{where} — entries during panic face "
-            "wide swings and unstable fills; prefer scaling in over a single entry."
+            f"期权市场正在定价恐慌{where} — 恐慌中入场波动大、成交不稳;" "宜分批建仓而非一次入场。"
         ]
     if regime == "自满":
         return [
-            f"Options market is complacent{where} — downside insurance is cheap and "
-            "tail risk may be underpriced; a volatility repricing can hit new entries."
+            f"期权市场偏自满{where} — 下跌保护便宜,尾部风险可能被低估;"
+            "波动率重新定价可能冲击新入场的仓位。"
         ]
     return []
 

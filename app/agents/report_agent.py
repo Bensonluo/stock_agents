@@ -8,6 +8,7 @@ from app.agents.base import StatelessAgent
 from app.config import settings
 from app.orchestration.state import AgentState
 from app.services.report_service import ReportService
+from app.utils.llm_language import OUTPUT_LANGUAGE_RULE
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -152,7 +153,9 @@ Include these sections:
 4. Risk Considerations
 5. Conclusion
 
-Keep the report professional, concise, and actionable."""
+Keep the report professional, concise, and actionable.
+
+{OUTPUT_LANGUAGE_RULE}"""
 
             response = await self.invoke_llm(prompt, temperature=0.3)
 

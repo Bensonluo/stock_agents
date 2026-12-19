@@ -18,6 +18,7 @@ import { sharpeConfidenceCards, tailRatioCard, tailRiskCards } from './sharpeCon
 import { drawdownReadingCards } from './drawdownReadings'
 import { monteCarloCards } from './monteCarloCards'
 import { riskAdjustedCards } from './riskAdjusted'
+import { sampleWarningZh } from '@/lib/sample-warning'
 import { PeriodExtremesTable } from './PeriodExtremesTable'
 import { WinPeriodsTable } from './WinPeriodsTable'
 
@@ -246,7 +247,7 @@ export function PaperPerformanceCard({
 
         {bm?.sample_warning && (
           <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-            {bm.sample_warning}
+            {sampleWarningZh(bm)}
           </div>
         )}
 

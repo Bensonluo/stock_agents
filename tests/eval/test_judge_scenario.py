@@ -88,7 +88,7 @@ class TestJudgeOverRealPipelineReport:
         # Real pipeline data traveled to the judge: the deterministic report
         # title leads the serialized payload (title is the report's first key),
         # safely inside the 12000-char truncation and quote-free on the wire.
-        assert b"Investment Research Report: TEST" in request.read()
+        assert "个股研究报告:TEST".encode() in request.read()
 
     async def test_garbage_judge_reply_degrades_to_none_on_real_report(self, monkeypatch):
         """Same real input, unparsable judge reply: degrade, don't raise."""

@@ -544,6 +544,7 @@ export interface StrategiesResponse {
   strategies: Array<{
     name: string
     description: string
+    description_zh?: string
     parameters: Record<string, string>
   }>
 }
@@ -753,6 +754,7 @@ export interface ReactProgressResponse {
   iteration: number
   max_iterations: number
   tools_used: string[]
+  tool_names_zh?: Record<string, string>
   tool_call_history: Array<{
     tool: string
     args: Record<string, any>
@@ -768,5 +770,6 @@ export interface ReactResultResponse {
   report: Record<string, any> | null
   iterations: number
   tools_used: string[]
+  tool_names_zh?: Record<string, string>
   cost: number
 }

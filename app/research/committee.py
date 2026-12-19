@@ -33,7 +33,7 @@ def committee_review(
     if audit_verdict == "blocked":
         return _decision(
             "veto",
-            ["Evidence auditor blocked this packet: stale data or critical conflicts."],
+            ["证据审计拦下了这份数据包:数据过期或存在关键冲突。"],
         )
 
     quality = quality or {}
@@ -44,7 +44,7 @@ def committee_review(
         return _decision(
             "veto",
             [
-                f"Critical fundamental red flag: {flag.get('detail') or flag.get('code')}"
+                f"关键基本面风险警示:{flag.get('detail') or flag.get('code')}"
                 for flag in critical_flags
             ],
         )
@@ -57,29 +57,27 @@ def committee_review(
     if risk_level == "insufficient_data" or not risk:
         return _decision(
             "watch",
-            ["Risk metrics insufficient — observations only, no position conclusion."],
+            ["风险指标不足 — 仅作观察,不下仓位结论。"],
         )
 
     position = risk.get("position_recommendation") or {}
     suggested = position.get("max_position_size")
 
     if risk_level == "very_high":
-        return _decision("veto", ["Risk level is very_high."])
+        return _decision("veto", ["风险等级为极高。"])
 
     if risk_level == "high" or (isinstance(shock_20, int | float) and shock_20 <= -0.30):
-        conditions.append("Position capped at 5% of portfolio.")
-        conditions.append("A stop-loss is mandatory.")
+        conditions.append("仓位上限为组合的 5%。")
+        conditions.append("必须设置止损。")
         if isinstance(suggested, int | float):
-            conditions.append(f"Engine suggested {suggested}% — capped by committee.")
+            conditions.append(f"引擎建议 {suggested}% — 被委员会下调。")
         return _decision("limit", conditions, position_cap_pct=LIMIT_POSITION_CAP_PCT)
 
     if risk_level == "medium":
-        conditions.append("Size within suggested limit; monitor volatility percentile.")
+        conditions.append("仓位控制在建议上限内;关注波动率分位。")
         return _decision("approve", conditions, position_cap_pct=suggested)
 
-    conditions.append(
-        "Low measured risk does NOT itself justify a position; direction must come from valuation/momentum evidence."
-    )
+    conditions.append("测算风险偏低本身不足以支持建仓;方向须来自估值或动量方面的证据。")
     return _decision("approve", conditions, position_cap_pct=suggested)
 
 

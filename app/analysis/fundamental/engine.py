@@ -191,7 +191,7 @@ def _red_flags(result: dict[str, Any]) -> list[dict[str, str]]:
             {
                 "code": "negative_cfo_positive_ni",
                 "severity": IssueSeverity.CRITICAL.value,
-                "detail": "Reported profit without operating cash flow.",
+                "detail": "账面盈利,但经营活动现金流为负。",
             }
         )
 
@@ -202,7 +202,7 @@ def _red_flags(result: dict[str, Any]) -> list[dict[str, str]]:
             {
                 "code": "revenue_decline",
                 "severity": IssueSeverity.WARNING.value,
-                "detail": f"Latest revenue growth {yoy[-1]['growth'] * 100:.1f}%.",
+                "detail": f"营收同比 {yoy[-1]['growth'] * 100:.1f}%,正在收缩。",
             }
         )
 
@@ -212,7 +212,7 @@ def _red_flags(result: dict[str, Any]) -> list[dict[str, str]]:
             {
                 "code": "margin_erosion",
                 "severity": IssueSeverity.WARNING.value,
-                "detail": f"Gross margin changed {margin['change_pp']:+.1f}pp over the window.",
+                "detail": f"毛利率在报表窗口内下降 {abs(margin['change_pp']):.1f} 个百分点。",
             }
         )
 
@@ -222,7 +222,7 @@ def _red_flags(result: dict[str, Any]) -> list[dict[str, str]]:
             {
                 "code": "negative_equity",
                 "severity": IssueSeverity.CRITICAL.value,
-                "detail": "Stockholders equity is negative.",
+                "detail": "股东权益为负。",
             }
         )
 

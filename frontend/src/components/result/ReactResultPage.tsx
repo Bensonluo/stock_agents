@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { API } from '@/lib/utils'
 import type { ReactResultResponse } from '@/lib/utils'
+import { toolLabel } from '@/lib/tool-names'
 import { ReactReport } from './ReactReport'
 import { ReportSkeleton } from './ReportSkeleton'
 import { BackToTop } from '@/components/layout/BackToTop'
@@ -177,7 +178,7 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
                 <div className="flex flex-wrap gap-2">
                   {result.tools_used.map((tool, i) => (
                     <Badge key={i} variant="outline" className="font-mono text-xs">
-                      {tool}
+                      {toolLabel(tool, result.tool_names_zh)}
                     </Badge>
                   ))}
                   {result.tools_used.length === 0 && (

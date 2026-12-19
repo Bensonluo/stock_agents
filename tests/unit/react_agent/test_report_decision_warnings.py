@@ -79,7 +79,7 @@ class TestApprovedBuys:
 
         assert decision["action"] == "buy"
         assert len(decision["warnings"]) == 1
-        assert "Counter-trend entry" in decision["warnings"][0]
+        assert "逆势入场" in decision["warnings"][0]
 
     def test_buy_without_regime_omits_warnings(self, monkeypatch) -> None:
         decision = _decision(monkeypatch, "approve", _state(regime=None))
@@ -100,13 +100,23 @@ class TestGateSemantics:
         assert "warnings" not in decision
 
 
+class TestRationale:
+    def test_rationale_closes_with_the_committee_verdict_in_chinese(self, monkeypatch) -> None:
+        refused = _decision(monkeypatch, "veto", _state(regime=None))
+        approved = _decision(monkeypatch, "approve", _state(regime=None))
+
+        assert refused["rationale"].endswith(";风险委员会=否决")
+        assert approved["rationale"].endswith(";风险委员会=通过")
+        assert "committee=" not in refused["rationale"]
+
+
 class TestLowConfidence:
     def test_stale_capped_confidence_warns(self, monkeypatch) -> None:
         decision = _decision(monkeypatch, "approve", _state(regime=None, stale_technical=True))
 
         assert decision["action"] == "buy"
         assert decision["warnings"] == [
-            "Low confidence in this recommendation. Consider waiting for clearer signals."
+            "本条建议的置信度较低,可等信号更清晰后再定。"
         ]
 
 
@@ -132,4 +142,4 @@ class TestOptionRegimeWarnings:
 
         assert decision["action"] == "buy"
         assert len(decision["warnings"]) == 1
-        assert "complacent" in decision["warnings"][0]
+        assert "自满" in decision["warnings"][0]

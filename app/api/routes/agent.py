@@ -18,6 +18,7 @@ from app.react_agent.react_agent import ReActAgent
 from app.services.report_service import ReportService
 from app.storage.database import AnalysisRecord, get_database
 from app.tools.data.fetcher import fetch_stock_data
+from app.tools.registry import TOOL_NAMES_ZH
 from app.utils.llm_json import extract_json
 from app.utils.logging import get_logger
 from app.utils.validators import validate_symbol_count
@@ -77,6 +78,7 @@ class ResultResponse(BaseModel):
     iterations: int
     tools_used: list[str]
     cost: float
+    tool_names_zh: dict[str, str] = Field(default_factory=lambda: dict(TOOL_NAMES_ZH))
 
 
 class ProgressResponse(BaseModel):
@@ -86,6 +88,7 @@ class ProgressResponse(BaseModel):
     max_iterations: int
     tools_used: list[str]
     tool_call_history: list[dict]
+    tool_names_zh: dict[str, str] = Field(default_factory=lambda: dict(TOOL_NAMES_ZH))
     current_step: str
     started_at: str | None
     completed_at: str | None

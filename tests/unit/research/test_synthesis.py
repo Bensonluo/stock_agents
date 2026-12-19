@@ -52,7 +52,7 @@ class TestBullBearDebate:
         }
         debate = bull_bear_debate("FAKE", packet)
 
-        assert debate["invalidation"] == "Red flag: Profit without cash."
+        assert debate["invalidation"] == "风险警示:Profit without cash."
         assert any(point["severity"] == "critical" for point in debate["bear_points"])
 
     def test_empty_packet_yields_no_direction(self) -> None:
@@ -76,9 +76,9 @@ class TestBullBearDebate:
 
         assert debate["bear_points"] == []
         assert debate["strongest_counter"] is not None
-        assert "bear-side evidence" in debate["strongest_counter"].lower()
+        assert "没有空头侧的证据" in debate["strongest_counter"]
         # The counter cites what the bull case rests on — traceable.
-        assert "signal" in debate["strongest_counter"]
+        assert "条信号" in debate["strongest_counter"]
         assert debate["invalidation"] is not None
         assert debate["invalidation"].strip()
 
@@ -87,7 +87,7 @@ class TestBullBearDebate:
         debate = bull_bear_debate("AAPL", packet)
 
         mirror = debate["invalidation"].lower()
-        assert "bearish" in mirror or "flips" in mirror or "breaks" in mirror
+        assert "转为下跌" in mirror or "转弱" in mirror or "不再成立" in mirror
 
     def test_two_sided_packet_keeps_bear_counter_priority(self) -> None:
         packet = {
@@ -105,7 +105,7 @@ class TestBullBearDebate:
         debate = bull_bear_debate("FAKE", packet)
 
         # A real bear point outranks the evidence-gap fallback.
-        assert debate["strongest_counter"] == "Red flag: Profit without cash."
+        assert debate["strongest_counter"] == "风险警示:Profit without cash."
 
 
 class TestEvidenceAuditor:
@@ -231,7 +231,7 @@ class TestRiskCommittee:
 
         assert decision["verdict"] == "limit"
         assert any("5%" in condition for condition in decision["conditions"])
-        assert any("stop-loss" in condition.lower() for condition in decision["conditions"])
+        assert any("止损" in condition for condition in decision["conditions"])
 
     def test_limit_verdict_carries_the_five_percent_cap(self) -> None:
         """The limit branch must set position_cap_pct — react_agent's gate
@@ -270,7 +270,7 @@ class TestRiskCommittee:
         )
 
         assert decision["verdict"] == "approve"
-        assert any("does NOT itself justify" in condition for condition in decision["conditions"])
+        assert any("不足以支持建仓" in condition for condition in decision["conditions"])
 
 
 class TestSynthesize:

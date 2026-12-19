@@ -44,14 +44,14 @@ _BUY_SENT = {"score": 70, "article_count": 3}
 class TestRegimeWarningsPure:
     def test_bear_buy_gets_counter_trend_warning_with_number(self) -> None:
         warnings = _regime_warnings("buy", _BEAR)
-        assert any("Counter-trend" in w for w in warnings)
+        assert any("逆势入场" in w for w in warnings)
         assert any("-8.4%" in w for w in warnings)
 
     def test_bear_buy_gets_all_three_warning_kinds(self) -> None:
         warnings = _regime_warnings("buy", _BEAR)
         assert len(warnings) == 3  # counter-trend + elevated vol + deep drawdown
-        assert any("elevated" in w and "1.4x" in w for w in warnings)
-        assert any("52-week high" in w and "24.0%" in w for w in warnings)
+        assert any("高位" in w and "1.4 倍" in w for w in warnings)
+        assert any("52 周高点" in w and "24.0%" in w for w in warnings)
 
     def test_bear_sell_and_hold_get_nothing(self) -> None:
         assert _regime_warnings("sell", _BEAR) == []
@@ -64,13 +64,13 @@ class TestRegimeWarningsPure:
         regime = {**_BULL, "volatility_regime": "elevated", "vol_ratio_20d_vs_full": 1.6}
         warnings = _regime_warnings("buy", regime)
         assert len(warnings) == 1
-        assert "elevated" in warnings[0] and "1.6x" in warnings[0]
+        assert "高位" in warnings[0] and "1.6 倍" in warnings[0]
 
     def test_deep_drawdown_alone_warns(self) -> None:
         regime = {**_BULL, "drawdown_from_52w_high": -0.27}
         warnings = _regime_warnings("buy", regime)
         assert len(warnings) == 1
-        assert "52-week high" in warnings[0] and "27.0%" in warnings[0]
+        assert "52 周高点" in warnings[0] and "27.0%" in warnings[0]
 
     def test_unknown_or_degraded_regimes_refuse(self) -> None:
         assert _regime_warnings("buy", None) == []
@@ -95,7 +95,7 @@ class TestDecisionLevelAnnotation:
         )
 
         assert decision["action"] == "buy"
-        assert any("Counter-trend" in w for w in decision["warnings"])
+        assert any("逆势入场" in w for w in decision["warnings"])
 
     async def test_decision_numbers_identical_with_and_without_regime(self) -> None:
         agent = DecisionMakingAgent("test-decision")
@@ -129,7 +129,7 @@ class TestDecisionLevelAnnotation:
         )
 
         warnings = result["decisions"]["AAA"]["warnings"]
-        assert any("Counter-trend" in w for w in warnings)
+        assert any("逆势入场" in w for w in warnings)
 
 
 # --- Option-implied regime (iteration 155 block): same annotation-only
@@ -168,14 +168,14 @@ class TestOptionRegimeWarningsPure:
         warnings = _option_regime_warnings("moderate_buy", _OPTION_PANIC)
 
         assert len(warnings) == 1
-        assert "panic" in warnings[0]
+        assert "恐慌" in warnings[0]
         assert "80%" in warnings[0]
 
     def test_complacent_buy_gets_single_warning(self) -> None:
         warnings = _option_regime_warnings("buy", _OPTION_COMPLACENT)
 
         assert len(warnings) == 1
-        assert "complacent" in warnings[0]
+        assert "自满" in warnings[0]
 
     def test_neutral_buy_and_panic_hold_get_nothing(self) -> None:
         neutral = {**_OPTION_PANIC, "regime": "中性"}
@@ -211,7 +211,7 @@ class TestOptionDecisionAnnotation:
             k: v for k, v in plain.items() if k != "warnings"
         }
         assert set(plain["warnings"]) < set(panicked["warnings"])
-        assert any("panic" in w for w in panicked["warnings"])
+        assert any("恐慌" in w for w in panicked["warnings"])
 
     async def test_process_routes_option_implied_into_decision_warnings(self) -> None:
         agent = DecisionMakingAgent("test-decision")
@@ -230,4 +230,4 @@ class TestOptionDecisionAnnotation:
         )
 
         warnings = result["decisions"]["AAA"]["warnings"]
-        assert any("panic" in w for w in warnings)
+        assert any("恐慌" in w for w in warnings)

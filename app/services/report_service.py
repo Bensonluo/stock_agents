@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from app.analysis.copy_zh import DIMENSION_ZH, RECOMMENDATION_ZH, RISK_LEVEL_ZH, TREND_ZH, zh
 from app.analysis.events import build_catalysts_view, next_earnings_window
 from app.analysis.fundamental import compact_quality_view
 from app.analysis.ic import STATIC_DIMENSION_WEIGHTS
@@ -972,12 +973,9 @@ class ReportService:
     def build_title(cls, query: str, symbols: list[str]) -> str:
         if symbols:
             if len(symbols) == 1:
-                return f"Investment Research Report: {symbols[0]}"
-            return (
-                f"Investment Research Report: {', '.join(symbols[:3])}"
-                f"{'...' if len(symbols) > 3 else ''}"
-            )
-        return "Investment Research Report"
+                return f"个股研究报告:{symbols[0]}"
+            return f"个股研究报告:{', '.join(symbols[:3])}" f"{'...' if len(symbols) > 3 else ''}"
+        return "个股研究报告"
 
     @classmethod
     def executive_summary(cls, data: dict[str, Any], sections: dict[str, Any]) -> str:
@@ -1132,6 +1130,30 @@ def _risk_to_score(risk_level: str) -> int:
 STALE_CONFIDENCE_CAP = 0.4
 
 
+def _evidence_bits(
+    fund_score: float | None,
+    fund_rec: str,
+    tech_score: float | None,
+    tech_trend: str,
+    sent_score: float | None,
+    risk_level: str,
+    risk_available: bool,
+) -> list[str]:
+    """The readings a decision's reasoning names, one per dimension that measured something."""
+    bits = []
+    if fund_score is not None:
+        bits.append(
+            f"{DIMENSION_ZH['fundamental']} {fund_score:.0f}/{zh(RECOMMENDATION_ZH, fund_rec)}"
+        )
+    if tech_score is not None:
+        bits.append(f"{DIMENSION_ZH['technical']} {zh(TREND_ZH, tech_trend)}/{tech_score:+.0f}")
+    if sent_score is not None:
+        bits.append(f"{DIMENSION_ZH['sentiment']} {sent_score:+.0f}")
+    if risk_available:
+        bits.append(f"{DIMENSION_ZH['risk']} {zh(RISK_LEVEL_ZH, risk_level)}")
+    return bits
+
+
 def derive_recommendation(
     symbol: str,
     fundamental: dict,
@@ -1230,10 +1252,9 @@ def derive_recommendation(
             "confidence": 0.0,
             "composite_score": None,
             "reasoning": (
-                "Only risk data available — risk alone cannot recommend; "
-                "holding with zero conviction"
+                "只有风险数据 — 仅凭风险不足以给出建议;以零置信度持有"
                 if risk_available
-                else "No dimension has data to score; holding with zero conviction"
+                else "没有任何维度有数据可评;以零置信度持有"
             ),
         }
 
@@ -1249,21 +1270,16 @@ def derive_recommendation(
     # real score and never hit this gate — iteration 23 semantics (the
     # view stands, confidence capped) apply unchanged below.
     if tech_score is None or technical.get("status") == "insufficient_data":
-        survivors = []
-        if fund_score is not None:
-            survivors.append(f"fundamental {fund_score:.0f}/{fund_rec}")
-        if sent_score is not None:
-            survivors.append(f"sentiment {sent_score:+.0f}")
-        if risk_available:
-            survivors.append(f"risk {risk_level}")
+        survivors = _evidence_bits(
+            fund_score, fund_rec, None, "neutral", sent_score, risk_level, risk_available
+        )
         return {
             "action": "hold",
             "confidence": 0.0,
             "composite_score": None,
             "reasoning": (
-                "Market data unavailable — technical analysis has nothing to "
-                "score; directional action withheld, holding with zero "
-                f"conviction (surviving evidence: {', '.join(survivors)})"
+                "行情数据不可用 — 技术面无从评分;不下方向判断,以零置信度持有"
+                f"(保留的证据: {', '.join(survivors)})"
             ),
         }
 
@@ -1285,16 +1301,13 @@ def derive_recommendation(
         action = "sell"
         confidence = round(min(0.9, (100 - combined) / 100), 2)
 
-    evidence_bits = [f"fundamental {fund_score:.0f}/{fund_rec}"] if fund_score is not None else []
-    if tech_score is not None:
-        evidence_bits.append(f"technical {tech_trend}/{tech_score:+.0f}")
-    if sent_score is not None:
-        evidence_bits.append(f"sentiment {sent_score:+.0f}")
-    if risk_available:
-        evidence_bits.append(f"risk {risk_level}")
-    reasoning = f"Composite score {combined:.0f}/100 ({', '.join(evidence_bits)})"
+    evidence_bits = _evidence_bits(
+        fund_score, fund_rec, tech_score, tech_trend, sent_score, risk_level, risk_available
+    )
+    reasoning = f"综合评分 {combined:.0f}/100({', '.join(evidence_bits)})"
     if missing:
-        reasoning += f" [{', '.join(missing)} unavailable — weights renormalized]"
+        names = "、".join(zh(DIMENSION_ZH, m) for m in missing)
+        reasoning += f" [{names} 不可用 — 权重已重新归一]"
 
     # Stale price data caps conviction at both seams' shared formula so the
     # pipeline decision agent and the ReAct report path stay in agreement.
@@ -1302,7 +1315,7 @@ def derive_recommendation(
     freshness = technical.get("freshness") or {}
     if freshness.get("stale"):
         confidence = min(confidence, STALE_CONFIDENCE_CAP)
-        reasoning += f"; price data stale as of {freshness.get('as_of', 'unknown date')}"
+        reasoning += f";行情数据截至 {freshness.get('as_of', '未知日期')} 已不新鲜"
 
     return {
         "action": action,

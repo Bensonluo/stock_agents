@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Loader2, Play } from 'lucide-react'
+import { backtestStrategyLabel } from '@/lib/strategy-label'
 import { API, type BacktestRequest, type BacktestResponse, type StrategiesResponse } from '@/lib/utils'
 import { formatSignedPercent } from '@/lib/format'
 import {
@@ -171,7 +172,7 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
                   <SelectContent>
                     {strategies?.strategies.map((s) => (
                       <SelectItem key={s.name} value={s.name}>
-                        {s.description}
+                        {backtestStrategyLabel(s)}
                       </SelectItem>
                     ))}
                   </SelectContent>

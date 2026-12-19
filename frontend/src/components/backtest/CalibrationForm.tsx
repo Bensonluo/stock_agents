@@ -20,6 +20,7 @@ import {
   type CalibrationHorizon,
   type StrategiesResponse,
 } from '@/lib/utils'
+import { backtestStrategyLabel } from '@/lib/strategy-label'
 import { formatSignedPercent } from '@/lib/format'
 import { parseNumberList, requireDateField, requireDateOrder, requireNonEmptyText, requireNumberField } from '@/lib/parse'
 import { calibrationVerdict } from '@/lib/verdicts'
@@ -138,7 +139,7 @@ export function CalibrationForm() {
                       .filter((s) => TUNABLE_STRATEGIES.has(s.name))
                       .map((s) => (
                         <SelectItem key={s.name} value={s.name}>
-                          {s.description}
+                          {backtestStrategyLabel(s)}
                         </SelectItem>
                       ))}
                   </SelectContent>

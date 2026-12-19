@@ -69,7 +69,7 @@ class TestDerivedRegimeWarnings:
 
         assert rec["action"] == "buy"
         assert len(rec["warnings"]) == 1
-        assert "Counter-trend entry" in rec["warnings"][0]
+        assert "逆势入场" in rec["warnings"][0]
 
     def test_buy_without_regime_omits_warnings(self) -> None:
         rec = _sections(_data(with_regime=False))["recommendations"]["by_symbol"]["TEST"]
@@ -84,5 +84,5 @@ class TestDerivedRegimeWarnings:
 
         assert rec["action"] == "hold"
         assert rec["warnings"] == [
-            "Low confidence in this recommendation. Consider waiting for clearer signals."
+            "本条建议的置信度较低,可等信号更清晰后再定。"
         ]

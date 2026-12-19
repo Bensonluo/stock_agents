@@ -41,7 +41,7 @@ def test_missing_fundamental_reweights_instead_of_neutral_vote() -> None:
 
     assert result["composite_score"] == 55.5
     assert result["action"] == "add"  # absence no longer drags to hold
-    assert "fundamental unavailable" in result["reasoning"]
+    assert "基本面 不可用" in result["reasoning"]
 
 
 def test_only_technical_available_rides_it_alone() -> None:
@@ -64,7 +64,7 @@ def test_zero_evidence_holds_at_zero_conviction() -> None:
     assert result["action"] == "hold"
     assert result["confidence"] == 0.0
     assert result["composite_score"] is None
-    assert "No dimension" in result["reasoning"]
+    assert "没有任何维度" in result["reasoning"]
 
 
 def test_zero_article_sentiment_is_absence_not_neutrality() -> None:
@@ -75,7 +75,7 @@ def test_zero_article_sentiment_is_absence_not_neutrality() -> None:
     # 50/0.85 = 58.8235 -> 58.8 at 1 decimal — versus 57.5 when the same
     # zero score arrives from real articles (first test).
     assert excluded["composite_score"] == 58.8
-    assert "sentiment unavailable" in excluded["reasoning"]
+    assert "情绪 不可用" in excluded["reasoning"]
 
 
 def test_zero_fundamental_score_is_not_fifty() -> None:
@@ -99,7 +99,7 @@ def test_insufficient_risk_level_is_excluded() -> None:
 
     # (60*.45 + 60*.30 + 50*.15)/0.90 = 52.5/0.90 = 58.33
     assert result["composite_score"] == 58.3
-    assert "risk unavailable" in result["reasoning"]
+    assert "风险 不可用" in result["reasoning"]
 
 
 def test_stale_cap_survives_the_rewrite() -> None:
@@ -108,7 +108,7 @@ def test_stale_cap_survives_the_rewrite() -> None:
     result = derive_recommendation("T", _FULL_FUND, stale_tech, _FULL_SENT, _FULL_RISK)
 
     assert result["confidence"] <= 0.4
-    assert "stale" in result["reasoning"]
+    assert "已不新鲜" in result["reasoning"]
 
 
 # ------------------------------------------------------------------
@@ -133,10 +133,10 @@ def test_missing_technical_withholds_the_directional_call() -> None:
     assert result["action"] == "hold"
     assert result["confidence"] == 0.0
     assert result["composite_score"] is None
-    assert "Market data unavailable" in result["reasoning"]
-    assert "directional action withheld" in result["reasoning"]
+    assert "行情数据不可用" in result["reasoning"]
+    assert "不下方向判断" in result["reasoning"]
     # Evidence stays visible even though it cannot drive the action.
-    assert "sentiment -70" in result["reasoning"]
+    assert "情绪 -70" in result["reasoning"]
 
 
 def test_bullish_news_alone_cannot_drive_an_add_either() -> None:
@@ -180,7 +180,7 @@ def test_insufficient_data_technical_block_is_absence_not_neutrality() -> None:
     assert result["action"] == "hold"
     assert result["confidence"] == 0.0
     assert result["composite_score"] is None
-    assert "Market data unavailable" in result["reasoning"]
+    assert "行情数据不可用" in result["reasoning"]
 
 
 def test_react_error_technical_block_is_gated() -> None:
@@ -203,9 +203,9 @@ def test_gated_reasoning_keeps_every_survivor_visible() -> None:
         _FULL_RISK,
     )
 
-    assert "fundamental 62/buy" in result["reasoning"]
-    assert "sentiment +20" in result["reasoning"]
-    assert "risk medium" in result["reasoning"]
+    assert "基本面 62/买入" in result["reasoning"]
+    assert "情绪 +20" in result["reasoning"]
+    assert "风险 中" in result["reasoning"]
 
 
 def test_decision_agent_seam_inherits_the_gate() -> None:
@@ -223,9 +223,9 @@ def test_decision_agent_seam_inherits_the_gate() -> None:
     assert decision["action"] == "hold"
     assert decision["confidence"] == 0.0
     assert decision["score"] is None
-    assert "Market data unavailable" in decision["rationale"]
+    assert "行情数据不可用" in decision["rationale"]
     # Zero-confidence holds keep the established low-confidence warning.
-    assert any("Low confidence" in w for w in decision["warnings"])
+    assert any("置信度较低" in w for w in decision["warnings"])
     # Per-dimension evidence stays honest for IC attribution: technical is
     # absent (None), the measured sentiment value is preserved as-is.
     assert decision["component_scores"]["technical"] is None
@@ -244,7 +244,7 @@ def test_only_risk_path_is_unchanged_by_the_gate() -> None:
         "confidence": 0.0,
         "composite_score": None,
         "reasoning": (
-            "Only risk data available — risk alone cannot recommend; holding with zero conviction"
+            "只有风险数据 — 仅凭风险不足以给出建议;以零置信度持有"
         ),
     }
 
@@ -255,7 +255,7 @@ def test_zero_evidence_reasoning_is_unchanged_by_the_gate() -> None:
     result = derive_recommendation("T", {}, {}, {}, {})
 
     assert result["action"] == "hold"
-    assert result["reasoning"] == "No dimension has data to score; holding with zero conviction"
+    assert result["reasoning"] == "没有任何维度有数据可评;以零置信度持有"
 
 
 def test_stale_but_present_technical_is_not_gated() -> None:
@@ -268,7 +268,7 @@ def test_stale_but_present_technical_is_not_gated() -> None:
     assert result["action"] == "add"
     assert result["confidence"] == 0.4
     assert result["composite_score"] == 57.5
-    assert "price data stale as of 2026-09-01" in result["reasoning"]
+    assert "行情数据截至 2026-09-01 已不新鲜" in result["reasoning"]
 
 
 def test_fundamental_missing_technical_present_is_not_gated() -> None:

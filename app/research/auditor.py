@@ -37,7 +37,7 @@ def audit_packets(data: dict[str, Any], *, today: date | None = None) -> dict[st
                 {
                     "symbol": symbol,
                     "subject": "market_data.as_of",
-                    "detail": f"Data is {age} days old (as_of {as_of}).",
+                    "detail": f"数据已有 {age} 天(截至 {as_of})。",
                 }
             )
         # A market block with no price and no cutoff is a fetch failure, not
@@ -47,7 +47,7 @@ def audit_packets(data: dict[str, Any], *, today: date | None = None) -> dict[st
                 {
                     "symbol": symbol,
                     "subject": "market_data",
-                    "detail": "No usable market data (price and as_of missing — fetch failed).",
+                    "detail": "没有可用的行情数据(缺价格与截止日 — 抓取失败)。",
                 }
             )
 
@@ -72,7 +72,7 @@ def audit_packets(data: dict[str, Any], *, today: date | None = None) -> dict[st
                 {
                     "symbol": symbol,
                     "subject": "market_data",
-                    "detail": "missing market data block (fetch failed or symbol not covered).",
+                    "detail": "缺少行情数据块(抓取失败或未覆盖该代码)。",
                 }
             )
         _insufficient_findings(
@@ -115,11 +115,7 @@ def _insufficient_findings(
     for subject, block in checks:
         status = block.get("status") if isinstance(block, dict) else None
         if block is None or status in ("insufficient_data", "error"):
-            detail = (
-                "no usable data block (missing or fetch failed)"
-                if block is None
-                else f"status={status}"
-            )
+            detail = "没有可用的数据块(缺失或抓取失败)。" if block is None else f"status={status}"
             out.append({"symbol": symbol, "subject": subject, "detail": detail})
 
 
@@ -152,7 +148,7 @@ def _conflict_findings(
                 "symbol": symbol,
                 "severity": "critical",
                 "subject": "fundamental_analysis.quality vs sentiment",
-                "detail": "Critical fundamental red flags coexist with bullish momentum/news; conclusions must not ignore the flags.",
+                "detail": "关键基本面风险警示与看多的动量或新闻同时存在;结论不能无视这些警示。",
             }
         )
     elif quality.get("red_flags") and tech_score >= 40:
@@ -161,7 +157,7 @@ def _conflict_findings(
                 "symbol": symbol,
                 "severity": "warning",
                 "subject": "fundamental_analysis.quality vs technical_analysis",
-                "detail": "Fundamental red flags coexist with strong technical momentum.",
+                "detail": "基本面风险警示与强劲的技术面动量同时存在。",
             }
         )
 

@@ -190,13 +190,13 @@ class TestComplacencyScenario:
 
         decision = state["decision"]["decisions"][CN]
         assert decision["action"] == "buy", "fixture must land in the buy band (non-vacuous gate)"
-        assert any("complacent" in w and "QVIX" in w for w in decision["warnings"]), decision[
+        assert any("自满" in w and "QVIX" in w for w in decision["warnings"]), decision[
             "warnings"
         ]
 
         rec = report["sections"]["recommendations"]["by_symbol"][CN]
         assert rec["action"] == "buy"
-        assert any("complacent" in w and "QVIX" in w for w in rec.get("warnings") or [])
+        assert any("自满" in w and "QVIX" in w for w in rec.get("warnings") or [])
 
 
 # ---------------------------------------------------------------------------
@@ -225,10 +225,10 @@ class TestPanicScenario:
 
         decision = state["decision"]["decisions"][CN]
         assert decision["action"] == "buy", "fixture must land in the buy band (non-vacuous gate)"
-        assert any("panic" in w and "QVIX" in w for w in decision["warnings"]), decision["warnings"]
+        assert any("恐慌" in w and "QVIX" in w for w in decision["warnings"]), decision["warnings"]
 
         rec = report["sections"]["recommendations"]["by_symbol"][CN]
-        assert any("panic" in w and "QVIX" in w for w in rec.get("warnings") or [])
+        assert any("恐慌" in w and "QVIX" in w for w in rec.get("warnings") or [])
 
 
 # ---------------------------------------------------------------------------
@@ -253,8 +253,8 @@ class TestPureAnnotationPin:
         assert d_with["confidence"] == d_without["confidence"]
 
         # The annotation's whole effect is the warning strings.
-        assert any("complacent" in w for w in d_with["warnings"])
-        assert not any("complacent" in w for w in d_without.get("warnings") or [])
+        assert any("自满" in w for w in d_with["warnings"])
+        assert not any("自满" in w for w in d_without.get("warnings") or [])
 
         # Absence convention mirrors market_regime's: risk block key present
         # with None, and the report's risk section carries no option key.

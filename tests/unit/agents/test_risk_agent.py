@@ -152,7 +152,7 @@ async def test_assessment_marks_score_partial_and_withholds_position_without_ben
     assert result["metrics"]["beta_status"] == "insufficient_data"
     assert result["risk_score_status"] == "partial"
     assert result["position_recommendation"]["max_position_size"] is None
-    assert "benchmark" in " ".join(result["warnings"]).lower()
+    assert "基准" in " ".join(result["warnings"])
 
 
 @pytest.mark.asyncio

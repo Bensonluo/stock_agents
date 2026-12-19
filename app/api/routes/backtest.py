@@ -263,59 +263,90 @@ async def run_backtest(request: BacktestRequest) -> BacktestResponse:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+BACKTEST_STRATEGY_NAMES_ZH = {
+    "sma_crossover": "简单均线交叉",
+    "rsi_strategy": "RSI 超买超卖",
+    "macd_strategy": "MACD 信号线交叉",
+    "buy_and_hold": "买入持有基准",
+    "technical_score": "技术面得分回放",
+}
+
+BACKTEST_STRATEGY_DESCRIPTIONS_ZH = {
+    "sma_crossover": "简单均线交叉:快慢两条均线交叉时买卖",
+    "rsi_strategy": "RSI 超买超卖:进入超买区卖出、超卖区买入",
+    "macd_strategy": "MACD 信号线交叉:MACD 线与信号线交叉时买卖",
+    "buy_and_hold": "买入持有基准:期初买入后一直持有的对照",
+    "technical_score": (
+        "技术面得分回放:按决策层的技术面得分复算"
+        "(趋势、RSI、MACD、布林带、成交量,沿用线上的固定窗口);"
+        "只回放技术面一项,约占综合权重的三成"
+    ),
+}
+
+
 @router.get("/strategies")
 async def list_strategies():
     """List available backtesting strategies.
 
+    Each strategy is named in Chinese beside its English name.
+
     Returns:
         List of available strategies
     """
+    strategies = [
+        {
+            "name": "sma_crossover",
+            "description": "Simple Moving Average Crossover",
+            "parameters": {
+                "sma_short": "Short SMA period (default: 20)",
+                "sma_long": "Long SMA period (default: 50)",
+            },
+        },
+        {
+            "name": "rsi_strategy",
+            "description": "RSI Overbought/Oversold",
+            "parameters": {
+                "rsi_period": "RSI period (default: 14)",
+                "rsi_overbought": "Overbought threshold (default: 70)",
+                "rsi_oversold": "Oversold threshold (default: 30)",
+            },
+        },
+        {
+            "name": "macd_strategy",
+            "description": "MACD Signal Line Crossover",
+            "parameters": {
+                "fast_period": "Fast EMA period (default: 12)",
+                "slow_period": "Slow EMA period (default: 26)",
+                "signal_period": "Signal line period (default: 9)",
+            },
+        },
+        {
+            "name": "buy_and_hold",
+            "description": "Buy and Hold Benchmark",
+            "parameters": {},
+        },
+        {
+            "name": "technical_score",
+            "description": (
+                "Replay of the decision layer's technical dimension score "
+                "(trend/RSI/MACD/Bollinger/volume, fixed live windows) — "
+                "backtests what the agent actually recommends on the "
+                "technical dimension only (~30% of the composite weight)"
+            ),
+            "parameters": {
+                "score_threshold": "Buy-ish score cutoff (default: 10, the live "
+                "pipeline's moderate_buy floor)",
+            },
+        },
+    ]
     return {
         "strategies": [
             {
-                "name": "sma_crossover",
-                "description": "Simple Moving Average Crossover",
-                "parameters": {
-                    "sma_short": "Short SMA period (default: 20)",
-                    "sma_long": "Long SMA period (default: 50)",
-                },
-            },
-            {
-                "name": "rsi_strategy",
-                "description": "RSI Overbought/Oversold",
-                "parameters": {
-                    "rsi_period": "RSI period (default: 14)",
-                    "rsi_overbought": "Overbought threshold (default: 70)",
-                    "rsi_oversold": "Oversold threshold (default: 30)",
-                },
-            },
-            {
-                "name": "macd_strategy",
-                "description": "MACD Signal Line Crossover",
-                "parameters": {
-                    "fast_period": "Fast EMA period (default: 12)",
-                    "slow_period": "Slow EMA period (default: 26)",
-                    "signal_period": "Signal line period (default: 9)",
-                },
-            },
-            {
-                "name": "buy_and_hold",
-                "description": "Buy and Hold Benchmark",
-                "parameters": {},
-            },
-            {
-                "name": "technical_score",
-                "description": (
-                    "Replay of the decision layer's technical dimension score "
-                    "(trend/RSI/MACD/Bollinger/volume, fixed live windows) — "
-                    "backtests what the agent actually recommends on the "
-                    "technical dimension only (~30% of the composite weight)"
-                ),
-                "parameters": {
-                    "score_threshold": "Buy-ish score cutoff (default: 10, the live "
-                    "pipeline's moderate_buy floor)",
-                },
-            },
+                **strategy,
+                "name_zh": BACKTEST_STRATEGY_NAMES_ZH[strategy["name"]],
+                "description_zh": BACKTEST_STRATEGY_DESCRIPTIONS_ZH[strategy["name"]],
+            }
+            for strategy in strategies
         ]
     }
 

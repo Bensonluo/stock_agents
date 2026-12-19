@@ -209,7 +209,7 @@ class TestStaleConfidenceCap:
         assert stale["action"] == fresh["action"]  # the view stands, dated
         assert stale["confidence"] == 0.4
         assert fresh["confidence"] > 0.4  # every band floor (0.5) clears the cap
-        assert "stale" in stale["reasoning"]
+        assert "已不新鲜" in stale["reasoning"]
 
     def test_fresh_freshness_leaves_confidence_untouched(self) -> None:
         base = self._decide({"signals": {"trend": "bullish"}, "sentiment": {"score": 35}})
@@ -233,11 +233,11 @@ class TestDecisionWarnings:
         return decision_warnings("buy", {}, confidence)
 
     def test_normal_confidence_is_quiet(self) -> None:
-        assert not any("Low confidence" in w for w in self._warnings(0.72))
+        assert not any("置信度较低" in w for w in self._warnings(0.72))
 
     def test_hold_band_floor_is_quiet(self) -> None:
-        assert not any("Low confidence" in w for w in self._warnings(0.5))
+        assert not any("置信度较低" in w for w in self._warnings(0.5))
 
     def test_stale_cap_and_degraded_paths_warn(self) -> None:
-        assert any("Low confidence" in w for w in self._warnings(0.4))  # stale cap
-        assert any("Low confidence" in w for w in self._warnings(0.0))  # degraded hold
+        assert any("置信度较低" in w for w in self._warnings(0.4))  # stale cap
+        assert any("置信度较低" in w for w in self._warnings(0.0))  # degraded hold

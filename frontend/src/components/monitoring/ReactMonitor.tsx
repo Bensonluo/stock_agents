@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { API } from '@/lib/utils'
 import type { ReactProgressResponse } from '@/lib/utils'
+import { toolLabel } from '@/lib/tool-names'
 import { useDataSourceHealth } from './useDataSourceHealth'
 import { DataSourceHealthPanel } from './DataSourceHealthPanel'
 import { AgentHealthPanel } from './AgentHealthPanel'
@@ -227,7 +228,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className={`font-mono text-sm font-medium ${failed ? 'text-red-700' : 'text-blue-700'}`}>{tc.tool}</span>
+                        <span className={`font-mono text-sm font-medium ${failed ? 'text-red-700' : 'text-blue-700'}`}>{toolLabel(tc.tool, progress.tool_names_zh)}</span>
                         {failed
                           ? <XCircle className="h-3.5 w-3.5 text-red-500 shrink-0" />
                           : <CheckCircle2 className="h-3.5 w-3.5 text-green-500 shrink-0" />}
@@ -253,8 +254,8 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
           <CardContent>
             <div className="flex flex-wrap gap-2">
               {[...new Set(progress.tools_used)].map(tool => (
-                <Badge key={tool} variant="outline" className="font-mono text-xs">
-                  {tool}
+                <Badge key={tool} variant="outline" className="text-xs">
+                  {toolLabel(tool, progress.tool_names_zh)}
                 </Badge>
               ))}
             </div>

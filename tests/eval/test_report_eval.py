@@ -117,7 +117,7 @@ class TestScenarioEvals:
             # A counter-trend buy must say so — the warnings are the only
             # place the regime context reaches the reader's decision.
             assert rec.get("warnings"), "bear-regime buy carries no warnings"
-            assert any("regime" in w for w in rec["warnings"])
+            assert any("下跌趋势" in w for w in rec["warnings"])
 
     async def test_short_benchmark_withholds_regime_trend(self):
         """Under 200 benchmark bars the classifier withholds the trend
@@ -135,7 +135,7 @@ class TestScenarioEvals:
         assert regime["status"] == "ok"
         assert regime["trend"] is None
         rec = report["sections"]["recommendations"]["by_symbol"]["TEST"]
-        assert not any("regime" in w for w in rec.get("warnings") or [])
+        assert not any("逆势入场" in w for w in rec.get("warnings") or [])
 
     async def test_market_data_outage_gates_directional_decisions(self):
         """Full quotes outage (the 2026-09-27 production shape): no bars and
@@ -155,7 +155,7 @@ class TestScenarioEvals:
         # DecisionMakingAgent renames derive_recommendation's composite_score
         # to ``score``; the gated shape carries None (no composite opinion).
         assert decision["score"] is None
-        assert "surviving evidence" in decision["rationale"]
+        assert "保留的证据" in decision["rationale"]
 
     async def test_multi_symbol_mixed_regimes(self):
         """3-symbol fan-out: uptrend + flat + deep drawdown in one run.
