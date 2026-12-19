@@ -40,12 +40,12 @@ async def test_enhancement_layers_run_concurrently(monkeypatch: pytest.MonkeyPat
     synthesis carries narrative AND analysts/pm."""
     panel_ran = asyncio.Event()
 
-    async def _fake_narrator(synthesis, *, llm):
+    async def _fake_narrator(synthesis, *, llm, **kwargs):
         await panel_ran.wait()  # only resolvable while the panel is running
         synthesis["per_symbol"]["AAPL"]["narrative"] = {"bull_narrative": "b", "pm_comment": "c"}
         return synthesis
 
-    async def _fake_panel(synthesis, *, llm):
+    async def _fake_panel(synthesis, *, llm, **kwargs):
         panel_ran.set()
         synthesis["per_symbol"]["AAPL"]["analysts"] = {"technical": {"view": "v", "cites": ["r"]}}
         synthesis["per_symbol"]["AAPL"]["pm"] = {"thesis": "t"}

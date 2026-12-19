@@ -70,3 +70,14 @@ def test_missing_price_stays_na():
         _data("600519", "分析 600519", None), _sections("600519", None)
     )
     assert "当前价 N/A" in summary
+
+
+def test_a_query_that_only_names_a_symbol_reads_in_chinese():
+    # No language cue reads as Chinese, the way the rule tells an LLM; the
+    # summary used to fall to English for want of a Chinese character.
+    summary = ReportService.executive_summary(
+        _data("AAPL", "AAPL", 100.0), _sections("AAPL", 100.0)
+    )
+
+    assert "建议: 买入" in summary
+    assert "Report" not in summary

@@ -34,7 +34,7 @@ REASONING APPROACH:
 
 FINAL REPORT STRUCTURE — your final answer must be a JSON object with this exact structure:
 {{
-  "title": "个股研究报告:SYMBOL",
+  "title": "个股研究报告:SYMBOL (Research Report:SYMBOL when the query is in English)",
   "executive_summary": "...",
   "sections": {{
     "overview": {{

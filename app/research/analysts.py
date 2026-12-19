@@ -21,6 +21,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.utils.llm_json import ainvoke_json
+from app.utils.llm_language import OUTPUT_LANGUAGE_RULE, write_in
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -38,7 +39,8 @@ _SYSTEM_PROMPT = (
     '{"symbols": {"<sym>": {"technical": {"view": str, "cites": [str]}, '
     '"fundamental": {...}, "valuation": {...}, "event": {...}, '
     '"pm": {"thesis": str, "horizon": str, "conditions": [str], '
-    '"invalidation": str, "committee_verdict": str}}}}'
+    '"invalidation": str, "committee_verdict": str}}}}\n'
+    f"{OUTPUT_LANGUAGE_RULE}"
 )
 
 
@@ -47,6 +49,7 @@ async def attach_analyst_panel(
     *,
     llm: Any,
     timeout: float | None = None,
+    lang: str = "zh",
 ) -> dict[str, Any]:
     """Attach ``analysts`` and ``pm`` per symbol; degrade to unchanged output.
 
@@ -61,7 +64,7 @@ async def attach_analyst_panel(
 
     budget = get_settings().panel_timeout_seconds if timeout is None else timeout
     try:
-        panel = await asyncio.wait_for(_request_panel(synthesis, llm), timeout=budget)
+        panel = await asyncio.wait_for(_request_panel(synthesis, llm, lang=lang), timeout=budget)
     except (TimeoutError, Exception) as e:  # noqa: BLE001 - degrade by design
         logger.warning(
             f"Analyst panel unavailable after {budget}s, keeping deterministic synthesis: "
@@ -85,7 +88,9 @@ async def attach_analyst_panel(
     return synthesis
 
 
-async def _request_panel(synthesis: dict[str, Any], llm: Any) -> dict[str, dict[str, Any]]:
+async def _request_panel(
+    synthesis: dict[str, Any], llm: Any, lang: str = "zh"
+) -> dict[str, dict[str, Any]]:
     """One LLM call for all symbols; returns validated {symbol: {...}}."""
     payloads: dict[str, Any] = {}
     for symbol, entry in synthesis["per_symbol"].items():
@@ -111,8 +116,10 @@ async def _request_panel(synthesis: dict[str, Any], llm: Any) -> dict[str, dict[
 
     parsed = await ainvoke_json(
         llm,
-        system=_SYSTEM_PROMPT,
-        user=json.dumps(payloads, ensure_ascii=False, default=str),
+        system=f"{_SYSTEM_PROMPT} {write_in(lang)}",
+        # The stated language again after the payload: its claims are Chinese
+        # sentences, and a real English report came back with the panel in Chinese.
+        user=f"{json.dumps(payloads, ensure_ascii=False, default=str)}\n\n{write_in(lang)}",
     )
     return _validate_panel(parsed, payloads)
 

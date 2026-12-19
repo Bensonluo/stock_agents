@@ -23,7 +23,7 @@ def _day(offset: int) -> str:
 def _data(extra: dict[str, Any]) -> dict[str, Any]:
     base: dict[str, Any] = {
         "symbols": ["TEST"],
-        "query": "horizons",
+        "query": "展望",
         "market_data": {"TEST": {"symbol": "TEST", "current_price": 10.0}},
     }
     base.update(extra)
@@ -108,6 +108,8 @@ class TestHorizonViews:
         assert horizons["1w"]["catalyst"]["type"] == "earnings"
         assert horizons["1m"]["catalyst"]["days_until"] == 15
         assert horizons["3m"]["catalyst"]["days_until"] == 40
+        # A Chinese question keeps the data layer's own titles.
+        assert horizons["1m"]["catalyst"]["title"] == "限售解禁"
 
         watch_1w = " ".join(horizons["1w"]["watch"])
         assert "周线排列bullish" in watch_1w and "持续6周" in watch_1w
@@ -121,6 +123,26 @@ class TestHorizonViews:
         watch_3m = " ".join(horizons["3m"]["watch"])
         assert "红旗1项" in watch_3m
         assert "失效条件: 连续两季营收同比转负" in watch_3m
+
+
+def test_watch_lines_read_in_the_language_of_the_query() -> None:
+    # A real report asked for in English carried "周线排列mixed(持续3周)" here.
+    data = _data(_rich_extra())
+    data["query"] = "Analyze Apple stock"
+    sections = ReportService.build_sections(data)
+    horizons = sections["recommendations"]["horizons"]["TEST"]
+    assert horizons["1w"]["catalyst"]["title"] == "Earnings release"
+    assert horizons["1m"]["catalyst"]["title"] == "Share unlock"
+    titles = [event["title"] for event in sections["catalysts"]["by_symbol"]["TEST"]["events"]]
+    assert titles == ["Earnings release", "Share unlock", "Ex-dividend date", "远期事项"]
+    watch_1w = " ".join(horizons["1w"]["watch"])
+    assert "Weekly averages in a bullish alignment (6 weeks)" in watch_1w
+    assert "sma_20_40 golden cross (3 weeks ago)" in watch_1w
+    watch_1m = " ".join(horizons["1m"]["watch"])
+    assert "Scenario range -29% ~ +24%" in watch_1m
+    assert "Red flags: 1" in horizons["3m"]["watch"]
+    # A stated invalidation is the research synthesis's own sentence, kept as stated.
+    assert horizons["3m"]["watch"][-1].startswith("Invalidation: ")
 
     def test_events_beyond_all_windows_produce_later_only(self) -> None:
         extra = _rich_extra()
@@ -176,3 +198,51 @@ class TestHorizonViews:
         h2 = second["sections"]["recommendations"]["horizons"]
         assert h1 == h2
         json.dumps(h1, ensure_ascii=False)
+
+
+def test_risk_warnings_and_committee_conditions_read_in_english() -> None:
+    # A real English report still carried "标的自身风险高…" and "仓位上限为组合的 5%。".
+    data = _data(_rich_extra())
+    data["query"] = "Analyze Apple stock"
+    data["risk_assessment"] = {
+        "risk_by_symbol": {
+            "TEST": {
+                "risk_level": "high",
+                "risk_score": 80,
+                "warnings": ["标的自身风险高,可考虑降低仓位。", "own words"],
+            }
+        }
+    }
+    data["research_synthesis"] = {
+        "per_symbol": {
+            "TEST": {
+                "debate": {
+                    "invalidation": "技术面趋势转为下跌(情绪跌破零轴)。",
+                    "bear_points": [{"claim": "日线趋势看跌(技术面情绪 -30)。", "strength": 40}],
+                },
+                "committee": {
+                    "verdict": "limit",
+                    "conditions": ["仓位上限为组合的 5%。", "必须设置止损。"],
+                },
+            }
+        }
+    }
+    sections = ReportService.build_sections(data)
+    assert sections["risk_analysis"]["by_symbol"]["TEST"]["warnings"] == [
+        "The stock's own risk is high; a smaller position is worth considering.",
+        "own words",
+    ]
+    assert sections["research_synthesis"]["by_symbol"]["TEST"]["committee_conditions"] == [
+        "Position capped at 5% of the portfolio.",
+        "A stop-loss is mandatory.",
+    ]
+    debate = sections["research_synthesis"]["by_symbol"]["TEST"]
+    assert debate["invalidation"] == (
+        "The technical trend turns down (sentiment falls below zero)."
+    )
+    assert debate["bear_points"] == [
+        {"claim": "Daily trend bearish (technical sentiment -30).", "strength": 40}
+    ]
+    assert sections["recommendations"]["horizons"]["TEST"]["3m"]["watch"][-1] == (
+        "Invalidation: The technical trend turns down (sentiment falls below zero)."
+    )

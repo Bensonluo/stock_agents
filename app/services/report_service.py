@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from app.analysis.copy_zh import DIMENSION_ZH, RECOMMENDATION_ZH, RISK_LEVEL_ZH, TREND_ZH, zh
+from app.analysis.copy_zh import WATCH_EN, decision_copy
 from app.analysis.events import build_catalysts_view, next_earnings_window
 from app.analysis.fundamental import compact_quality_view
 from app.analysis.fundamental.scoring import recommendation_for_score
@@ -22,8 +22,10 @@ from app.analysis.ic import STATIC_DIMENSION_WEIGHTS
 from app.analysis.portfolio import suggest_weights
 from app.analysis.regime import decision_warnings, option_regime_warnings, regime_warnings
 from app.analysis.risk import risk_evidence
+from app.analysis.sentences_en import english_sentence, english_sentences
 from app.analysis.technical import compact_weekly_view
 from app.analysis.valuation import compact_valuation_view
+from app.utils.llm_language import report_language
 
 # Bars of price history carried into the report for sparkline rendering.
 # Three years of closes (~750 floats) would bloat every response; a sparkline
@@ -489,6 +491,7 @@ class ReportService:
 
     @classmethod
     def _risk(cls, c: dict[str, Any]) -> dict[str, Any]:
+        lang = report_language(c.get("query") or "", c.get("symbols") or [])
         by_symbol: dict[str, Any] = {}
         scores: list[float] = []
         for symbol, analysis in c["risk_flat"].items():
@@ -510,7 +513,8 @@ class ReportService:
                 "alpha_ci_95_low": metrics.get("alpha_ci_95_low"),
                 "alpha_ci_95_high": metrics.get("alpha_ci_95_high"),
                 "max_position_size": position.get("max_position_size"),
-                "warnings": analysis.get("warnings", []),
+                # The engine's fixed warnings, in the report's language.
+                "warnings": cls._sentences(analysis.get("warnings"), lang),
             }
             # Annotation blocks pass through when present; degraded entries
             # stay lean — same convention as the technical section's
@@ -641,6 +645,7 @@ class ReportService:
 
     @classmethod
     def _catalysts(cls, c: dict[str, Any]) -> dict[str, Any]:
+        lang = report_language(c.get("query") or "", c.get("symbols") or [])
         """Upcoming events + recent EPS surprise per symbol; empty → absent.
 
         The data layer's ``event_calendar``/``earnings_surprise`` blocks ride
@@ -659,8 +664,26 @@ class ReportService:
                 financial.get("earnings_surprise"),
             )
             if view["events"] or view["earnings_surprise"]:
-                by_symbol[symbol] = view
+                by_symbol[symbol] = cls._events_in(view, lang)
         return {"by_symbol": by_symbol} if by_symbol else {}
+
+    @staticmethod
+    def _events_in(view: dict[str, Any], lang: str) -> dict[str, Any]:
+        """A catalysts view whose event titles read in the report's language."""
+        events = view.get("events") or []
+        if lang != "en" or not events:
+            return view
+        return {
+            **view,
+            "events": [
+                (
+                    {**event, "title": english_sentence(event["title"])}
+                    if isinstance(event, dict) and event.get("title")
+                    else event
+                )
+                for event in events
+            ],
+        }
 
     # 决策期限结构: 窗口(天)与各窗口的主导分析层 — 固定映射、显式声明。
     # 短期由价格动量与消息情绪主导, 中期叠加基本面, 三个月窗口基本面与风险
@@ -673,8 +696,28 @@ class ReportService:
         "3m": ("fundamental", "risk"),
     }
 
+    @staticmethod
+    def _sentences(sentences: list[str] | None, lang: str) -> list[str]:
+        """A list of fixed engine sentences as a reader's language states them."""
+        return english_sentences(sentences) if lang == "en" else list(sentences or [])
+
+    @staticmethod
+    def _sentence(sentence: str | None, lang: str) -> str | None:
+        """`_sentences` for one sentence; a missing one stays missing."""
+        return english_sentence(sentence) if lang == "en" and sentence else sentence
+
     @classmethod
-    def _horizon_views(cls, c: dict[str, Any]) -> dict[str, Any]:
+    def _points(cls, points: list[dict[str, Any]] | None, lang: str, key: str = "claim"):
+        """A list of points carrying one sentence each, stated in `lang`."""
+        if lang != "en":
+            return list(points or [])
+        return [
+            {**point, key: english_sentence(point.get(key))} if point.get(key) else point
+            for point in points or []
+        ]
+
+    @classmethod
+    def _horizon_views(cls, c: dict[str, Any], lang: str = "zh") -> dict[str, Any]:
         """Per-horizon term structure of the single decision, per symbol.
 
         Each window states which analysis layers dominate it, the nearest
@@ -711,11 +754,15 @@ class ReportService:
                     entry["catalyst"] = {
                         "date": nearest.get("date"),
                         "type": nearest.get("type"),
-                        "title": nearest.get("title"),
+                        "title": (
+                            english_sentence(nearest["title"])
+                            if lang == "en" and nearest.get("title")
+                            else nearest.get("title")
+                        ),
                         "days_until": nearest.get("days_until"),
                     }
                     has_content = True
-                watch = cls._horizon_watch(c, symbol, horizon, invalidation)
+                watch = cls._horizon_watch(c, symbol, horizon, invalidation, lang)
                 if watch:
                     entry["watch"] = watch
                     has_content = True
@@ -727,9 +774,15 @@ class ReportService:
 
     @staticmethod
     def _horizon_watch(
-        c: dict[str, Any], symbol: str, horizon: str, invalidation: Any
+        c: dict[str, Any],
+        symbol: str,
+        horizon: str,
+        invalidation: Any,
+        lang: str = "zh",
     ) -> list[str] | None:
         """Deterministic per-horizon watch lines from measured data only."""
+        en = lang == "en"
+        words = WATCH_EN
         watch: list[str] = []
         technical = (c.get("technical_analysis") or {}).get(symbol) or {}
         fundamental = (c.get("fundamental_analysis") or {}).get(symbol) or {}
@@ -740,9 +793,14 @@ class ReportService:
                 state = alignment.get("state")
                 weeks = alignment.get("weeks_in_state")
                 if state and state != "unknown":
-                    line = f"周线排列{state}"
-                    if isinstance(weeks, int | float):
-                        line += f"(持续{int(weeks)}周)"
+                    if not en:
+                        line = f"周线排列{state}"
+                        if isinstance(weeks, int | float):
+                            line += f"(持续{int(weeks)}周)"
+                    elif isinstance(weeks, int | float):
+                        line = words["alignment"].format(state=state, weeks=int(weeks))
+                    else:
+                        line = words["alignment_plain"].format(state=state)
                     watch.append(line)
                 crosses = weekly.get("recent_crosses") or {}
                 for pair, cross in crosses.items():
@@ -752,8 +810,15 @@ class ReportService:
                         continue
                     line = f"{pair} {label}"
                     since = cross.get("weeks_since")
+                    if en and direction in ("golden", "death"):
+                        label = words["cross"].format(direction=direction)
+                        line = f"{pair} {label}"
                     if isinstance(since, int | float):
-                        line += f"({int(since)}周前)"
+                        line += (
+                            words["weeks_ago"].format(weeks=int(since))
+                            if en
+                            else f"({int(since)}周前)"
+                        )
                     watch.append(line)
                     break
         if horizon == "1m":
@@ -768,19 +833,33 @@ class ReportService:
             ]
             upsides = [u for u in upsides if isinstance(u, int | float)]
             if upsides:
-                watch.append(f"情景区间 {min(upsides):+.0f}% ~ {max(upsides):+.0f}%")
+                low, high = f"{min(upsides):+.0f}%", f"{max(upsides):+.0f}%"
+                watch.append(
+                    words["scenario_range"].format(low=low, high=high)
+                    if en
+                    else f"情景区间 {low} ~ {high}"
+                )
         if horizon == "3m":
             quality = compact_quality_view(fundamental.get("quality")) or {}
             red_flags = quality.get("red_flags")
             if isinstance(red_flags, list) and red_flags:
-                watch.append(f"财务质量红旗{len(red_flags)}项")
+                watch.append(
+                    words["red_flags"].format(count=len(red_flags))
+                    if en
+                    else f"财务质量红旗{len(red_flags)}项"
+                )
             if isinstance(invalidation, str) and invalidation.strip():
-                watch.append(f"失效条件: {invalidation.strip()}")
+                watch.append(
+                    f"Invalidation: {english_sentence(invalidation.strip())}"
+                    if en
+                    else f"失效条件: {invalidation.strip()}"
+                )
         return watch or None
 
     @classmethod
     def _synthesis(cls, c: dict[str, Any]) -> dict[str, Any]:
         """Bull/Bear + audit + committee section; empty when not synthesized."""
+        lang = report_language(c.get("query") or "", c.get("symbols") or [])
         synthesis = c["research_synthesis"]
         if not isinstance(synthesis, dict) or not synthesis.get("per_symbol"):
             return {}
@@ -789,13 +868,13 @@ class ReportService:
             debate = entry.get("debate") or {}
             committee = entry.get("committee") or {}
             per_symbol[symbol] = {
-                "thesis": debate.get("thesis"),
-                "strongest_counter": debate.get("strongest_counter"),
-                "invalidation": debate.get("invalidation"),
-                "bull_points": debate.get("bull_points", []),
-                "bear_points": debate.get("bear_points", []),
+                "thesis": cls._sentence(debate.get("thesis"), lang),
+                "strongest_counter": cls._sentence(debate.get("strongest_counter"), lang),
+                "invalidation": cls._sentence(debate.get("invalidation"), lang),
+                "bull_points": cls._points(debate.get("bull_points"), lang),
+                "bear_points": cls._points(debate.get("bear_points"), lang),
                 "committee_verdict": committee.get("verdict"),
-                "committee_conditions": committee.get("conditions", []),
+                "committee_conditions": cls._sentences(committee.get("conditions"), lang),
                 "position_cap_pct": committee.get("position_cap_pct"),
                 "narrative": entry.get("narrative"),
                 "analysts": entry.get("analysts"),
@@ -803,9 +882,13 @@ class ReportService:
             }
         return {
             "audit_verdict": (synthesis.get("audit") or {}).get("verdict"),
-            "audit_stale": (synthesis.get("audit") or {}).get("stale", []),
-            "audit_insufficient": (synthesis.get("audit") or {}).get("insufficient", []),
-            "audit_conflicts": (synthesis.get("audit") or {}).get("conflicts", []),
+            "audit_stale": cls._points((synthesis.get("audit") or {}).get("stale"), lang, "detail"),
+            "audit_insufficient": cls._points(
+                (synthesis.get("audit") or {}).get("insufficient"), lang, "detail"
+            ),
+            "audit_conflicts": cls._points(
+                (synthesis.get("audit") or {}).get("conflicts"), lang, "detail"
+            ),
             "by_symbol": per_symbol,
         }
 
@@ -822,7 +905,9 @@ class ReportService:
         # Term structure of the single decision: per-horizon drivers, window
         # catalysts and watch lines. Absent when nothing measured (the
         # optional-key convention — three constant driver lists are noise).
-        horizons = cls._horizon_views(c)
+        horizons = cls._horizon_views(
+            c, lang=report_language(c.get("query") or "", c.get("symbols") or [])
+        )
         if horizons:
             summary["horizons"] = horizons
         return summary
@@ -889,6 +974,7 @@ class ReportService:
 
     @classmethod
     def _recommendations_from_decisions(cls, c: dict[str, Any]) -> dict[str, Any]:
+        lang = report_language(c.get("query") or "", c.get("symbols") or [])
         """Pipeline path: the decision agent already produced decisions."""
         summary: dict[str, Any] = {
             "by_symbol": {},
@@ -917,7 +1003,7 @@ class ReportService:
             # the key (optional-key convention).
             warnings = decision.get("warnings")
             if warnings:
-                summary["by_symbol"][symbol]["warnings"] = warnings
+                summary["by_symbol"][symbol]["warnings"] = cls._sentences(warnings, lang)
             if "buy" in str(action):
                 summary["portfolio_actions"].append({"symbol": symbol, "action": action})
             elif "sell" in str(action):
@@ -932,6 +1018,7 @@ class ReportService:
     @classmethod
     def _recommendations_derived(cls, c: dict[str, Any]) -> dict[str, Any]:
         """ReAct path: derive the recommendation from the analysis sections."""
+        lang = report_language(c["query"], c["symbols"])
         # Same weights the pipeline decision path consults — the snapshot it
         # primed, when warm; a cold process blends static. Keeps the two
         # paths on one formula, the whole point of sharing derive_recommendation.
@@ -961,6 +1048,7 @@ class ReportService:
                     sentiment,
                     risk,
                     dimension_weights=dimension_weights,
+                    lang=lang,
                 )
             # Same decision-layer warnings the pipeline decision agent emits
             # (shared generators in app/analysis/regime.py) so both paths
@@ -971,7 +1059,7 @@ class ReportService:
                 + option_regime_warnings(rec["action"], c.get("option_implied"))
             )
             if warnings:
-                rec["warnings"] = warnings
+                rec["warnings"] = cls._sentences(warnings, lang)
             by_symbol[symbol] = rec
 
         portfolio_actions = [
@@ -996,17 +1084,23 @@ class ReportService:
 
     @classmethod
     def build_title(cls, query: str, symbols: list[str]) -> str:
+        """The report's title, in the language of the query it was asked in.
+
+        English when the query reads as English words beside the symbols; a
+        query that only names symbols, or gives none, reads as Chinese.
+        """
+        named = "Research Report" if report_language(query, symbols) == "en" else "个股研究报告"
         if symbols:
             if len(symbols) == 1:
-                return f"个股研究报告:{symbols[0]}"
-            return f"个股研究报告:{', '.join(symbols[:3])}" f"{'...' if len(symbols) > 3 else ''}"
-        return "个股研究报告"
+                return f"{named}:{symbols[0]}"
+            return f"{named}:{', '.join(symbols[:3])}" f"{'...' if len(symbols) > 3 else ''}"
+        return named
 
     @classmethod
     def executive_summary(cls, data: dict[str, Any], sections: dict[str, Any]) -> str:
         """Concise per-symbol summary; language matches the query."""
         c = cls._normalize(data)
-        lang = detect_lang(c["query"])
+        lang = report_language(c["query"], c["symbols"])
         labels = _RECOMMEND_LABELS[lang]
 
         rec_section = sections.get("recommendations", {}) or {}
@@ -1127,16 +1221,6 @@ def _price_prefix(symbol: str) -> str:
     return "$"
 
 
-def detect_lang(text: str) -> str:
-    """Return 'zh' if the text contains CJK characters, else 'en'."""
-    if not text:
-        return "en"
-    for ch in text:
-        if "一" <= ch <= "鿿" or "㐀" <= ch <= "䶿":
-            return "zh"
-    return "en"
-
-
 def _risk_to_score(risk_level: str) -> int:
     """Map risk level (low..very_high) to 0..100 (lower = safer)."""
     return {
@@ -1163,19 +1247,25 @@ def _evidence_bits(
     sent_score: float | None,
     risk_level: str,
     risk_available: bool,
+    lang: str = "zh",
 ) -> list[str]:
     """The readings a decision's reasoning names, one per dimension that measured something."""
+    words = decision_copy(lang)
     bits = []
     if fund_score is not None:
         bits.append(
-            f"{DIMENSION_ZH['fundamental']} {fund_score:.0f}/{zh(RECOMMENDATION_ZH, fund_rec)}"
+            f"{words.dimension['fundamental']} {fund_score:.0f}"
+            f"/{words.recommendation.get(fund_rec, fund_rec)}"
         )
     if tech_score is not None:
-        bits.append(f"{DIMENSION_ZH['technical']} {zh(TREND_ZH, tech_trend)}/{tech_score:+.0f}")
+        bits.append(
+            f"{words.dimension['technical']} {words.trend.get(tech_trend, tech_trend)}"
+            f"/{tech_score:+.0f}"
+        )
     if sent_score is not None:
-        bits.append(f"{DIMENSION_ZH['sentiment']} {sent_score:+.0f}")
+        bits.append(f"{words.dimension['sentiment']} {sent_score:+.0f}")
     if risk_available:
-        bits.append(f"{DIMENSION_ZH['risk']} {zh(RISK_LEVEL_ZH, risk_level)}")
+        bits.append(f"{words.dimension['risk']} {words.risk_level.get(risk_level, risk_level)}")
     return bits
 
 
@@ -1186,8 +1276,13 @@ def derive_recommendation(
     sentiment: dict,
     risk: dict,
     dimension_weights: Mapping[str, float] | None = None,
+    lang: str = "zh",
 ) -> dict:
     """Rule-based action synthesis that ALWAYS agrees with the analysis.
+
+    ``lang`` picks the words the reasoning is written in (``"en"``, or
+    Chinese by default); the action, the confidence and the scores do not
+    depend on it.
 
     Combines fundamental score (0-100), technical sentiment (-100..100),
     sentiment score (-100..100), and risk level into a single action.
@@ -1268,6 +1363,7 @@ def derive_recommendation(
     else:
         missing.append("risk")
 
+    words = decision_copy(lang)
     if fund_score is None and tech_score is None and sent_score is None:
         # No directional dimension has data. Risk is a modifier, never a
         # signal: "low risk" alone must not become a buy, so the decision
@@ -1276,11 +1372,7 @@ def derive_recommendation(
             "action": "hold",
             "confidence": 0.0,
             "composite_score": None,
-            "reasoning": (
-                "只有风险数据 — 仅凭风险不足以给出建议;以零置信度持有"
-                if risk_available
-                else "没有任何维度有数据可评;以零置信度持有"
-            ),
+            "reasoning": words.only_risk if risk_available else words.nothing,
         }
 
     # Market-data gate (2026-09-27 production smoke): with every quotes
@@ -1296,16 +1388,13 @@ def derive_recommendation(
     # view stands, confidence capped) apply unchanged below.
     if tech_score is None or technical.get("status") == "insufficient_data":
         survivors = _evidence_bits(
-            fund_score, fund_rec, None, "neutral", sent_score, risk_level, risk_available
+            fund_score, fund_rec, None, "neutral", sent_score, risk_level, risk_available, lang
         )
         return {
             "action": "hold",
             "confidence": 0.0,
             "composite_score": None,
-            "reasoning": (
-                "行情数据不可用 — 技术面无从评分;不下方向判断,以零置信度持有"
-                f"(保留的证据: {', '.join(survivors)})"
-            ),
+            "reasoning": words.no_quotes + words.kept.format(evidence=words.joiner.join(survivors)),
         }
 
     combined = sum(score * weight for score, weight in parts) / sum(weight for _, weight in parts)
@@ -1327,12 +1416,19 @@ def derive_recommendation(
         confidence = round(min(0.9, (100 - combined) / 100), 2)
 
     evidence_bits = _evidence_bits(
-        fund_score, fund_rec, tech_score, tech_trend, sent_score, risk_level, risk_available
+        fund_score,
+        fund_rec,
+        tech_score,
+        tech_trend,
+        sent_score,
+        risk_level,
+        risk_available,
+        lang,
     )
-    reasoning = f"综合评分 {combined:.0f}/100({', '.join(evidence_bits)})"
+    reasoning = f"{words.composite} {combined:.0f}/100({words.joiner.join(evidence_bits)})"
     if missing:
-        names = "、".join(zh(DIMENSION_ZH, m) for m in missing)
-        reasoning += f" [{names} 不可用 — 权重已重新归一]"
+        names = words.names_joiner.join(words.dimension.get(m, m) for m in missing)
+        reasoning += f" [{words.missing.format(names=names)}]"
 
     # Stale price data caps conviction at both seams' shared formula so the
     # pipeline decision agent and the ReAct report path stay in agreement.
@@ -1340,7 +1436,7 @@ def derive_recommendation(
     freshness = technical.get("freshness") or {}
     if freshness.get("stale"):
         confidence = min(confidence, STALE_CONFIDENCE_CAP)
-        reasoning += f";行情数据截至 {freshness.get('as_of', '未知日期')} 已不新鲜"
+        reasoning += words.stale.format(as_of=freshness.get("as_of") or words.unknown_date)
 
     return {
         "action": action,

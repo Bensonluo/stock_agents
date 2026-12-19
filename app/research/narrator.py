@@ -20,6 +20,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.utils.llm_json import ainvoke_json
+from app.utils.llm_language import OUTPUT_LANGUAGE_RULE, write_in
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -31,6 +32,7 @@ _SYSTEM_PROMPT = (
     "3) pm_comment 必须尊重委员会裁决与条件,不得建议超出裁决的方向;"
     '4) 只输出 JSON,形如 {"symbols": {"<symbol>": {"bull_narrative": str, '
     '"bear_narrative": str, "pm_comment": str}}},不要输出其他文字。'
+    f" {OUTPUT_LANGUAGE_RULE}"
 )
 
 
@@ -39,6 +41,7 @@ async def narrate_synthesis(
     *,
     llm: Any,
     timeout: float | None = None,
+    lang: str = "zh",
 ) -> dict[str, Any]:
     """Attach ``narrative`` per symbol; returns synthesis unchanged on failure.
 
@@ -53,7 +56,9 @@ async def narrate_synthesis(
 
     budget = get_settings().narration_timeout_seconds if timeout is None else timeout
     try:
-        narratives = await asyncio.wait_for(_request_narratives(synthesis, llm), timeout=budget)
+        narratives = await asyncio.wait_for(
+            _request_narratives(synthesis, llm, lang=lang), timeout=budget
+        )
     except (TimeoutError, Exception) as e:  # noqa: BLE001 - degrade by design
         logger.warning(
             f"LLM narration unavailable after {budget}s, using deterministic synthesis: "
@@ -80,7 +85,9 @@ async def narrate_synthesis(
     return synthesis
 
 
-async def _request_narratives(synthesis: dict[str, Any], llm: Any) -> dict[str, Any]:
+async def _request_narratives(
+    synthesis: dict[str, Any], llm: Any, lang: str = "zh"
+) -> dict[str, Any]:
     """Ask the LLM once for all symbols; returns {symbol: {...}} or {}."""
     user_payload = json.dumps(
         {
@@ -90,7 +97,7 @@ async def _request_narratives(synthesis: dict[str, Any], llm: Any) -> dict[str, 
         ensure_ascii=False,
         default=str,
     )
-    parsed = await ainvoke_json(llm, system=_SYSTEM_PROMPT, user=user_payload)
+    parsed = await ainvoke_json(llm, system=f"{_SYSTEM_PROMPT} {write_in(lang)}", user=user_payload)
     return _parse_narratives(parsed, set(synthesis["per_symbol"]))
 
 

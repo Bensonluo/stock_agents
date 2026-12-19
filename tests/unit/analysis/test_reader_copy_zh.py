@@ -72,12 +72,54 @@ def test_gated_decisions_state_why_they_hold_in_chinese_and_keep_the_evidence():
     assert nothing["reasoning"] == "没有任何维度有数据可评;以零置信度持有"
 
 
+def test_decision_reasoning_follows_an_english_query():
+    full = derive_recommendation("NVDA", FUND, TECH, NEWS, HIGH_RISK, lang="en")
+    assert full["reasoning"] == (
+        f"Composite score {full['composite_score']:.0f}/100"
+        "(Fundamental 79/Firm Buy, Technical bullish/+35, Sentiment +12, Risk very high)"
+    )
+    only_risk = derive_recommendation("NVDA", {}, {}, {}, HIGH_RISK, lang="en")
+    assert only_risk["reasoning"] == (
+        "Only risk data — risk alone does not support a recommendation; holding at zero confidence"
+    )
+    nothing = derive_recommendation("NVDA", {}, {}, {}, {}, lang="en")
+    assert nothing["reasoning"] == ("No dimension has data to score; holding at zero confidence")
+    gated = derive_recommendation("NVDA", FUND, {}, NEWS, HIGH_RISK, lang="en")
+    assert gated["reasoning"] == (
+        "Market data unavailable — the technical dimension cannot be scored; "
+        "no direction is called, holding at zero confidence "
+        "(evidence kept: Fundamental 79/Firm Buy, Sentiment +12, Risk very high)"
+    )
+    stale = {**TECH, "freshness": {"stale": True, "as_of": "2026-01-02"}}
+    stated = derive_recommendation("NVDA", FUND, stale, NEWS, HIGH_RISK, lang="en")
+    assert stated["reasoning"].endswith("; price data as of 2026-01-02 is stale")
+    partial = derive_recommendation("NVDA", {}, TECH, {}, {}, lang="en")
+    assert (
+        "[Fundamental, Sentiment, Risk unavailable — weights renormalized]" in partial["reasoning"]
+    )
+
+
 def test_title_names_a_stock_report_in_chinese():
     assert ReportService.build_title("", ["NVDA"]) == "个股研究报告:NVDA"
     assert ReportService.build_title("", ["AAPL", "MSFT", "NVDA", "TSLA"]) == (
         "个股研究报告:AAPL, MSFT, NVDA..."
     )
     assert ReportService.build_title("", []) == "个股研究报告"
+
+
+def test_title_follows_an_english_query():
+    # The executive summary already follows the query's language; the title reads with it.
+    assert ReportService.build_title("Analyze Apple stock", ["AAPL"]) == "Research Report:AAPL"
+    assert ReportService.build_title("AAPL vs MSFT, which is better?", ["AAPL", "MSFT"]) == (
+        "Research Report:AAPL, MSFT"
+    )
+    assert ReportService.build_title("Compare NVDA", []) == "Research Report"
+    # A bare code is no language cue: it reads as Chinese, the way the UI does.
+    assert ReportService.build_title("NVDA", ["NVDA"]) == "个股研究报告:NVDA"
+    assert (
+        ReportService.build_title("600519 和 AAPL", ["600519", "AAPL"])
+        == "个股研究报告:600519, AAPL"
+    )
 
 
 def test_risk_warnings_read_in_chinese():

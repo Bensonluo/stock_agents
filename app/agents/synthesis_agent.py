@@ -12,6 +12,7 @@ from typing import Any
 from app.agents.base import StatelessAgent
 from app.orchestration.state import AgentState
 from app.research import attach_analyst_panel, narrate_synthesis, synthesize
+from app.utils.llm_language import report_language
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -39,8 +40,12 @@ class ResearchSynthesisAgent(StatelessAgent):
             # safe to run concurrently: worst-case wall time drops from
             # narration + panel to max(narration, panel).
             narrated, _panelled = await asyncio.gather(
-                narrate_synthesis(synthesis, llm=self.llm),
-                attach_analyst_panel(synthesis, llm=self.llm),
+                narrate_synthesis(
+                    synthesis, llm=self.llm, lang=report_language(data["query"], data["symbols"])
+                ),
+                attach_analyst_panel(
+                    synthesis, llm=self.llm, lang=report_language(data["query"], data["symbols"])
+                ),
             )
             synthesis = narrated
         blocked = synthesis["audit"]["verdict"] == "blocked"

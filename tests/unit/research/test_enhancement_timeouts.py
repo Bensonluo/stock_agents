@@ -79,7 +79,7 @@ async def test_narrator_timeout_log_names_the_exception_class(
     the budget (the production "empty message exception" hid the cause)."""
     monkeypatch.setattr(get_settings(), "narration_timeout_seconds", 0.05)
 
-    async def _hang(synthesis, llm):
+    async def _hang(synthesis, llm, **kwargs):
         await asyncio.sleep(5)
 
     monkeypatch.setattr(narrator_mod, "_request_narratives", _hang)
@@ -115,7 +115,7 @@ async def test_panel_timeout_log_names_the_exception_class(
 ) -> None:
     monkeypatch.setattr(get_settings(), "panel_timeout_seconds", 0.05)
 
-    async def _hang(synthesis, llm):
+    async def _hang(synthesis, llm, **kwargs):
         await asyncio.sleep(5)
 
     monkeypatch.setattr(analysts_mod, "_request_panel", _hang)

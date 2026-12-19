@@ -15,7 +15,7 @@ from app.analysis.regime import (
 from app.analysis.sizing import RISK_BUDGET_PCT, STOP_MULTIPLE, atr_position_size
 from app.orchestration.state import AgentState
 from app.services.report_service import derive_recommendation
-from app.utils.llm_language import OUTPUT_LANGUAGE_RULE
+from app.utils.llm_language import OUTPUT_LANGUAGE_RULE, report_language
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -74,6 +74,8 @@ class DecisionMakingAgent(StatelessAgent):
         )
 
         results = {}
+        # The reasoning is written in the language the report was asked in.
+        lang = report_language(state.get("query") or "", symbols)
 
         # IC-driven dimension weights: the measured predictive power of each
         # dimension feeds back into the composite blend (static 45/30/15
@@ -95,6 +97,7 @@ class DecisionMakingAgent(StatelessAgent):
                     market_regime=market_regime,
                     option_implied=option_implied,
                     dimension_weights=dimension_weights,
+                    lang=lang,
                 )
                 if decision:
                     results[symbol] = decision
@@ -150,6 +153,7 @@ class DecisionMakingAgent(StatelessAgent):
         market_regime: dict | None = None,
         option_implied: dict | None = None,
         dimension_weights: dict[str, float] | None = None,
+        lang: str = "zh",
     ) -> dict[str, Any]:
         """Make investment decision for a single symbol.
 
@@ -187,6 +191,7 @@ class DecisionMakingAgent(StatelessAgent):
             sentiment,
             risk,
             dimension_weights=dimension_weights,
+            lang=lang,
         )
         action = recommendation["action"]
         confidence = recommendation["confidence"]
