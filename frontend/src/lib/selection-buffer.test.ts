@@ -14,9 +14,9 @@ describe('readSelectionBuffer', () => {
   })
 
   it('refuses a value outside the bounds in words', () => {
-    expect(readSelectionBuffer('1.5')).toMatch(/between 0 and 1/)
-    expect(readSelectionBuffer('-0.1')).toMatch(/between 0 and 1/)
-    expect(readSelectionBuffer('abc')).toMatch(/must be a number/)
+    expect(readSelectionBuffer('1.5')).toMatch(/0 到 1 之间/)
+    expect(readSelectionBuffer('-0.1')).toMatch(/0 到 1 之间/)
+    expect(readSelectionBuffer('abc')).toMatch(/需为数字/)
   })
 })
 
@@ -45,10 +45,10 @@ describe('readBufferList', () => {
   })
 
   it('refuses a value that is not such a share, or too many', () => {
-    expect(readBufferList('0, 0.5')).toMatch(/above 0 and at most 1/)
-    expect(readBufferList('1.5')).toMatch(/above 0 and at most 1/)
-    expect(readBufferList('0.5,,0.2')).toMatch(/above 0 and at most 1/)
-    expect(readBufferList('0.1, 0.2, 0.3, 0.4, 0.5')).toMatch(/At most 4/)
+    expect(readBufferList('0, 0.5')).toMatch(/大于 0 且不超过 1/)
+    expect(readBufferList('1.5')).toMatch(/大于 0 且不超过 1/)
+    expect(readBufferList('0.5,,0.2')).toMatch(/大于 0 且不超过 1/)
+    expect(readBufferList('0.1, 0.2, 0.3, 0.4, 0.5')).toMatch(/最多尝试 4/)
   })
 })
 

@@ -187,7 +187,7 @@ describe('PaperPerformanceCard', () => {
   it('renders benchmark-relative KPIs, P&L reconciliation bridge, friction, and bounded symbol attribution', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="25:14:2:1042500" />)
 
-    expect(await screen.findByText('Benchmark: ^GSPC')).toBeInTheDocument()
+    expect(await screen.findByText('基准:^GSPC')).toBeInTheDocument()
     expect(screen.getByText('+4.25%')).toBeInTheDocument()
     expect(screen.getByText('+2.15%')).toBeInTheDocument()
     expect(screen.getByText('1.38')).toBeInTheDocument()
@@ -198,18 +198,18 @@ describe('PaperPerformanceCard', () => {
     // P&L bridge and friction decomposition
     expect(screen.getByText('+42,500.00')).toBeInTheDocument()
     expect(screen.getByText('+18,400.00')).toBeInTheDocument()
-    expect(screen.getByText(/Embedded Friction: 825.00/)).toBeInTheDocument()
+    expect(screen.getByText(/内含摩擦: 825\.00/)).toBeInTheDocument()
 
     // Bounded symbol attribution table shows open/closed badges and omitted count
-    expect(screen.getByText(/top 2 of 5, 3 omitted/)).toBeInTheDocument()
+    expect(screen.getByText(/共 5 只,列出 2 只,另有 3 只未列出/)).toBeInTheDocument()
     // The loading placeholder is replaced once analytics arrive.
-    expect(screen.queryByText('Loading performance analytics…')).toBeNull()
+    expect(screen.queryByText('正在加载绩效归因…')).toBeNull()
     // Complete ledger reads render no truncation notice.
     expect(screen.queryByText(/reached the cap/)).toBeNull()
     expect(screen.getByText('NVDA')).toBeInTheDocument()
     expect(screen.getByText('MSFT')).toBeInTheDocument()
-    expect(screen.getByText('open')).toBeInTheDocument()
-    expect(screen.getByText('closed')).toBeInTheDocument()
+    expect(screen.getByText('持仓中')).toBeInTheDocument()
+    expect(screen.getByText('已平仓')).toBeInTheDocument()
   })
 
   it('states the drawdowns of the shuffled paths beside the equity curve', async () => {
@@ -219,7 +219,7 @@ describe('PaperPerformanceCard', () => {
     const region = screen.getByRole('region', { name: /打乱顺序模拟/ })
     expect(region.textContent).toContain('打乱顺序后的最大回撤1.10%')
     expect(region.textContent).toContain('打乱顺序后的最大回撤(95 分位)1.70%')
-    expect(region.textContent).toContain("Shuffled Paths Drawing This Run's80.00%")
+    expect(region.textContent).toContain('打乱后回撤不小于本次的路径占比80.00%')
   })
 
   it('states how firmly the account Sharpe is read', async () => {
@@ -242,7 +242,7 @@ describe('PaperPerformanceCard', () => {
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    await screen.findByText('Benchmark: ^GSPC')
+    await screen.findByText('基准:^GSPC')
     expect(screen.queryByRole('region', { name: /夏普比率的把握/ })).toBeNull()
   })
 
@@ -296,7 +296,7 @@ describe('PaperPerformanceCard', () => {
 
   it('draws the Omega curve of the account curve and says so when there is none', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
-    const heading = await screen.findByRole('heading', { name: 'Omega Curve · 账户曲线' })
+    const heading = await screen.findByRole('heading', { name: 'Omega 曲线 · 账户曲线' })
     expect(heading.parentElement?.textContent).not.toContain('基准')
     cleanup()
 
@@ -304,8 +304,8 @@ describe('PaperPerformanceCard', () => {
     const { omega_curve, ...metrics } = portfolio_metrics
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
-    await screen.findByText('Benchmark: ^GSPC')
-    expect(screen.queryByRole('heading', { name: 'Omega Curve · 账户曲线' })).toBeNull()
+    await screen.findByText('基准:^GSPC')
+    expect(screen.queryByRole('heading', { name: 'Omega 曲线 · 账户曲线' })).toBeNull()
   })
 
   it('shows no risk-adjusted section when the account states none', async () => {
@@ -314,7 +314,7 @@ describe('PaperPerformanceCard', () => {
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    await screen.findByText('Benchmark: ^GSPC')
+    await screen.findByText('基准:^GSPC')
     expect(screen.queryByRole('region', { name: /风险调整读数/ })).toBeNull()
   })
 
@@ -345,7 +345,7 @@ describe('PaperPerformanceCard', () => {
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    await screen.findByText('Benchmark: ^GSPC')
+    await screen.findByText('基准:^GSPC')
     expect(screen.queryByRole('region', { name: /回撤读数/ })).toBeNull()
   })
 
@@ -375,9 +375,9 @@ describe('PaperPerformanceCard', () => {
 
   it('refetches with the selected benchmark override when the operator switches benchmarks', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
-    await screen.findByText('Benchmark: ^GSPC')
+    await screen.findByText('基准:^GSPC')
 
-    fireEvent.change(screen.getByLabelText('Comparison Benchmark'), {
+    fireEvent.change(screen.getByLabelText('对比基准'), {
       target: { value: '000001.SS' },
     })
 
@@ -404,7 +404,7 @@ describe('PaperPerformanceCard', () => {
     const { rerender } = render(
       <PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />
     )
-    expect(await screen.findByText(/Benchmark feed \(\^GSPC\) is currently unavailable/)).toBeInTheDocument()
+    expect(await screen.findByText(/\^GSPC 的基准行情当前不可用/)).toBeInTheDocument()
     // Portfolio metrics & P&L bridge remain visible despite benchmark outage.
     expect(screen.getByText('+42,500.00')).toBeInTheDocument()
 
@@ -417,7 +417,7 @@ describe('PaperPerformanceCard', () => {
     mocks.getAccountPerformance.mockReturnValueOnce(new Promise(() => {}))
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    expect(await screen.findByText('Loading performance analytics…')).toBeInTheDocument()
+    expect(await screen.findByText('正在加载绩效归因…')).toBeInTheDocument()
   })
 
   it('discloses when a ledger table reached the analytics row cap', async () => {
@@ -429,7 +429,7 @@ describe('PaperPerformanceCard', () => {
 
     expect(
       await screen.findByText(
-        /capped at the 5,000 newest rows per table; fills, orders reached the cap/
+        /每张表最多读取最新的 5,000 行;fills、orders 已达到上限/
       )
     ).toBeInTheDocument()
   })

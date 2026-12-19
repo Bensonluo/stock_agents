@@ -63,9 +63,9 @@ describe('sleeveSignalLines', () => {
         },
       ])
     ).toEqual([
-      'Sleeves Without a Target · 1 sleeve',
-      'dual_momentum named no target at 11 rebalances, short of the history its strategy needs at each of them; its first target came on 2024-12-31.',
-      'A sleeve without a target carries no weight, so its return and correlation cover the rest of the run.',
+      '没出目标的策略 · 1 个',
+      'dual_momentum 有 11 次调仓没有给出目标,其中每次是它需要的历史长度还不够;它首次给出目标是 2024-12-31。',
+      '没出目标的策略不占仓位,所以它的收益和相关性只覆盖这次运行的其余部分。',
     ])
   })
 
@@ -80,7 +80,7 @@ describe('sleeveSignalLines', () => {
         },
       ])[1]
     ).toBe(
-      'mean_reversion named no target at 11 rebalances, short of the history its strategy needs at 5 of them and for other reasons at 6 of them (no_oversold_uptrend_pullbacks); it named none in this run.'
+      'mean_reversion 有 11 次调仓没有给出目标,其中 5 次是它需要的历史长度还不够,其中 6 次是其他原因(no_oversold_uptrend_pullbacks);这次运行里它一次也没有给出目标。'
     )
   })
 
@@ -93,16 +93,16 @@ describe('sleeveSignalLines', () => {
         reasons: { r_one: 1, r_two: 1, r_three: 1, r_four: 1, r_five: 1 },
       },
     ])
-    expect(line[0]).toBe('Sleeves Without a Target · 1 sleeve')
+    expect(line[0]).toBe('没出目标的策略 · 1 个')
     expect(line[1]).toBe(
-      'defensive named no target at 5 rebalances, for other reasons at each of them (r_one, r_two, r_three, r_four, and 1 more); its first target came on 2024-06-28.'
+      'defensive 有 5 次调仓没有给出目标,其中每次是其他原因(r_one、r_two、r_three、r_four 等 5 个);它首次给出目标是 2024-06-28。'
     )
     expect(
       sleeveSignalLines([
         { name: 'defensive', rebalances: 1, firstDate: '2024-06-28', reasons: { r_one: 1 } },
       ])[1]
     ).toBe(
-      'defensive named no target at 1 rebalance, for other reasons at each of them (r_one); its first target came on 2024-06-28.'
+      'defensive 有 1 次调仓没有给出目标,其中每次是其他原因(r_one);它首次给出目标是 2024-06-28。'
     )
     expect(sleeveSignalLines([])).toEqual([])
   })

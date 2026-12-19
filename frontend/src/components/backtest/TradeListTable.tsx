@@ -29,7 +29,7 @@ function cellText(trip: RoundTrip): string[] {
         })}`
   return [
     trip.entryDate,
-    trip.exitDate === null ? 'open' : trip.closedAtEnd ? `${trip.exitDate} · 期末强平` : trip.exitDate,
+    trip.exitDate === null ? '未平仓' : trip.closedAtEnd ? `${trip.exitDate} · 期末强平` : trip.exitDate,
     trip.entryPrice.toFixed(2),
     trip.exitPrice?.toFixed(2) ?? '—',
     sharesText(trip),
@@ -48,7 +48,7 @@ export function TradeListTable({ trades }: { trades: unknown }) {
   const roundTrips = pairRoundTrips(trades).length
   return (
     <div className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full text-xs" aria-label="Trades">
+      <table className="w-full text-xs" aria-label="成交回合">
         <caption className="px-3 py-2 text-left text-muted-foreground">
           {roundTripLine(trips, roundTrips)} · 盈亏已扣除买卖两侧的成交费用 · 浮盈浮亏是持有期间最高价、最低价相对入场开盘价的涨跌幅,未扣费用
         </caption>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { keyAsName, type SleeveNamer } from '@/lib/sleeve-names'
 import { buildIcCalendar, cellShade } from '@/lib/factor-ic-calendar'
 import { fmtNum } from './format'
 
@@ -12,6 +13,7 @@ function yearCell(cell: { icMean: number | null; tStatNw: number | null } | unde
 
 interface FactorIcCalendarProps {
   result: unknown
+  nameOf?: SleeveNamer
 }
 
 /**
@@ -20,7 +22,7 @@ interface FactorIcCalendarProps {
  * yearly IC beside it with its Newey-West t-statistic. A result that states no
  * calendar shows nothing.
  */
-export function FactorIcCalendar({ result }: FactorIcCalendarProps) {
+export function FactorIcCalendar({ result, nameOf = keyAsName }: FactorIcCalendarProps) {
   const [horizon, setHorizon] = useState('5')
   const reading = useMemo(() => buildIcCalendar(result, horizon), [result, horizon])
   if (!reading) return null
@@ -31,11 +33,11 @@ export function FactorIcCalendar({ result }: FactorIcCalendarProps) {
   return (
     <div className="space-y-3" data-testid="factor-ic-calendar">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Rank IC by Month and Year</h3>
+        <h3 className="text-sm font-medium">按月与按年的 Rank IC</h3>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          IC Horizon
+          IC 周期
           <select
-            aria-label="IC Horizon"
+            aria-label="IC 周期"
             value={reading.horizon}
             onChange={(event) => setHorizon(event.target.value)}
             className="rounded-md border border-input bg-background px-2 py-1 text-xs"
@@ -48,15 +50,15 @@ export function FactorIcCalendar({ result }: FactorIcCalendarProps) {
           </select>
         </label>
       </div>
-      {unlisted > 0 && <p className="text-xs text-muted-foreground">{unlisted} more factors are not listed.</p>}
+      {unlisted > 0 && <p className="text-xs text-muted-foreground">{unlisted} 个因子未列出。</p>}
       <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full text-xs" aria-label={`Rank IC by Month · horizon ${label}`}>
+        <table className="w-full text-xs" aria-label={`按月的 Rank IC · 周期 ${label}`}>
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Month</th>
+              <th className="px-3 py-2 text-left font-medium">月份</th>
               {factors.map((name) => (
                 <th key={name} className="px-2.5 py-2 text-right font-medium">
-                  {name}
+                  {nameOf(name)}
                 </th>
               ))}
             </tr>
@@ -80,13 +82,13 @@ export function FactorIcCalendar({ result }: FactorIcCalendarProps) {
         </table>
       </div>
       <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full text-xs" aria-label={`Rank IC by Year · horizon ${label}`}>
+        <table className="w-full text-xs" aria-label={`按年的 Rank IC · 周期 ${label}`}>
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Year</th>
+              <th className="px-3 py-2 text-left font-medium">年份</th>
               {factors.map((name) => (
                 <th key={name} className="px-2.5 py-2 text-right font-medium">
-                  {name}
+                  {nameOf(name)}
                 </th>
               ))}
             </tr>
@@ -109,7 +111,7 @@ export function FactorIcCalendar({ result }: FactorIcCalendarProps) {
         </table>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        A year states its mean IC and, in brackets, its Newey-West t-statistic. A month states its mean IC.
+        按年的表给出当年的平均 Rank IC,括号里是它的 Newey-West t 值;按月的表给出当月的平均 Rank IC。
       </p>
     </div>
   )

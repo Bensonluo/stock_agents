@@ -16,6 +16,7 @@ describe('FactorIcCalendar', () => {
     const months = Array.from({ length: 65 }, (_, i) => cell(`20${String(10 + Math.floor(i / 12)).padStart(2, '0')}-${String((i % 12) + 1).padStart(2, '0')}`, 0.01))
     render(
       <FactorIcCalendar
+        nameOf={(k) => (k === 'a' ? '因子甲' : k)}
         result={{ tearsheets: { a: { factor_name: 'a', horizons: { '1': { ic_calendar: { yearly: [year(2024, 0.031)], monthly: months } } } } } }}
       />
     )
@@ -26,10 +27,13 @@ describe('FactorIcCalendar', () => {
   })
 
   it('states a dash where a factor has no IC and names the horizon it read', () => {
-    render(<FactorIcCalendar result={result} />)
-    expect(screen.getByRole('table', { name: 'Rank IC by Month · horizon 1d' })).toBeTruthy()
+    render(<FactorIcCalendar result={result} nameOf={(k) => (k === 'a' ? '因子甲' : k)} />)
+    expect(screen.getByRole('table', { name: '按月的 Rank IC · 周期 1d' })).toBeTruthy()
     expect(screen.getByRole('row', { name: '2024-02 —' })).toBeTruthy()
-    expect(screen.getByRole('table', { name: 'Rank IC by Year · horizon 1d' })).toBeTruthy()
+    expect(screen.getAllByRole('columnheader', { name: '因子甲' })).toHaveLength(2)
+    expect(screen.getByRole('heading', { name: '按月与按年的 Rank IC' })).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'IC 周期' })).toBeTruthy()
+    expect(screen.getByRole('table', { name: '按年的 Rank IC · 周期 1d' })).toBeTruthy()
   })
 
   it('shows nothing when the result states no calendar', () => {

@@ -119,9 +119,9 @@ describe('paperLotsHeldNamesBack', () => {
 describe('paperLotFitLines', () => {
   it('states what the lots kept out, and the equity at which they would have kept little', () => {
     expect(paperLotFitLines(reading())).toEqual([
-      'Lot Fit · lots of 100 shares · 196 of 300 target names below one lot',
-      'Their target weight, 16.76% of equity, stayed in cash: a target worth less than one lot buys no shares.',
-      'With about 4,051,015 of equity, lots would have kept under 5% of the target weight out; this rebalance was planned at 1,000,000.',
+      '整手取舍 · 每手 100 股 · 300 个目标股票里 196 个不足一手',
+      '它们的目标权重占资金 16.76%,留在了现金里:不足一手的目标不买入。',
+      '资金大约 4,051,015 时,整手取舍只会让不到 5% 的目标权重落空(这次调仓按 1,000,000 规划)。',
     ])
   })
 
@@ -141,33 +141,33 @@ describe('paperLotFitLines', () => {
 
   it('takes the share from the reading', () => {
     expect(paperLotFitLines(reading({ fit_share: 0.9 }))[2]).toContain(
-      'kept under 10% of the target weight out'
+      '不到 10% 的目标权重落空'
     )
   })
 
   it('states both equities as whole numbers, the form the capital field takes', () => {
     const cents = reading({ capital_fit_share: 4_051_014.81, equity: 999_999.6 })
     expect(paperLotFitLines(cents)[2]).toBe(
-      'With about 4,051,015 of equity, lots would have kept under 5% of the target weight out; this rebalance was planned at 1,000,000.'
+      '资金大约 4,051,015 时,整手取舍只会让不到 5% 的目标权重落空(这次调仓按 1,000,000 规划)。'
     )
   })
 
   it('names one share in the singular', () => {
     expect(paperLotFitLines(reading({ lot_size: 1 }))[0]).toBe(
-      'Lot Fit · lots of 1 share · 196 of 300 target names below one lot'
+      '整手取舍 · 每手 1 股 · 300 个目标股票里 196 个不足一手'
     )
   })
 
   it('names one target name in the singular', () => {
     expect(paperLotFitLines(reading({ target_names: 1, below_lot_names: 1 }))[0]).toBe(
-      'Lot Fit · lots of 100 shares · 1 of 1 target name below one lot'
+      '整手取舍 · 每手 100 股 · 1 个目标股票里 1 个不足一手'
     )
   })
 
   it('states a target of cash alone', () => {
     expect(paperLotFitLines(CASH_ALONE)).toEqual([
-      'All-cash Target',
-      'No name carried a target weight, so nothing was bought.',
+      '目标全为现金',
+      '没有股票带目标权重,所以什么都没买。',
     ])
   })
 })
@@ -187,8 +187,8 @@ describe('paperMinimumHeldNamesBack', () => {
 describe('paperMinimumTradeLines', () => {
   it('states what the minimum trade amount kept out of the book, and the weight that left in cash', () => {
     expect(paperMinimumTradeLines(reading(MINIMUM))).toEqual([
-      'Minimum Trade Amount 500 · 5 of 300 target names below it',
-      'Their target weight, 0.50% of equity, stays in cash where the name is not held: a position worth less than the minimum trade amount is not opened.',
+      '最小交易金额 500 · 300 个目标股票里 5 个低于它',
+      '它们的目标权重占资金 0.50%,在该股票未持有时留在现金里:低于最小交易金额的仓位不开仓。',
     ])
   })
 
@@ -200,7 +200,7 @@ describe('paperMinimumTradeLines', () => {
 
   it('names one target name in the singular', () => {
     expect(paperMinimumTradeLines(reading({ ...MINIMUM, target_names: 1, below_min_names: 1 }))[0]).toBe(
-      'Minimum Trade Amount 500 · 1 of 1 target name below it'
+      '最小交易金额 500 · 1 个目标股票里 1 个低于它'
     )
   })
 
@@ -219,13 +219,13 @@ describe('paperMinimumTradeLines', () => {
 describe('paperMinimumTradeLine', () => {
   it('states in one line what the minimum trade amount kept out of the book', () => {
     expect(paperMinimumTradeLine(reading(MINIMUM))).toBe(
-      'The minimum trade amount of 500 kept 5 of 300 target names out of the book where they were not held; 0.50% of equity stayed in cash.'
+      '最小交易金额 500 让 300 个目标股票里的 5 个在未持有时没有开仓;0.50% 的资金留在了现金里。'
     )
   })
 
   it('names one target name in the singular', () => {
     expect(paperMinimumTradeLine(reading({ ...MINIMUM, target_names: 1, below_min_names: 1 }))).toBe(
-      'The minimum trade amount of 500 kept 1 of 1 target name out of the book where they were not held; 0.50% of equity stayed in cash.'
+      '最小交易金额 500 让 1 个目标股票里的 1 个在未持有时没有开仓;0.50% 的资金留在了现金里。'
     )
   })
 
@@ -244,13 +244,13 @@ describe('paperMinimumTradeLine', () => {
 describe('paperLotFitLine', () => {
   it('states in one line what the lots kept out of the book', () => {
     expect(paperLotFitLine(reading())).toBe(
-      'Lots kept 196 of 300 target names out of the book; 16.76% of equity stayed in cash.'
+      '整手取舍让 300 个目标股票里的 196 个没有进入持仓;16.76% 的资金留在了现金里。'
     )
   })
 
   it('names one target name in the singular', () => {
     expect(paperLotFitLine(reading({ target_names: 1, below_lot_names: 1 }))).toBe(
-      'Lots kept 1 of 1 target name out of the book; 16.76% of equity stayed in cash.'
+      '整手取舍让 1 个目标股票里的 1 个没有进入持仓;16.76% 的资金留在了现金里。'
     )
   })
 
@@ -263,7 +263,7 @@ describe('paperLotFitLine', () => {
 
   it('states a target of cash alone', () => {
     expect(paperLotFitLine(CASH_ALONE)).toBe(
-      'No name carried a target weight at this rebalance, so nothing was bought.'
+      '没有股票带目标权重,所以这次调仓什么都没买。'
     )
   })
 })

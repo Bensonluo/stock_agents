@@ -14,7 +14,7 @@ describe('TradeListTable', () => {
         ]}
       />,
     )
-    const table = screen.getByRole('table', { name: 'Trades' })
+    const table = screen.getByRole('table', { name: '成交回合' })
     expect(table.querySelector('tbody')?.textContent).toBe(
       '2024-07-262025-07-1179.11130.63—+6,488.94————',
     )
@@ -40,7 +40,7 @@ describe('TradeListTable', () => {
         ]}
       />,
     )
-    const table = screen.getByRole('table', { name: 'Trades' })
+    const table = screen.getByRole('table', { name: '成交回合' })
     expect(Array.from(table.querySelectorAll('th')).map((th) => th.textContent)).toEqual([
       '入场日',
       '出场日',
@@ -67,7 +67,7 @@ describe('TradeListTable', () => {
         ]}
       />,
     )
-    const caption = screen.getByRole('table', { name: 'Trades' }).querySelector('caption')
+    const caption = screen.getByRole('table', { name: '成交回合' }).querySelector('caption')
     expect(caption?.textContent).toContain('盈亏已扣除买卖两侧的成交费用')
     expect(caption?.textContent).toContain('未扣费用')
   })

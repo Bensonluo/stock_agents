@@ -1,4 +1,5 @@
 'use client'
+import { keyAsName, type SleeveNamer } from '@/lib/sleeve-names'
 
 import {
   Area,
@@ -28,7 +29,7 @@ export const TOOLTIP_STYLE = {
 
 export function EquityBenchmarkChart({
   data,
-  title = 'Portfolio Equity vs Benchmark',
+  title = '组合净值与基准',
 }: {
   data: Array<{ date: string; equity: number; benchmark?: number }>
   title?: string
@@ -40,7 +41,7 @@ export function EquityBenchmarkChart({
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        <span className="text-xs text-muted-foreground">Single-axis NAV (base currency)</span>
+        <span className="text-xs text-muted-foreground">单轴净值(基础货币)</span>
       </div>
       <div className="h-64 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -70,7 +71,7 @@ export function EquityBenchmarkChart({
             <Line
               type="monotone"
               dataKey="equity"
-              name="Portfolio"
+              name="组合"
               stroke={QUANT_SERIES_COLORS[0]}
               strokeWidth={2}
               dot={false}
@@ -80,7 +81,7 @@ export function EquityBenchmarkChart({
               <Line
                 type="monotone"
                 dataKey="benchmark"
-                name="Benchmark"
+                name="基准"
                 stroke={QUANT_SERIES_COLORS[1]}
                 strokeWidth={2}
                 strokeDasharray="4 4"
@@ -102,8 +103,8 @@ export function DrawdownChart({ data }: { data: Array<{ date: string; drawdown: 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">Underwater Drawdown (%)</h3>
-        <span className="text-xs text-muted-foreground">Peak-to-trough decline</span>
+        <h3 className="text-sm font-semibold text-foreground">回撤(%)</h3>
+        <span className="text-xs text-muted-foreground">从前高到谷底的跌幅</span>
       </div>
       <div className="h-44 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -118,12 +119,12 @@ export function DrawdownChart({ data }: { data: Array<{ date: string; drawdown: 
             />
             <Tooltip
               contentStyle={TOOLTIP_STYLE}
-              formatter={(value: number) => [`${value.toFixed(2)}%`, 'Drawdown']}
+              formatter={(value: number) => [`${value.toFixed(2)}%`, '回撤']}
             />
             <Area
               type="monotone"
               dataKey="drawdownPct"
-              name="Drawdown"
+              name="回撤"
               stroke="#ec4647"
               fill="#ec4647"
               fillOpacity={0.16}
@@ -139,9 +140,12 @@ export function DrawdownChart({ data }: { data: Array<{ date: string; drawdown: 
 export function SleeveWeightsChart({
   history,
   sleeveNames,
+  labels,
 }: {
   history: Array<Record<string, string | number>>
   sleeveNames: string[]
+  /** What each line is called in the legend, beside `sleeveNames`; a key when left out. */
+  labels?: string[]
 }) {
   if (!history.length || !sleeveNames.length) return null
   const cappedSleeves = sleeveNames.slice(0, QUANT_SERIES_COLORS.length)
@@ -149,8 +153,8 @@ export function SleeveWeightsChart({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">Meta-Allocator Sleeve Weights</h3>
-        <span className="text-xs text-muted-foreground">Causal capital share per rebalance</span>
+        <h3 className="text-sm font-semibold text-foreground">各策略的资金占比</h3>
+        <span className="text-xs text-muted-foreground">每次调仓时各策略分到的资金份额</span>
       </div>
       <div className="h-52 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -172,7 +176,7 @@ export function SleeveWeightsChart({
             <Legend
               wrapperStyle={{ fontSize: '12px' }}
               payload={cappedSleeves.map((name, idx) => ({
-                value: name,
+                value: labels?.[idx] ?? name,
                 type: 'square',
                 color: QUANT_SERIES_COLORS[idx],
               }))}
@@ -208,9 +212,14 @@ function corrCellBg(val: number | null): string {
 export function CorrelationMatrixTable({
   matrix,
   title,
+  nameOf = keyAsName,
+  cornerLabel = 'Series',
 }: {
   matrix: Record<string, Record<string, number | null>>
   title: string
+  /** Reads a row or column key as its name; a surface without a catalog states the key. */
+  nameOf?: SleeveNamer
+  cornerLabel?: string
 }) {
   const keys = Object.keys(matrix)
   if (!keys.length) return null
@@ -225,10 +234,10 @@ export function CorrelationMatrixTable({
         <table className="w-full text-xs">
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium text-muted-foreground">Series</th>
+              <th className="px-3 py-2 text-left font-medium text-muted-foreground">{cornerLabel}</th>
               {keys.map((col) => (
                 <th key={col} className="px-2.5 py-2 text-right font-medium text-muted-foreground">
-                  {col}
+                  {nameOf(col)}
                 </th>
               ))}
             </tr>
@@ -236,7 +245,7 @@ export function CorrelationMatrixTable({
           <tbody>
             {keys.map((row) => (
               <tr key={row} className="border-t border-border">
-                <td className="px-3 py-2 font-medium text-foreground whitespace-nowrap">{row}</td>
+                <td className="px-3 py-2 font-medium text-foreground whitespace-nowrap">{nameOf(row)}</td>
                 {keys.map((col) => {
                   const val = matrix[row]?.[col] ?? null
                   return (

@@ -17,9 +17,17 @@ const SLEEVE = {
 describe('SleeveSignalNote', () => {
   it('states which sleeves named no target', () => {
     render(<SleeveSignalNote sleeves={{ dual_momentum: SLEEVE }} />)
-    const note = screen.getByRole('note', { name: 'Sleeves without a target' })
-    expect(note.textContent).toContain('Sleeves Without a Target · 1 sleeve')
-    expect(note.textContent).toContain('dual_momentum named no target at 11 rebalances')
+    const note = screen.getByRole('note', { name: '没出目标的策略' })
+    expect(note.textContent).toContain('没出目标的策略 · 1 个')
+    expect(note.textContent).toContain('dual_momentum 有 11 次调仓没有给出目标')
+  })
+
+  it('reads a sleeve as the Chinese name its catalog states', () => {
+    const nameOf = (key: string) => (key === 'dual_momentum' ? '双动量' : key)
+    render(<SleeveSignalNote sleeves={{ dual_momentum: SLEEVE }} nameOf={nameOf} />)
+    const note = screen.getByRole('note', { name: '没出目标的策略' })
+    expect(note.textContent).toContain('双动量 有 11 次调仓没有给出目标')
+    expect(note.textContent).not.toContain('dual_momentum')
   })
 
   it('shows nothing when every sleeve named a target', () => {

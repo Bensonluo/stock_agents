@@ -81,11 +81,14 @@ export function multipleTestingVerdict(reading: MultipleTestingReading): string 
   const counted = reading.rows.length
   const magnitude = (cutoff: number): number =>
     reading.rows.filter((row) => Math.abs(row.tStat) >= cutoff).length
-  const threshold = reading.pThreshold === null ? '' : ` (p at or under ${reading.pThreshold.toPrecision(2)})`
-  const unread = reading.unread === 0 ? '' : ` ${reading.unread} of ${reading.tests + reading.unread} factor and horizon pairs read no t-statistic.`
+  const threshold = reading.pThreshold === null ? '' : ` (p 不超过 ${reading.pThreshold.toPrecision(2)})`
+  const unread =
+    reading.unread === 0
+      ? ''
+      : ` ${reading.tests + reading.unread} 个因子与周期组合里有 ${reading.unread} 个读不到 t 值。`
   const scale =
     counted === 0
       ? ''
-      : ` Of the ${counted} t-statistics read, ${magnitude(reading.conventionalT)} are at or past ${reading.conventionalT.toFixed(1)}, the single-test convention, and ${magnitude(reading.hlzT)} at or past ${reading.hlzT.toFixed(1)}, the hurdle Harvey, Liu and Zhu (2016) name for a new factor.`
-  return `${reading.cleared} of ${reading.tests} tests hold at the family-wise rate${threshold}.${unread}${scale} The count covers the ${reading.factors} factors and horizons of this run, not the factors tried on earlier runs.`
+      : ` 读到 t 值的 ${counted} 项里,${magnitude(reading.conventionalT)} 项的绝对值不低于 ${reading.conventionalT.toFixed(1)}(单项检验的惯例),${magnitude(reading.hlzT)} 项不低于 ${reading.hlzT.toFixed(1)}(Harvey、Liu 与 Zhu (2016) 为新因子给出的门槛)。`
+  return `${reading.cleared} / ${reading.tests} 项检验在族错误率下成立${threshold}。${unread}${scale} 计数只覆盖这次运行的 ${reading.factors} 个因子与周期,不含之前运行里试过的因子。`
 }

@@ -90,8 +90,8 @@ describe('buildRoundTrips', () => {
     expect(trips).toHaveLength(TRADES_SHOWN)
     expect(trips[0].pnl).toBe(100 + TRADES_SHOWN + 6)
     expect(roundTripLine(trips, trades.length / 2)).toBe(
-      `Trades · latest ${TRADES_SHOWN} of ${TRADES_SHOWN + 7} round trips`,
+      `成交回合 · 最近 ${TRADES_SHOWN} / ${TRADES_SHOWN + 7} 笔`,
     )
-    expect(roundTripLine(trips.slice(0, 3), 3)).toBe('Trades · 3 round trips')
+    expect(roundTripLine(trips.slice(0, 3), 3)).toBe('成交回合 · 3 笔')
   })
 })

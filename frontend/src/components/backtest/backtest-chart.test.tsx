@@ -54,8 +54,8 @@ describe('BacktestChart benchmark overlay', () => {
       />,
     )
     expect(lines).toEqual([
-      { dataKey: 'value', name: 'Portfolio', dash: undefined },
-      { dataKey: 'benchmark', name: 'Benchmark (^GSPC)', dash: '4 4' },
+      { dataKey: 'value', name: '策略', dash: undefined },
+      { dataKey: 'benchmark', name: '基准 (^GSPC)', dash: '4 4' },
     ])
     expect(container.textContent).toContain('legend')
   })
@@ -75,7 +75,7 @@ describe('BacktestChart benchmark overlay', () => {
 
   it('draws the equity alone when no benchmark was named', () => {
     const { container } = render(<BacktestChart data={equity} initialCash={10000} />)
-    expect(lines).toEqual([{ dataKey: 'value', name: 'Portfolio', dash: undefined }])
+    expect(lines).toEqual([{ dataKey: 'value', name: '策略', dash: undefined }])
     expect(container.textContent).not.toContain('legend')
   })
 
@@ -88,6 +88,6 @@ describe('BacktestChart benchmark overlay', () => {
         benchmark={null}
       />,
     )
-    expect(lines).toEqual([{ dataKey: 'value', name: 'Portfolio', dash: undefined }])
+    expect(lines).toEqual([{ dataKey: 'value', name: '策略', dash: undefined }])
   })
 })

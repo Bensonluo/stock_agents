@@ -57,34 +57,34 @@ describe('readRunRules', () => {
 describe('runRulesLines', () => {
   it('says none applied for a run held to no rule', () => {
     expect(linesOf(NONE)).toEqual([
-      'Order Rules · none applied',
-      'No turnover deadband, no minimum trade amount, no cash buffer, and the target was not fitted to the equity.',
+      '下单规则 · 未启用任何一项',
+      '未设换手死区、最小交易金额与现金缓冲,目标也未按资金适配。',
     ])
   })
 
   it('states each rule a run was held to', () => {
     expect(linesOf(PAPER)).toEqual([
-      'Order Rules · 4 of 4 applied',
-      'Turnover deadband 1.00%',
-      'Minimum trade amount 500',
-      'Cash buffer 1.00% of equity',
-      'Capital fit on, at most 25.00% of equity per name',
+      '下单规则 · 4 项里启用了 4 项',
+      '换手死区 1.00%',
+      '最小交易金额 500',
+      '现金缓冲 1.00%(占资金)',
+      '资金适配:开启,单只股票至多占资金 25.00%',
     ])
   })
 
   it('counts the rules applied and names the ones that were not', () => {
     expect(linesOf({ ...NONE, min_trade_notional: 2000 })).toEqual([
-      'Order Rules · 1 of 4 applied',
-      'Turnover deadband none',
-      'Minimum trade amount 2,000',
-      'Cash buffer none',
-      'Capital fit off',
+      '下单规则 · 4 项里启用了 1 项',
+      '换手死区 未启用',
+      '最小交易金额 2,000',
+      '现金缓冲 未启用',
+      '资金适配:关闭',
     ])
   })
 
   it("states the cap a run was held to, and not the engine's own", () => {
     expect(linesOf({ ...PAPER, fit_max_weight: 0.1 })).toContain(
-      'Capital fit on, at most 10.00% of equity per name'
+      '资金适配:开启,单只股票至多占资金 10.00%'
     )
   })
 })
@@ -112,9 +112,9 @@ describe('readOrderRuleFields', () => {
   })
 
   it('names the field a form cannot send', () => {
-    const deadband = 'Turnover deadband must be at least 0 and at most 0.25.'
-    const minimum = 'Minimum trade amount must be 0 or more.'
-    const buffer = 'Cash buffer must be at least 0 and below 1.'
+    const deadband = '换手死区需在 0 到 0.25 之间。'
+    const minimum = '最小交易金额需不小于 0。'
+    const buffer = '现金缓冲需不小于 0 且小于 1。'
     expect(readOrderRuleFields({ turnoverDeadband: '', minTrade: '0', cashBuffer: '0' })).toBe(deadband)
     expect(readOrderRuleFields({ turnoverDeadband: '-0.01', minTrade: '0', cashBuffer: '0' })).toBe(
       deadband
@@ -136,7 +136,7 @@ describe('readInitialCash', () => {
   })
 
   it('names what a form cannot send', () => {
-    const line = 'Initial capital must be a positive number.'
+    const line = '初始资金需为正数。'
     for (const field of ['', 'abc', '0', '-1000']) {
       expect(readInitialCash(field)).toBe(line)
     }
@@ -151,7 +151,7 @@ describe('readImpactCoeff', () => {
   })
 
   it('names what a form cannot send', () => {
-    const line = 'Square-root impact coefficient must be between 0 and 5.'
+    const line = '平方根冲击系数需在 0 到 5 之间。'
     for (const field of ['', 'abc', '-0.1', '5.1']) {
       expect(readImpactCoeff(field)).toBe(line)
     }
@@ -167,7 +167,7 @@ describe('readFitCap', () => {
   })
 
   it('names what a form cannot send', () => {
-    const line = 'Capital fit cap must be above 0 and at most 1.'
+    const line = '资金适配的单只上限需大于 0 且不超过 1。'
     for (const field of ['', 'abc', '0', '-0.1', '1.5']) {
       expect(readFitCap(field)).toBe(line)
     }

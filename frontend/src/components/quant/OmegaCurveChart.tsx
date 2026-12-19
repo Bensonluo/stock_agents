@@ -1,5 +1,7 @@
 'use client'
 
+import { omegaPointLine } from '@/lib/chart-title'
+
 import {
   CartesianGrid,
   Line,
@@ -22,7 +24,7 @@ function fmtAxis(value: number) {
 /** One curve beside its benchmark's; a curve of a single point is stated in words. */
 export function OmegaCurveChart({
   metrics,
-  title = 'Omega Curve',
+  title = 'Omega 曲线',
 }: {
   metrics: OmegaCurveMetrics
   title?: string
@@ -32,9 +34,7 @@ export function OmegaCurveChart({
   const { run, benchmark } = reading
   if (run.length === 1 && !benchmark) {
     return (
-      <p className="text-xs text-muted-foreground">
-        {title}: Omega {run[0].omega.toFixed(2)}x at a 0% threshold; no bar clears a higher one.
-      </p>
+      <p className="text-xs text-muted-foreground">{omegaPointLine(title ?? '', run[0].omega)}</p>
     )
   }
   // Each row is one threshold; the two curves may end at different thresholds.
@@ -92,7 +92,7 @@ export function OmegaCurveChart({
             />
             {benchmark && (
               <Line
-                name="Benchmark"
+                name="基准"
                 type="linear"
                 dataKey="benchmark"
                 stroke={QUANT_SERIES_COLORS[1]}

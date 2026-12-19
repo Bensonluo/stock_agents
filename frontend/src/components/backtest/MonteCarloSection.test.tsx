@@ -25,18 +25,18 @@ describe('MonteCarloSection', () => {
     render(<MonteCarloSection reading={stated} />)
     const text = screen.getByRole('region', { name: /打乱顺序模拟/ }).textContent
     expect(text).toContain('1000 条路径')
-    expect(text).toContain('Path Max Drawdown12.00%')
-    expect(text).toContain('Path Max Drawdown (95th)20.00%')
-    expect(text).toContain("Paths Drawing This Run's37.00%")
-    expect(text).toContain('Path Ending Return (5th)-5.00%')
-    expect(text).toContain('Path Ending Return (95th)+42.00%')
+    expect(text).toContain('路径最大回撤(中位数)12.00%')
+    expect(text).toContain('路径最大回撤(95 分位)20.00%')
+    expect(text).toContain("回撤不小于本次的路径占比37.00%")
+    expect(text).toContain('路径期末收益(5 分位)-5.00%')
+    expect(text).toContain('路径期末收益(95 分位)+42.00%')
   })
 
   it('reads a missing reading as a dash', () => {
     render(<MonteCarloSection reading={{ ...stated, max_drawdown_p95: null }} />)
     const text = screen.getByRole('region', { name: /打乱顺序模拟/ }).textContent
-    expect(text).toContain('Path Max Drawdown (95th)—')
-    expect(text).toContain('Path Ending Return (95th)+42.00%')
-    expect(text).toContain('Path Max Drawdown12.00%')
+    expect(text).toContain('路径最大回撤(95 分位)—')
+    expect(text).toContain('路径期末收益(95 分位)+42.00%')
+    expect(text).toContain('路径最大回撤(中位数)12.00%')
   })
 })

@@ -21,7 +21,7 @@ const opacity = (colour: string) => parseFloat(colour.match(/[\d.]+\)$/)?.[0] ??
 describe('PeriodReturnTable', () => {
   it('shades each cell by the size and sign of its return and leaves a flat month unshaded', () => {
     render(<PeriodReturnTable points={points} />)
-    const table = screen.getByRole('table', { name: 'Period Returns' })
+    const table = screen.getByRole('table', { name: '区间收益' })
     expect(table.textContent).toContain('3.97%')
     expect(bg(/^2024/, 1)).toContain('16, 185, 129')
     expect(bg(/^2024/, 2)).toContain('16, 185, 129')

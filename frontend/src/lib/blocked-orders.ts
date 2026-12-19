@@ -3,7 +3,7 @@
 // its minimum held back; a paper rebalance carries the reading of its own slate: how
 // many orders were held back, what they were worth together, and the largest of them.
 
-import { count, isAmount, isObject } from './lot-fit'
+import { isAmount, isObject } from './lot-fit'
 
 // One order the planner drew and laid aside, with the rule that held it.
 export interface PaperBlockedOrder {
@@ -66,9 +66,7 @@ export function paperBlockedOrdersLines(reading: PaperBlockedOrders | null): str
   if (reading === null) return []
   const lines = [
     header(reading),
-    'They were worth ' +
-      money(reading.notional) +
-      ' together; each was below the minimum, so none was placed. A sale that closes a position is placed whatever it is worth.',
+    `合计 ${money(reading.notional)};每笔都低于最小交易金额,所以没有下单。平掉持仓的卖出单不论金额多少都会下单。`,
     ...reading.orders.map(orderLine),
   ]
   const listed = paperBlockedOrdersListedLine(reading)
@@ -83,7 +81,7 @@ export function paperBlockedOrdersLines(reading: PaperBlockedOrders | null): str
  */
 export function paperBlockedOrdersLine(reading: PaperBlockedOrders | null): string {
   if (reading === null) return ''
-  return `The minimum trade amount of ${plain(reading.min_trade_notional)} held back ${count(reading.total, 'order')} worth ${money(reading.notional)} together.`
+  return `最小交易金额 ${plain(reading.min_trade_notional)} 拦下 ${reading.total} 笔订单,合计 ${money(reading.notional)}。`
 }
 
 /**
@@ -92,22 +90,22 @@ export function paperBlockedOrdersLine(reading: PaperBlockedOrders | null): stri
  */
 export function paperBlockedOrderLines(reading: PaperBlockedOrders | null): string[] {
   if (reading === null) return []
-  return reading.orders.map((order) => `HELD BACK ${orderLine(order)}`)
+  return reading.orders.map((order) => `被拦下:${orderLine(order)}`)
 }
 
-/** `3 of 25 orders are listed, the largest first.`; '' while the block lists them all. */
+/** How many orders are listed of the whole, in Chinese; '' while the block lists them all. */
 export function paperBlockedOrdersListedLine(reading: PaperBlockedOrders | null): string {
   if (reading === null || reading.orders.length >= reading.total) return ''
-  return `${reading.orders.length} of ${count(reading.total, 'order')} are listed, the largest first.`
+  return `共 ${reading.total} 笔,列出 ${reading.orders.length} 笔,按金额从大到小。`
 }
 
 function header(reading: PaperBlockedOrders): string {
-  return `Orders Held Back · ${count(reading.total, 'order')} below the minimum trade amount of ${plain(reading.min_trade_notional)}`
+  return `被最小交易金额拦下的订单 · ${reading.total} 笔(最小交易金额 ${plain(reading.min_trade_notional)})`
 }
 
-/** `SELL 100 600000 · 300.00`: the order's side, share count, symbol and value. */
+/** `卖出 100 股 600000 · 300.00`: the order's side, share count, symbol and value. */
 function orderLine(order: PaperBlockedOrder): string {
-  return `${order.side.toUpperCase()} ${order.shares} ${order.symbol} · ${money(order.notional)}`
+  return `${order.side === 'buy' ? '买入' : '卖出'} ${order.shares} 股 ${order.symbol} · ${money(order.notional)}`
 }
 
 /** An amount as the minimum is written, with thousands separators and the digits it carries. */

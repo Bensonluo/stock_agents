@@ -75,18 +75,25 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 export const MAX_CUSTOM_SYMBOLS = 50
 
 export interface QuantFactorSpec {
+  // The key a request names the factor by.
   name: string
+  // What the page shows, stated by the catalog; absent, the English `name` is shown.
+  name_zh?: string
   family: string
   min_bars: number
   description: string
+  description_zh?: string
   requires_fundamentals?: boolean
 }
 
 export interface QuantStrategySpec {
   id: string
   name: string
+  // The name the page shows, stated by the catalog; absent, the English `name` is shown.
+  name_zh?: string
   family: string
   description: string
+  description_zh?: string
   requires_fundamentals?: boolean
 }
 
@@ -99,6 +106,8 @@ export function defaultStrategyIds(strategies: ReadonlyArray<QuantStrategySpec>)
 export interface QuantUniverseSpec {
   id: string
   name: string
+  // The name the page shows, stated by the catalog; absent, the English `name` is shown.
+  name_zh?: string
   market: string
   description: string
   benchmark: string

@@ -111,13 +111,13 @@ describe('UniverseSelect', () => {
 
     const groups = Array.from(select.querySelectorAll('optgroup'))
     expect(groups.map((group) => group.label)).toEqual([
-      'Presets (listed symbols)',
-      'Index universes (members resolved on load)',
+      '预设股票池(成分已列出)',
+      '指数成分股(加载时读取成分)',
     ])
     expect(optionTexts(select)).toEqual([
-      'US Large-Cap Cross-Sector Leaders (US)',
-      'China A-Share CSI 300 Index Members (CN)',
-      'China A-Share CSI 1000 Index Members (CN)',
+      'US Large-Cap Cross-Sector Leaders (美股)',
+      'China A-Share CSI 300 Index Members (A 股)',
+      'China A-Share CSI 1000 Index Members (A 股)',
     ])
   })
 
@@ -157,6 +157,21 @@ describe('UniverseSelect', () => {
     expect(hint?.textContent).toContain(CSI300.caveat)
     // The caveat is not a second membership note: the result area owns that role.
     expect(screen.queryByRole('note')).toBeNull()
+  })
+
+  it('describes a selected index universe in Chinese when the catalog states it in Chinese', () => {
+    const named: QuantCatalog = {
+      ...CATALOG,
+      index_universes: {
+        ...CATALOG.index_universes,
+        cn_csi300_index: { ...CSI300, description_zh: '沪深 300 的公布成分。', caveat_zh: '成分取最新名单。' },
+      },
+    }
+    render(<UniverseSelect id="pick" label="Universe" value="cn_csi300_index" onValue={vi.fn()} catalog={named} />)
+    const hint = document.getElementById('pick-hint')?.textContent ?? ''
+    expect(hint).toContain('沪深 300 的公布成分。')
+    expect(hint).toContain('成分取最新名单。')
+    expect(hint).not.toContain(CSI300.description)
   })
 
   it('reports an index universe picked from its group', () => {
@@ -304,7 +319,7 @@ const RESEARCH_PANELS = [
   {
     label: 'WalkForwardPanel',
     render: () => <WalkForwardPanel catalog={CATALOG} />,
-    run: /run purged walk-forward/i,
+    run: /开始滚动前推检验/i,
     spy: () => vi.spyOn(QUANT_API, 'runWalkForward').mockReturnValue(new Promise<WalkForwardResponse>(() => {})),
   },
   {
@@ -327,7 +342,7 @@ describe('research pickers', () => {
         .getAllByRole('option')
         .map((option) => (option as HTMLOptionElement).value)
     ).toEqual([...PRESET_IDS, ...INDEX_IDS])
-    expect(within(select).getByText(`${CSI300.name} (CN)`)).toBeInTheDocument()
+    expect(within(select).getByText(`${CSI300.name} (A 股)`)).toBeInTheDocument()
   })
 
   it.each(RESEARCH_PANELS)('$label runs on the index universe that was picked', async (panel) => {

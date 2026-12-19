@@ -15,18 +15,18 @@ import { axisDay } from '@/lib/format'
 import { buildRollingBeta, ROLLING_BETA_WINDOWS } from '@/lib/rolling-beta'
 import { QUANT_SERIES_COLORS, TOOLTIP_STYLE } from './QuantCharts'
 
-const MONTHS = ['6-mo', '12-mo'] as const
+const MONTHS = ['6 个月', '12 个月'] as const
 
 const WINDOWS = ROLLING_BETA_WINDOWS.map((window, index) => ({ window, name: MONTHS[index] }))
 
 export function RollingBetaChart({
   points,
   windows = WINDOWS,
-  title = 'Rolling Portfolio Beta',
+  title = '组合的滚动 beta',
   subject = '滚动 beta',
 }: {
   points: ReadonlyArray<{ date: string; equity: number; benchmark?: number }>
-  /** The windows to draw, shortest first; the two defaults carry pyfolio's legend names. */
+  /** The windows to draw, shortest first; the two defaults name pyfolio's 6- and 12-month windows in Chinese. */
   windows?: ReadonlyArray<{ window: number; name: string }>
   title?: string
   /** What the note names when the shared bars are too few. */

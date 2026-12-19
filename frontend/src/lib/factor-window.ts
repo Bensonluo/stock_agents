@@ -1,3 +1,5 @@
+import { keyAsName, type SleeveNamer } from './sleeve-names'
+
 // What a Factor Lab result states about a factor that needs more bars than the
 // window held. Such a factor has no value on any date, so its rows read no IC and
 // take part in no test; the table alone shows a dash and says no more.
@@ -41,13 +43,16 @@ export function readFactorWindow(result: unknown): FactorWindowReading | null {
 }
 
 export function factorWindowTitle(reading: FactorWindowReading): string {
-  return `Factor Window Too Short · ${reading.windowBars} bars in this window`
+  return `因子历史窗口不足 · 本窗口 ${reading.windowBars} 根 bar`
 }
 
 /** The line under the title: which factors need more bars than the window held, and what follows. */
-export function factorWindowLines(reading: FactorWindowReading): string[] {
-  const lines = reading.factors.map((f) => `${f.factor} needs ${f.minBars} bars and has no value here.`)
-  if (reading.unlisted > 0) lines.push(`${reading.unlisted} more factor${reading.unlisted === 1 ? '' : 's'} need more bars.`)
-  lines.push('Their rows read no IC and take part in no test. A longer history window gives them a value.')
+export function factorWindowLines(
+  reading: FactorWindowReading,
+  nameOf: SleeveNamer = keyAsName,
+): string[] {
+  const lines = reading.factors.map((f) => `${nameOf(f.factor)} 需要 ${f.minBars} 根 bar,这里没有取值。`)
+  if (reading.unlisted > 0) lines.push(`另有 ${reading.unlisted} 个因子需要的 bar 数更多。`)
+  lines.push('它们的行读不到 IC,也不参与检验。拉长历史窗口后才有取值。')
   return lines
 }

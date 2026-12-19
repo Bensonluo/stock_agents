@@ -5,6 +5,10 @@ describe('metricLabelZh', () => {
   it('names a reading in Chinese', () => {
     expect(metricLabelZh('Total Return')).toBe('累计收益')
     expect(metricLabelZh('Max Drawdown')).toBe('最大回撤')
+    // A name ending in an apostrophe-s is listed as the surface states it.
+    expect(metricLabelZh("OOS Shuffled Paths Drawing This Run's")).toBe(
+      '样本外 打乱后回撤不小于本次的路径占比',
+    )
   })
 
   it('names whose reading it is before the name, each prefix in its turn', () => {
@@ -43,6 +47,7 @@ describe('metricSectionZh', () => {
     expect(metricSectionZh('OOS vs Benchmark')).toBe('样本外相对基准')
     expect(metricSectionZh('Sharpe Confidence')).toBe('夏普比率的把握')
     expect(metricSectionZh('vs ^GSPC')).toBe('相对 ^GSPC')
+    expect(metricSectionZh('^GSPC Fall')).toBe('^GSPC 的回撤')
     expect(metricSectionZh('Out-of-Sample Performance')).toBe('样本外表现')
   })
 

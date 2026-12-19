@@ -52,7 +52,7 @@ const NAMES: ReadonlyMap<string, string> = new Map([
   ['Sharpe 95% Band', '夏普 95% 区间'],
   ['Shuffled Max Drawdown', '打乱顺序后的最大回撤'],
   ['Shuffled Max Drawdown (95th)', '打乱顺序后的最大回撤(95 分位)'],
-  ['Shuffled Paths Drawing This Run', '打乱后回撤不小于本次的路径占比'],
+  ["Shuffled Paths Drawing This Run's", '打乱后回撤不小于本次的路径占比'],
   ['Smart Sharpe', '自相关调整后夏普'],
   ['Smart Sortino', '自相关调整后索提诺'],
   ['Tracking Error', '跟踪误差'],
@@ -66,6 +66,11 @@ const NAMES: ReadonlyMap<string, string> = new Map([
   ['Daily CVaR 95%', 'CVaR 95%(日度)'],
   ['Daily VaR 95%', 'VaR 95%(日度)'],
   ['Benchmark Return', '基准收益'],
+  ['Path Max Drawdown', '路径最大回撤(中位数)'],
+  ['Path Max Drawdown (95th)', '路径最大回撤(95 分位)'],
+  ["Paths Drawing This Run's", '回撤不小于本次的路径占比'],
+  ['Path Ending Return (5th)', '路径期末收益(5 分位)'],
+  ['Path Ending Return (95th)', '路径期末收益(95 分位)'],
   ['Excess', '超额收益'],
 ])
 
@@ -91,6 +96,9 @@ const SECTIONS: ReadonlyMap<string, string> = new Map([
 
 /** A card's label in Chinese; a name this build does not list is shown as it was stated. */
 export function metricLabelZh(label: string): string {
+  // A listed whole name is read before its parts: `Benchmark Return` is one reading.
+  const whole = NAMES.get(label)
+  if (whole !== undefined) return whole
   for (const [from, to] of PREFIXES) {
     if (label.startsWith(from)) {
       // `OOS Benchmark …` carries both: each is named in its turn.
@@ -127,6 +135,7 @@ export function metricSectionZh(title: string): string {
   const listed = SECTIONS.get(bare)
   if (listed !== undefined) return `${oos}${listed}`
   // The single-symbol page names a benchmark section after its symbol: `vs ^GSPC`.
-  const against = /^vs (.+)$/.exec(bare)
-  return against === null ? title : `${oos}相对 ${against[1]}`
+  const against = /^(.+) Fall$/.exec(bare)
+  if (against !== null) return `${oos}${against[1]} 的回撤`
+  return /^vs (.+)$/.test(bare) ? `${oos}相对 ${bare.slice(3)}` : title
 }

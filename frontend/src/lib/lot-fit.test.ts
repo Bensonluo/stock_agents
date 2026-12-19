@@ -182,19 +182,19 @@ describe('minimumHeldNamesBack', () => {
 describe('minimumTradeLines', () => {
   it('states what the minimum trade amount kept out, and the weight that left in cash', () => {
     expect(minimumTradeLines(underMinimum())).toEqual([
-      'Minimum Trade Amount 500 · 4 of 299 target names below it',
-      'Their target weight, 0.62% of equity on average over the 18 rebalances that had a target, stays in cash where the name is not held: a position worth less than the minimum trade amount is not opened.',
+      '最小交易金额 500 · 299 个目标股票里 4 个低于它',
+      '它们的目标权重占资金 0.62%(18 次有目标的调仓平均),在该股票未持有时留在现金里:低于最小交易金额的仓位不开仓。',
     ])
   })
 
   it('counts every rebalance in the average when each had a target', () => {
     const lines = minimumTradeLines(underMinimum({ rebalances: 18, idle_rebalances: 0 }))
-    expect(lines[1]).toContain('on average over 18 rebalances, stays in cash')
+    expect(lines[1]).toContain('18 次调仓平均),在该股票未持有时留在现金里')
   })
 
   it('names one target name in the singular', () => {
     expect(minimumTradeLines(underMinimum({ avg_target_names: 1.2, avg_below_min_names: 1 }))[0]).toBe(
-      'Minimum Trade Amount 500 · 1 of 1 target name below it'
+      '最小交易金额 500 · 1 个目标股票里 1 个低于它'
     )
   })
 
@@ -213,25 +213,25 @@ describe('minimumTradeLines', () => {
 describe('lotFitLines', () => {
   it('states what the lots kept out, and the equity at which they would have kept little', () => {
     expect(lotFitLines(summary(), BOARD_LOTS)).toEqual([
-      'Lot Fit · lots of 100 shares · 188 of 299 target names below one lot',
-      'Their target weight, 15.60% of equity on average over the 18 rebalances that had a target, stayed in cash: a target worth less than one lot buys no shares.',
-      'With about 14,072,915 of equity, lots would have kept under 5% of the target weight out at every rebalance; this run started from 1,000,000.',
+      '整手取舍 · 每手 100 股 · 299 个目标股票里 188 个不足一手',
+      '它们的目标权重占资金 15.60%(18 次有目标的调仓平均),留在了现金里:不足一手的目标不买入。',
+      '资金大约 14,072,915 时,整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此;这次运行从 1,000,000 起步)。',
     ])
   })
 
   it('counts every rebalance in the average when each had a target', () => {
     const lines = lotFitLines(summary({ rebalances: 18, idle_rebalances: 0 }), BOARD_LOTS)
-    expect(lines[1]).toContain('on average over 18 rebalances, stayed in cash')
+    expect(lines[1]).toContain('18 次调仓平均),留在了现金里')
   })
 
   it('leaves out the lot size the run did not record', () => {
     const lines = lotFitLines(summary(), { lotSize: null, initialCash: 1_000_000 })
-    expect(lines[0]).toBe('Lot Fit · 188 of 299 target names below one lot')
+    expect(lines[0]).toBe('整手取舍 · 299 个目标股票里 188 个不足一手')
   })
 
   it('names one share in the singular', () => {
     const lines = lotFitLines(summary(), { lotSize: 1, initialCash: 1_000_000 })
-    expect(lines[0]).toBe('Lot Fit · lots of 1 share · 188 of 299 target names below one lot')
+    expect(lines[0]).toBe('整手取舍 · 每手 1 股 · 299 个目标股票里 188 个不足一手')
   })
 
   it('states the capital only while more of it would have changed the book', () => {
@@ -244,7 +244,7 @@ describe('lotFitLines', () => {
     const lines = lotFitLines(summary(), { lotSize: 100, initialCash: null })
     expect(lines).toHaveLength(3)
     expect(lines[2]).toBe(
-      'With about 14,072,915 of equity, lots would have kept under 5% of the target weight out at every rebalance.'
+      '资金大约 14,072,915 时,整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此)。'
     )
   })
 
@@ -253,18 +253,18 @@ describe('lotFitLines', () => {
       summary({ avg_target_names: 10.4, avg_below_lot_names: 9.6 }),
       BOARD_LOTS
     )
-    expect(lines[0]).toBe('Lot Fit · lots of 100 shares · 9 of 10 target names below one lot')
+    expect(lines[0]).toBe('整手取舍 · 每手 100 股 · 10 个目标股票里 9 个不足一手')
   })
 
   it('takes the share from the readout', () => {
     const lines = lotFitLines(summary({ fit_share: 0.9 }), BOARD_LOTS)
-    expect(lines[2]).toContain('kept under 10% of the target weight out')
+    expect(lines[2]).toContain('不到 10% 的目标权重落空')
   })
 
   it('states both equities as whole numbers, the form the capital field takes', () => {
     const cents = summary({ capital_fit_share_max: 14_072_915.37 })
     expect(lotFitLines(cents, { lotSize: 100, initialCash: 999_999.6 })[2]).toBe(
-      'With about 14,072,915 of equity, lots would have kept under 5% of the target weight out at every rebalance; this run started from 1,000,000.'
+      '资金大约 14,072,915 时,整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此;这次运行从 1,000,000 起步)。'
     )
   })
 })
@@ -272,8 +272,8 @@ describe('lotFitLines', () => {
 describe('cashTargetLines', () => {
   it('states how many rebalances had an all-cash target, and when the first one did not', () => {
     expect(cashTargetLines(summary())).toEqual([
-      'All-cash Targets · 6 of 24 rebalances',
-      'No name carried a target weight at those rebalances, so nothing was bought. The first rebalance with a target for positions was executed on 2025-07-01.',
+      '目标全为现金的调仓 · 6 / 24 次',
+      '这几次调仓没有股票带目标权重,所以什么都没买。第一次带持仓目标的调仓在 2025-07-01 执行。',
     ])
   })
 
@@ -295,23 +295,23 @@ describe('cashTargetLines', () => {
         })
       )
     ).toEqual([
-      'All-cash Targets · 24 of 24 rebalances',
-      'No name carried a target weight at any rebalance, so nothing was bought.',
+      '目标全为现金的调仓 · 24 / 24 次',
+      '没有哪次调仓有股票带目标权重,所以什么都没买。',
     ])
   })
 
   it('says the rebalances were every sleeve warming up when the readout states it', () => {
     expect(cashTargetLines(summary({ warmup_rebalances: 6 }))).toEqual([
-      'All-cash Targets · 6 of 24 rebalances',
-      'No name carried a target weight at those rebalances, so nothing was bought. At each of them every sleeve was still warming up: a strategy names no target until it has the history it needs. The first rebalance with a target for positions was executed on 2025-07-01.',
+      '目标全为现金的调仓 · 6 / 24 次',
+      '这几次调仓没有股票带目标权重,所以什么都没买。每次都是所有策略还在预热:策略要等历史长度够用才会给出目标。第一次带持仓目标的调仓在 2025-07-01 执行。',
     ])
   })
 
   it('counts the warm-up rebalances when some all-cash rebalances had another cause', () => {
     expect(cashTargetLines(summary({ warmup_rebalances: 4 }))[1]).toBe(
-      'No name carried a target weight at those rebalances, so nothing was bought. At 4 of them every sleeve was still warming up: a strategy names no target until it has the history it needs. The first rebalance with a target for positions was executed on 2025-07-01.'
+      '这几次调仓没有股票带目标权重,所以什么都没买。其中 4 次是所有策略还在预热:策略要等历史长度够用才会给出目标。第一次带持仓目标的调仓在 2025-07-01 执行。'
     )
-    expect(cashTargetLines(summary({ warmup_rebalances: 1 }))[1]).toContain('At 1 of them')
+    expect(cashTargetLines(summary({ warmup_rebalances: 1 }))[1]).toContain('其中 1 次是所有策略还在预热')
   })
 
   it('reads the warm-up count, which may run one ahead of the executed count', () => {
@@ -328,7 +328,7 @@ describe('cashTargetLines', () => {
 
   it('uses the singular for a run of one rebalance', () => {
     expect(cashTargetLines(summary({ rebalances: 1, idle_rebalances: 1 }))[0]).toBe(
-      'All-cash Targets · 1 of 1 rebalance'
+      '目标全为现金的调仓 · 1 / 1 次'
     )
   })
 })

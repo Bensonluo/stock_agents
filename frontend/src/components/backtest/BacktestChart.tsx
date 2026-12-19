@@ -31,7 +31,7 @@ export function BacktestChart({
 }: BacktestChartProps) {
   const rows = mergeBenchmarkCurve(data, benchmark)
   const hasBenchmark = rows.some((d) => typeof d.benchmark === 'number')
-  const benchmarkName = `Benchmark (${benchmarkSymbol})`
+  const benchmarkName = `基准 (${benchmarkSymbol})`
   const values = [...rows.map((d) => d.value), ...rows.map((d) => d.benchmark ?? d.value)]
   const maxValue = Math.max(...values)
   const minValue = Math.min(...values)
@@ -73,12 +73,12 @@ export function BacktestChart({
                 y={initialCash}
                 stroke="hsl(var(--muted-foreground))"
                 strokeDasharray="3 3"
-                label={{ value: 'Initial', fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
+                label={{ value: '初始资金', fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
               />
               <Line
                 type="monotone"
                 dataKey="value"
-                name="Portfolio"
+                name="策略"
                 stroke="hsl(var(--primary))"
                 strokeWidth={2}
                 dot={false}

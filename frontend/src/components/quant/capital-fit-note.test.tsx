@@ -114,7 +114,7 @@ const BACKTEST_RESPONSE: QuantBacktestResponse = {
   sector_neutralization: null,
 }
 
-const fitNote = () => screen.getByRole('note', { name: 'Capital fit' })
+const fitNote = () => screen.getByRole('note', { name: '资金适配' })
 
 afterEach(() => {
   cleanup()
@@ -163,12 +163,12 @@ describe('CapitalFitNote', () => {
     render(<CapitalFitNote capitalFit={ON_THE_WIRE} manifest={MANIFEST} />)
 
     expect(fitNote().textContent).toContain(
-      'Capital Fit · lots of 100 shares · 99 of 299 target names kept on average'
+      '资金适配 · 每手 100 股 · 299 个目标股票里平均保留了 99 个'
     )
     expect(fitNote().textContent).toContain(
-      "The kept names carried 74.32% of the target's weight on average and were scaled up by 1.35, to 57.59% of equity."
+      "保留下来的股票平均占目标权重的 74.32%,并按 1.35 倍放大到资金的 57.59%。"
     )
-    expect(fitNote().textContent).toContain('No kept name was cut to the cap of 25.00% of equity.')
+    expect(fitNote().textContent).toContain('没有哪只保留下来的股票被单只上限(资金的 25.00%)调低。')
   })
 
   it('states the cap where it cut names down to it', () => {
@@ -176,15 +176,15 @@ describe('CapitalFitNote', () => {
     render(<CapitalFitNote capitalFit={capped} manifest={MANIFEST} />)
 
     expect(fitNote().textContent).toContain(
-      'The cap of 10.00% of equity cut 6 kept names down to it over the run; a name counts once a rebalance.'
+      '单只上限(资金的 10.00%)把 6 只保留下来的股票调低到上限(整个运行累计,一只股票每次调仓计一次)。'
     )
-    expect(fitNote().textContent).not.toContain('No kept name was cut')
+    expect(fitNote().textContent).not.toContain('没有哪只保留下来的股票被调低')
   })
 
   it('leaves out the lot size a manifest does not carry', () => {
     render(<CapitalFitNote capitalFit={ON_THE_WIRE} manifest={{}} />)
 
-    expect(fitNote().textContent).toContain('Capital Fit · 99 of 299 target names kept on average')
+    expect(fitNote().textContent).toContain('资金适配 · 299 个目标股票里平均保留了 99 个')
   })
 })
 
@@ -208,15 +208,15 @@ describe('panel wiring', () => {
 
     run()
 
-    expect((await screen.findByRole('note', { name: 'Capital fit' })).textContent).toContain(
-      '99 of 299 target names kept on average'
+    expect((await screen.findByRole('note', { name: '资金适配' })).textContent).toContain(
+      '299 个目标股票里平均保留了 99 个'
     )
-    expect(screen.getByRole('note', { name: /lot fit/i }).textContent).toContain(
-      '188 of 299 target names below one lot'
+    expect(screen.getByRole('note', { name: '整手取舍' }).textContent).toContain(
+      '299 个目标股票里 188 个不足一手'
     )
     // Each disclosure keeps its own role and its own name, so neither hides the other.
-    expect(screen.getAllByRole('note', { name: 'Capital fit' })).toHaveLength(1)
-    expect(screen.getAllByRole('note', { name: /^lot fit$/i })).toHaveLength(1)
+    expect(screen.getAllByRole('note', { name: '资金适配' })).toHaveLength(1)
+    expect(screen.getAllByRole('note', { name: '整手取舍' })).toHaveLength(1)
   })
 
   it('shows none for a run that did not use the fit, nor for a response without the readout', async () => {
@@ -233,7 +233,7 @@ describe('panel wiring', () => {
       const view = render(<MultiStrategyPanel catalog={CATALOG} />)
       run()
       await screen.findByText('索提诺比率')
-      expect(screen.queryByRole('note', { name: 'Capital fit' })).toBeNull()
+      expect(screen.queryByRole('note', { name: '资金适配' })).toBeNull()
       view.unmount()
     }
   })

@@ -21,7 +21,7 @@ export function RunRulesNote({ rules }: RunRulesNoteProps) {
   return (
     <div
       role="note"
-      aria-label="Run rules"
+      aria-label="下单规则"
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">{header}</div>

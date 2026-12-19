@@ -22,7 +22,7 @@ export function PeriodReturnTable({ points }: { points: { date: string; equity: 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Period Returns</CardTitle>
+        <CardTitle className="text-base">区间收益</CardTitle>
         <CardDescription>
           Each month is its last close against the close before it, shaded by its return; a year compounds the
           months the run touched. The first and last month of a run may be partial.
@@ -31,7 +31,7 @@ export function PeriodReturnTable({ points }: { points: { date: string; equity: 
       </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
-          <table aria-label="Period Returns" className="w-full text-xs">
+          <table aria-label="区间收益" className="w-full text-xs">
             <thead>
               <tr>
                 <th className="px-2 py-1 text-left font-medium text-muted-foreground">Year</th>

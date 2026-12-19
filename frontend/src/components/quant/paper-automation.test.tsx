@@ -337,7 +337,21 @@ describe('PaperAutomationCard', () => {
     renderCard()
 
     expect(
-      await screen.findByText(/Saving a mandate brings the account in line at the next daily cycle/)
+      await screen.findByText('保存委托后,下一次每日循环会让账户按它调仓;之后按委托的时间表运行。')
+    ).toBeInTheDocument()
+  })
+
+  it('states what the daily cycle and the live mark do in Chinese', async () => {
+    renderCard()
+    await ready()
+
+    expect(
+      screen.getByText(
+        '每日循环按最新收盘价为每个有委托的账户估值,并在委托的时间表上、或委托保存之后,按新算出的信号调仓。只有模拟成交,不会发出真实订单。'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('按最新公布的收盘价为每只持仓估值并记下快照。快照记在最新收盘价所在的交易日。')
     ).toBeInTheDocument()
   })
 

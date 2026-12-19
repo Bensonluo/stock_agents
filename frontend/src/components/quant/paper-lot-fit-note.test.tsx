@@ -174,10 +174,10 @@ function cycleResult(overrides: Partial<PaperCycleAccountReport>): PaperCycleRes
 }
 
 const REBALANCED: Partial<PaperCycleAccountReport> = { status: 'rebalanced', rebalance_due: true, fills: 13 }
-const lotNote = () => screen.queryByRole('note', { name: 'Lot fit at the last rebalance' })
+const lotNote = () => screen.queryByRole('note', { name: '上次调仓的整手取舍' })
 const minimumNote = () =>
-  screen.queryByRole('note', { name: 'Minimum trade amount at the last rebalance' })
-const anyLotLine = /Lots kept|No name carried a target weight|minimum trade amount/
+  screen.queryByRole('note', { name: '上次调仓的最小交易金额' })
+const anyLotLine = /没有进入持仓|没有股票带目标权重|没有开仓/
 
 afterEach(() => {
   cleanup()
@@ -203,22 +203,22 @@ describe('PaperLotFitNote', () => {
   it('states what the lots kept out of the book, at what lot size and equity', () => {
     render(<PaperLotFitNote lotFit={HELD_BACK} />)
 
-    const note = screen.getByRole('note', { name: 'Lot fit at the last rebalance' })
-    expect(note.textContent).toContain('Lot Fit · lots of 100 shares · 282 of 300 target names below one lot')
+    const note = screen.getByRole('note', { name: '上次调仓的整手取舍' })
+    expect(note.textContent).toContain('整手取舍 · 每手 100 股 · 300 个目标股票里 282 个不足一手')
     expect(note.textContent).toContain(
-      'Their target weight, 50.04% of equity, stayed in cash: a target worth less than one lot buys no shares.'
+      '它们的目标权重占资金 50.04%,留在了现金里:不足一手的目标不买入。'
     )
     expect(note.textContent).toContain(
-      'With about 4,051,015 of equity, lots would have kept under 5% of the target weight out; this rebalance was planned at 100,000.'
+      '资金大约 4,051,015 时,整手取舍只会让不到 5% 的目标权重落空(这次调仓按 100,000 规划)。'
     )
   })
 
   it('states a target of cash alone', () => {
     render(<PaperLotFitNote lotFit={CASH_ALONE} />)
 
-    const note = screen.getByRole('note', { name: 'Lot fit at the last rebalance' })
-    expect(note.textContent).toContain('All-cash Target')
-    expect(note.textContent).toContain('No name carried a target weight, so nothing was bought.')
+    const note = screen.getByRole('note', { name: '上次调仓的整手取舍' })
+    expect(note.textContent).toContain('目标全为现金')
+    expect(note.textContent).toContain('没有股票带目标权重,所以什么都没买。')
   })
 })
 
@@ -253,10 +253,10 @@ describe('PaperMinimumTradeNote', () => {
   it('states what the minimum trade amount kept out of the book, on its own', () => {
     render(<PaperMinimumTradeNote lotFit={MINIMUM_ALONE} />)
 
-    const note = screen.getByRole('note', { name: 'Minimum trade amount at the last rebalance' })
-    expect(note.textContent).toContain('Minimum Trade Amount 500 · 5 of 300 target names below it')
+    const note = screen.getByRole('note', { name: '上次调仓的最小交易金额' })
+    expect(note.textContent).toContain('最小交易金额 500 · 300 个目标股票里 5 个低于它')
     expect(note.textContent).toContain(
-      'Their target weight, 0.50% of equity, stays in cash where the name is not held: a position worth less than the minimum trade amount is not opened.'
+      '它们的目标权重占资金 0.50%,在该股票未持有时留在现金里:低于最小交易金额的仓位不开仓。'
     )
   })
 })
@@ -266,7 +266,7 @@ describe('CycleReport', () => {
     render(<CycleReport result={cycleResult({ ...REBALANCED, lot_fit: HELD_BACK })} />)
 
     expect(
-      screen.getByText('Lots kept 282 of 300 target names out of the book; 50.04% of equity stayed in cash.')
+      screen.getByText('整手取舍让 300 个目标股票里的 282 个没有进入持仓;50.04% 的资金留在了现金里。')
     ).toBeTruthy()
   })
 
@@ -274,7 +274,7 @@ describe('CycleReport', () => {
     render(<CycleReport result={cycleResult({ ...REBALANCED, lot_fit: CASH_ALONE })} />)
 
     expect(
-      screen.getByText('No name carried a target weight at this rebalance, so nothing was bought.')
+      screen.getByText('没有股票带目标权重,所以这次调仓什么都没买。')
     ).toBeTruthy()
   })
 
@@ -283,7 +283,7 @@ describe('CycleReport', () => {
 
     expect(
       screen.getByText(
-        'The minimum trade amount of 500 kept 5 of 300 target names out of the book where they were not held; 0.50% of equity stayed in cash.'
+        '最小交易金额 500 让 300 个目标股票里的 5 个在未持有时没有开仓;0.50% 的资金留在了现金里。'
       )
     ).toBeTruthy()
   })
@@ -321,9 +321,9 @@ describe('PaperOMSPanel', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
 
-    const note = await screen.findByRole('note', { name: 'Lot fit at the last rebalance' })
-    expect(note.textContent).toContain('282 of 300 target names below one lot')
-    expect(note.textContent).toContain('50.04% of equity, stayed in cash')
+    const note = await screen.findByRole('note', { name: '上次调仓的整手取舍' })
+    expect(note.textContent).toContain('300 个目标股票里 282 个不足一手')
+    expect(note.textContent).toContain('占资金 50.04%,留在了现金里')
   })
 
   it('states nothing about lots after a rebalance whose response predates the reading', async () => {
@@ -343,11 +343,11 @@ describe('PaperOMSPanel', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
 
-    const note = await screen.findByRole('note', { name: 'Minimum trade amount at the last rebalance' })
-    expect(note.textContent).toContain('5 of 300 target names below it')
-    expect(note.textContent).toContain('0.50% of equity, stays in cash')
+    const note = await screen.findByRole('note', { name: '上次调仓的最小交易金额' })
+    expect(note.textContent).toContain('300 个目标股票里 5 个低于它')
+    expect(note.textContent).toContain('占资金 0.50%,在该股票未持有时留在现金里')
     // The two notes keep their own roles, so neither hides the other.
-    expect(screen.getByRole('note', { name: 'Lot fit at the last rebalance' })).toBeTruthy()
+    expect(screen.getByRole('note', { name: '上次调仓的整手取舍' })).toBeTruthy()
   })
 
   it('states nothing about the minimum trade amount where the rebalance states none', async () => {
@@ -358,7 +358,7 @@ describe('PaperOMSPanel', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
 
-    await screen.findByRole('note', { name: 'Lot fit at the last rebalance' })
+    await screen.findByRole('note', { name: '上次调仓的整手取舍' })
     expect(minimumNote()).toBeNull()
   })
 })

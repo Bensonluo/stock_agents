@@ -355,7 +355,7 @@ function BacktestResult({ result }: BacktestResultProps) {
 
           {result.benchmark_equity && (
             <RollingBetaChart
-              title={`Rolling Beta to ${benchmarkSymbolOf(result.benchmark) ?? 'Benchmark'}`}
+              title={`相对 ${benchmarkSymbolOf(result.benchmark) ?? '基准'} 的滚动 beta`}
               points={mergeBenchmarkCurve(result.equity, result.benchmark_equity).map((row) => ({
                 date: row.date,
                 equity: row.value,
@@ -364,8 +364,8 @@ function BacktestResult({ result }: BacktestResultProps) {
             />
           )}
 
-          <RollingSharpeChart points={rollingPoints(result)} />
-          <RollingVolatilityChart points={rollingPoints(result)} />
+          <RollingSharpeChart points={rollingPoints(result)} title="滚动夏普比率" />
+          <RollingVolatilityChart points={rollingPoints(result)} title="滚动波动率" />
 
           <DrawdownEpisodesTable episodes={result.drawdown_episodes} />
 

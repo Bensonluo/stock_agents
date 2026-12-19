@@ -26,6 +26,7 @@ from app.quant.execution.corporate_actions import CorporateActionEvent
 from app.quant.execution.daily_cycle import PaperCycleState
 from app.quant.execution.ledger import QuantLedger
 from app.quant.execution.performance import MAX_ANALYTICS_ROWS
+from app.quant.service import MEMBERSHIP_CAVEAT_ZH
 
 
 def _synthetic_api_panel(n_bars: int = 280, seed: int = 314) -> MarketPanel:
@@ -118,6 +119,7 @@ class TestQuantResearchEndpoints:
         assert listed["cn_csi300_index"] == {
             "id": "cn_csi300_index",
             "name": "China A-Share CSI 300 Index Members",
+            "name_zh": "沪深 300 指数成分股",
             "market": "cn",
             # No index spans every industry: on 2026-12-05 the stored CSI 300
             # membership had members in 26 of the 31 Shenwan level-1 industries.
@@ -125,10 +127,14 @@ class TestQuantResearchEndpoints:
                 "The published members of the CSI 300: large, liquid A-shares, classified into "
                 "Shenwan level-1 industries. Membership is the latest published list."
             ),
+            "description_zh": (
+                "沪深 300 的公布成分:规模大、流动性好的 A 股,按申万一级行业分类。成分取最新公布名单。"
+            ),
             "benchmark": "000001.SS",
             "index_code": "000300",
             "point_in_time": False,
             "caveat": MEMBERSHIP_CAVEAT,
+            "caveat_zh": MEMBERSHIP_CAVEAT_ZH,
         }
         assert "symbols" not in listed["cn_csi300_index"]
         # The presets keep their lists next to them.

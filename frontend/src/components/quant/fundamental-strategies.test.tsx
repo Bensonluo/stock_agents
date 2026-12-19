@@ -384,12 +384,12 @@ describe('fundamental strategy defaults and UI wiring', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
     const compositeBtn = screen.getByRole('button', {
-      name: 'Multi-Strategy + Fundamental (CN PIT, RP)',
+      name: '多策略 + 基本面(CN PIT,风险平价)',
     })
     expect(compositeBtn).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.click(compositeBtn)
-    fireEvent.click(screen.getByRole('button', { name: /run purged walk-forward/i }))
+    fireEvent.click(screen.getByRole('button', { name: /开始滚动前推检验/i }))
 
     await waitFor(() => expect(wfSpy).toHaveBeenCalledTimes(1))
     expect(wfSpy.mock.calls[0]?.[0].candidates).toContain('multi_fundamental_risk_parity')
@@ -441,7 +441,7 @@ describe('fundamental strategy defaults and UI wiring', () => {
     ])
     expect(
       await screen.findByText(
-        /Inactive sleeves \(held in cash\): fundamental_value_quality \(missing_fundamentals\)/i
+        /没出目标的策略\(空仓等待\): Fundamental Value & Quality \(CN PIT\)\(缺少基本面数据\)/i
       )
     ).toBeInTheDocument()
   })
@@ -453,7 +453,7 @@ describe('fundamental strategy defaults and UI wiring', () => {
     })
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /run purged walk-forward/i }))
+    fireEvent.click(screen.getByRole('button', { name: /开始滚动前推检验/i }))
 
     const note = await screen.findByRole('note', { name: '指数成分股' })
     expect(note.textContent).toContain('300 只成分股')

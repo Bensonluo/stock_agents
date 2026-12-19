@@ -5,6 +5,7 @@ import { Loader2, Save, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { allocationMethodZh } from '@/lib/allocation-method-zh'
 import {
   MAX_CUSTOM_SYMBOLS,
   weightFreeAllocationMethods,
@@ -94,7 +95,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
             <CheckboxField
               key={spec.id}
               id={`md-strategy-${spec.id}`}
-              label={spec.name}
+              label={spec.name_zh ?? spec.name}
               checked={form.strategies.includes(spec.id)}
               onChecked={(checked) =>
                 update({
@@ -117,7 +118,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
           >
             {weightFreeAllocationMethods(catalog.allocation_methods).map((method) => (
               <option key={method} value={method}>
-                {method}
+                {allocationMethodZh(method)}
               </option>
             ))}
           </SelectField>
@@ -174,7 +175,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
         />
         <NumberField
           id="md-selection-buffer"
-          label="Selection Buffer (0.1 = 10%)"
+          label="选股缓冲 (0.1 = 10%)"
           text={form.selectionBuffer}
           onText={(selectionBuffer) => update({ selectionBuffer })}
         />

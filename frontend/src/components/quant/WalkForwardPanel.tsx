@@ -114,10 +114,10 @@ function readNumberFields(fields: NumberFields): Numbers | string {
 export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const universeIds = Object.keys(catalog.universes)
   const candidatePool = [
-    ...catalog.strategies.map((s) => ({ id: s.id, label: s.name })),
-    { id: 'multi_risk_parity', label: 'Multi-Strategy (Risk Parity)' },
-    { id: 'multi_hrp', label: 'Multi-Strategy (HRP)' },
-    { id: 'multi_fundamental_risk_parity', label: 'Multi-Strategy + Fundamental (CN PIT, RP)' },
+    ...catalog.strategies.map((s) => ({ id: s.id, label: s.name_zh ?? s.name })),
+    { id: 'multi_risk_parity', label: '多策略(风险平价)' },
+    { id: 'multi_hrp', label: '多策略(HRP)' },
+    { id: 'multi_fundamental_risk_parity', label: '多策略 + 基本面(CN PIT,风险平价)' },
   ]
 
   const [universe, setUniverse] = useState(universeIds[0] || 'us_core_leaders')
@@ -231,7 +231,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
       })
       setResult(res)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Walk-forward validation failed')
+      setError(err instanceof Error ? err.message : '滚动前推检验失败')
     } finally {
       setLoading(false)
     }
@@ -423,7 +423,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
               <div className="flex items-center gap-4 text-xs text-muted-foreground">
                 <select
-                  aria-label="Walk-Forward 历史窗口"
+                  aria-label="滚动前推历史窗口"
                   value={period}
                   onChange={(e) => setPeriod(e.target.value as '1y' | '2y' | '5y')}
                   className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
@@ -438,7 +438,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                     checked={expanding}
                     onChange={(e) => setExpanding(e.target.checked)}
                   />
-                  Expanding training window
+                  训练窗口逐折扩展
                 </label>
               </div>
             </div>
@@ -451,7 +451,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <Button type="submit" disabled={loading}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Run Purged Walk-Forward
+              开始滚动前推检验
             </Button>
           </form>
         </CardContent>
@@ -571,26 +571,26 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
             <CardContent className="p-6 space-y-6">
               <EquityBenchmarkChart
                 data={oosPoints}
-                title="Stitched Strictly Out-of-Sample Equity"
+                title="拼接的样本外资金曲线"
               />
 
               <RollingSharpeChart
                 points={oosPoints}
-                title="OOS Rolling Sharpe"
+                title="样本外滚动夏普比率"
                 subject="样本外滚动夏普比率"
               />
               <RollingVolatilityChart
                 points={oosPoints}
-                title="OOS Rolling Volatility"
+                title="样本外滚动波动率"
                 subject="样本外滚动波动率"
               />
               <RollingBetaChart
                 points={oosPoints}
-                title="OOS Rolling Beta"
+                title="样本外滚动 beta"
                 subject="样本外滚动 beta"
               />
 
-              <OmegaCurveChart metrics={result.oos_metrics} title="OOS Omega Curve" />
+              <OmegaCurveChart metrics={result.oos_metrics} title="样本外 Omega 曲线" />
               <WinPeriodsTable metrics={result.oos_metrics} prefix="OOS " />
               <PeriodExtremesTable metrics={result.oos_metrics} prefix="OOS " />
 

@@ -6,7 +6,7 @@
 // rebalances; a paper rebalance carries the reading of its own target. Both state
 // how many names were kept, what they carried of the target's weight, and the cap.
 
-import { count, isAmount, isObject, lotsClause, percent, readAmounts, type LotFitRun } from './lot-fit'
+import { isAmount, isObject, lotsClause, percent, readAmounts, type LotFitRun } from './lot-fit'
 
 // What the fit did to one target: the names it held and kept, the weight each of the
 // two carries, and the cap on one kept name.
@@ -198,19 +198,19 @@ export function capitalFitLines(summary: CapitalFitSummary, run: LotFitRun): str
   const kept = Math.floor(summary.avg_kept_names)
   const names = Math.floor(summary.avg_target_names)
   const lines = [
-    `Capital Fit${lotsClause(run.lotSize)} · ${kept} of ${count(names, 'target name')} kept on average`,
+    `资金适配${lotsClause(run.lotSize)} · ${names} 个目标股票里平均保留了 ${kept} 个`,
   ]
   if (summary.avg_kept_names === 0) {
     lines.push(
-      'No target name could be held in lots at this equity on average, so every fitted book was cash alone.'
+      '按这个资金规模,平均没有哪只目标股票能以整手持有一手以上,所以适配后的目标全为现金。'
     )
     return lines
   }
   lines.push(
-    `The kept names carried ${percent(summary.avg_kept_share)} of the target's weight on average and were scaled up by ${summary.avg_scale.toFixed(2)}, to ${percent(summary.avg_gross)} of equity.`
+    `保留下来的股票平均占目标权重的 ${percent(summary.avg_kept_share)},并按 ${summary.avg_scale.toFixed(2)} 倍放大到资金的 ${percent(summary.avg_gross)}。`
   )
   lines.push(
-    capLine(summary.max_weight, summary.capped_names_total, ' over the run; a name counts once a rebalance')
+    capLine(summary.max_weight, summary.capped_names_total, '(整个运行累计,一只股票每次调仓计一次)')
   )
   return lines
 }
@@ -224,16 +224,16 @@ export function capitalFitLines(summary: CapitalFitSummary, run: LotFitRun): str
 export function paperCapitalFitLines(fit: PaperCapitalFit | null): string[] {
   if (fit === null || fit.target_names === 0) return []
   const lines = [
-    `Capital Fit${lotsClause(fit.lot_size)} · ${fit.kept_names} of ${count(fit.target_names, 'target name')} kept`,
+    `资金适配${lotsClause(fit.lot_size)} · ${fit.target_names} 个目标股票里保留了 ${fit.kept_names} 个`,
   ]
   if (fit.kept_names === 0) {
     lines.push(
-      'No target name could be held in lots at this equity, so the fitted book is cash alone.'
+      '按这个资金规模,没有哪只目标股票能以整手持有一手以上,所以适配后的目标是全现金。'
     )
     return lines
   }
   lines.push(
-    `The kept names carried ${percent(fit.kept_weight / fit.target_gross)} of the target's weight and were scaled up by ${fit.scale.toFixed(2)}, to ${percent(fit.gross)} of equity.`
+    `保留下来的股票占目标权重的 ${percent(fit.kept_weight / fit.target_gross)},并按 ${fit.scale.toFixed(2)} 倍放大到资金的 ${percent(fit.gross)}。`
   )
   lines.push(capLine(fit.max_weight, fit.capped_names, ''))
   return lines
@@ -246,13 +246,14 @@ export function paperCapitalFitLines(fit: PaperCapitalFit | null): string[] {
 export function paperCapitalFitLine(fit: PaperCapitalFit | null): string {
   if (fit === null || fit.target_names === 0) return ''
   if (fit.kept_names === 0) {
-    return `The capital fit kept none of the ${count(fit.target_names, 'target name')}: none could be held in lots at this equity, so the fitted book was cash alone.`
+    return `资金适配没有保留 ${fit.target_names} 个目标股票中的任何一只:按这个资金规模没有哪只能以整手持有一手以上,适配后的目标是全现金。`
   }
-  return `The capital fit kept ${fit.kept_names} of ${count(fit.target_names, 'target name')} and scaled them up by ${fit.scale.toFixed(2)} to ${percent(fit.gross)} of equity; the kept names carried ${percent(fit.kept_weight / fit.target_gross)} of the target's weight.`
+  return `资金适配保留了 ${fit.target_names} 个目标股票里的 ${fit.kept_names} 只,并按 ${fit.scale.toFixed(2)} 倍放大到资金的 ${percent(fit.gross)};保留下来的股票占目标权重的 ${percent(fit.kept_weight / fit.target_gross)}。`
 }
 
 /** The cap on one kept name, and whether it cut any name down to it. */
 function capLine(maxWeight: number, cappedNames: number, tail: string): string {
-  if (cappedNames === 0) return `No kept name was cut to the cap of ${percent(maxWeight)} of equity.`
-  return `The cap of ${percent(maxWeight)} of equity cut ${count(cappedNames, 'kept name')} down to it${tail}.`
+  if (cappedNames === 0) return `没有哪只保留下来的股票被单只上限(资金的 ${percent(maxWeight)})调低。`
+  const scope = tail === '' ? '' : `${tail}`
+  return `单只上限(资金的 ${percent(maxWeight)})把 ${cappedNames} 只保留下来的股票调低到上限${scope}。`
 }

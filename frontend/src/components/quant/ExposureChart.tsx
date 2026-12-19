@@ -14,7 +14,7 @@ const percent = (value: number) => `${(value * 100).toFixed(1)}%`
 export function ExposureChart({
   points,
   firstTargetDate,
-  title = 'Invested Share',
+  title = '仓位占比',
 }: {
   points: ReadonlyArray<{ date: string; equity: number; cash?: number | null }>
   /** The date the run's schedule first held a target, when it states one. */

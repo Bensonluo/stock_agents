@@ -81,6 +81,6 @@ export function pairRoundTrips(trades: unknown): RoundTrip[] {
 
 /** The table's caption: what is listed and, past the cap, how many round trips the run had. */
 export function roundTripLine(shown: RoundTrip[], total: number): string {
-  if (total <= shown.length) return `Trades · ${total} round trip${total === 1 ? '' : 's'}`
-  return `Trades · latest ${shown.length} of ${total} round trips`
+  if (total <= shown.length) return `成交回合 · ${total} 笔`
+  return `成交回合 · 最近 ${shown.length} / ${total} 笔`
 }

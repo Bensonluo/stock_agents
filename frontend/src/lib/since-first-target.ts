@@ -55,13 +55,14 @@ export function sinceFirstTargetLines(reading: SinceFirstTarget): string[] {
   const benchmark =
     reading.benchmark_total_return === null
       ? ''
-      : ` · benchmark ${pct(reading.benchmark_total_return)}${
-          reading.excess_vs_benchmark === null ? '' : ` · excess ${pct(reading.excess_vs_benchmark)}`
+      : ` · 基准 ${pct(reading.benchmark_total_return)}${
+          reading.excess_vs_benchmark === null ? '' : ` · 超额 ${pct(reading.excess_vs_benchmark)}`
         }`
   return [
-    `Since the First Target · from ${reading.date}`,
-    `${reading.bars_before} bars of warm-up came before it, all cash. Read from the close before it, over ${reading.bars} returns: return ${pct(
+    `从首个目标日起 · ${reading.date}`,
+    `它之前有 ${reading.bars_before} 根 bar 的预热,全部为现金。从前一日收盘起读,共 ${reading.bars} 个收益:收益 ${pct(
       reading.total_return,
-    )} · Sharpe ${sharpe} · max drawdown ${pct(reading.max_drawdown)}${benchmark}`,
+    )} · 夏普比率 ${sharpe} · 最大回撤 ${pct(reading.max_drawdown)}${benchmark}`,
   ]
+
 }

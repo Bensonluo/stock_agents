@@ -10,10 +10,10 @@ describe('readFactorWindow', () => {
     const reading = readFactorWindow({ tearsheets: { a: sheet('a', 253), b: sheet('b', 6) } })
 
     expect(reading).toEqual({ windowBars: 240, factors: [{ factor: 'a', minBars: 253, windowBars: 240 }], unlisted: 0 })
-    expect(factorWindowTitle(reading!)).toBe('Factor Window Too Short · 240 bars in this window')
+    expect(factorWindowTitle(reading!)).toBe('因子历史窗口不足 · 本窗口 240 根 bar')
     expect(factorWindowLines(reading!)).toEqual([
-      'a needs 253 bars and has no value here.',
-      'Their rows read no IC and take part in no test. A longer history window gives them a value.',
+      'a 需要 253 根 bar,这里没有取值。',
+      '它们的行读不到 IC,也不参与检验。拉长历史窗口后才有取值。',
     ])
   })
 
@@ -29,6 +29,6 @@ describe('readFactorWindow', () => {
 
     expect(reading.factors).toHaveLength(8)
     expect(reading.unlisted).toBe(2)
-    expect(factorWindowLines(reading)[8]).toBe('2 more factors need more bars.')
+    expect(factorWindowLines(reading)[8]).toBe('另有 2 个因子需要的 bar 数更多。')
   })
 })

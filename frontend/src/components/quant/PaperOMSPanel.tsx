@@ -1,5 +1,6 @@
 'use client'
 
+import { inactiveReasonZh, sleeveNamer } from '@/lib/sleeve-names'
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, Loader2, Play, RotateCcw, Shield } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -61,6 +62,7 @@ function pnlClass(value: number): string {
 
 export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
   const universeIds = Object.keys(catalog.universes)
+  const nameOf = sleeveNamer(catalog.strategies)
   // A live-signal rebalance carries no fixed sleeve weights, so "static" is not offered.
   const allocationMethods = weightFreeAllocationMethods(catalog.allocation_methods)
   const [accounts, setAccounts] = useState<OMSAccount[]>([])
@@ -129,7 +131,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
 
   useEffect(() => {
     void refreshAccounts().catch((err: unknown) =>
-      setError(describeError(err, 'Failed to load paper accounts'))
+      setError(describeError(err, '加载模拟盘账户失败'))
     )
   }, [refreshAccounts])
 
@@ -152,7 +154,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
     setLastReport(null)
     setError(null)
     void loadDetail(accountId).catch((err: unknown) =>
-      setError(describeError(err, 'Failed to fetch account details'))
+      setError(describeError(err, '读取账户明细失败'))
     )
   }
 
@@ -160,7 +162,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
     e.preventDefault()
     const cash = Number.parseFloat(newAcctCash)
     if (!newAcctId.trim() || !newAcctName.trim() || !Number.isFinite(cash) || cash <= 0) {
-      setError('Account ID, name, and positive initial cash are required.')
+      setError('请填写账户编号、账户名称和正数的初始资金。')
       return
     }
     void runBusy(async () => {
@@ -171,7 +173,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
         market: newAcctMarket,
       })
       await refreshAccounts(created.account_id)
-    }, 'Failed to create paper account')
+    }, '新建模拟盘账户失败')
   }
 
   const handleToggleKillSwitch = () => {
@@ -183,7 +185,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
       setAccounts((prev) =>
         prev.map((a) => (a.account_id === updated.account_id ? updated : a))
       )
-    }, 'Failed to update the kill switch')
+    }, "更新紧急停止开关失败")
   }
 
   const handleRebalance = (e: React.FormEvent) => {
@@ -217,7 +219,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
       })
       setLastReport(report)
       await loadDetail(accountId)
-    }, 'Rebalance execution failed')
+    }, '调仓执行失败')
   }
 
   // A mandate saved or removed from the automation card is mirrored at once, from the
@@ -265,7 +267,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                 size="sm"
                 onClick={() =>
                   refreshAccounts(selectedId).catch((err: unknown) =>
-                    setError(describeError(err, 'Failed to load paper accounts'))
+                    setError(describeError(err, '加载模拟盘账户失败'))
                   )
                 }
                 disabled={loadingAccounts || busy}
@@ -464,7 +466,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                               key={s.id}
                               type="button"
                               onClick={() => toggleStrategy(s.id)}
-                              title={s.description}
+                              title={s.description_zh ?? s.description}
                               aria-pressed={active}
                               className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
                                 active
@@ -472,7 +474,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                                   : 'bg-background text-muted-foreground border-border hover:bg-muted'
                               }`}
                             >
-                              {s.name}
+                              {s.name_zh ?? s.name}
                             </button>
                           )
                         })}
@@ -514,12 +516,12 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                         lastReport.signal_meta.inactive_sleeves !== null &&
                         Object.keys(lastReport.signal_meta.inactive_sleeves as Record<string, string>).length > 0 && (
                           <div className="text-muted-foreground">
-                            Inactive sleeves (held in cash):{' '}
-                            {Object.entries(
-                              lastReport.signal_meta.inactive_sleeves as Record<string, string>
-                            )
-                              .map(([sleeve, reason]) => `${sleeve} (${reason})`)
-                              .join(', ')}
+                            {[
+                              '没出目标的策略(空仓等待):',
+                              ...Object.entries(
+                                lastReport.signal_meta.inactive_sleeves as Record<string, string>
+                              ).map(([sleeve, reason]) => `${nameOf(sleeve)}(${inactiveReasonZh(reason)})`),
+                            ].join(' ')}
                           </div>
                         )}
                       {targetChips.length > 0 && (

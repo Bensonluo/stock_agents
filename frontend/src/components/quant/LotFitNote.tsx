@@ -20,7 +20,7 @@ export function LotFitNote({ lotFit, manifest }: LotFitNoteProps) {
   return (
     <div
       role="note"
-      aria-label="Lot fit"
+      aria-label="整手取舍"
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">{header}</div>

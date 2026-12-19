@@ -8,7 +8,7 @@ const points = Array.from({ length: 5 }, (_, i) => ({ date: `2024-01-0${i + 2}`,
 describe('ExposureChart', () => {
   it('states the mean and the lowest invested share beside the chart', () => {
     const { container } = render(<ExposureChart points={points} />)
-    expect(screen.getByRole('heading', { name: 'Invested Share' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '仓位占比' })).toBeTruthy()
     expect(container.textContent).toContain('平均 80.0%')
     expect(container.textContent).toContain('最低 60.0%(2024-01-06)')
     // ResponsiveContainer draws nothing in jsdom, which gives it no size; the note is what is read here.

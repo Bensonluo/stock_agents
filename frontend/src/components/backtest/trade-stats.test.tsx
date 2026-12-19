@@ -35,7 +35,7 @@ describe('TradeStatsTable', () => {
         }}
       />,
     )
-    const table = screen.getByRole('table', { name: 'TradeStats' })
+    const table = screen.getByRole('table', { name: '交易分析' })
     expect(table.querySelectorAll('tbody tr').length).toBe(15)
     expect(table.textContent).toContain('最长连续盈利4 笔')
     expect(table.textContent).toContain('2.60')

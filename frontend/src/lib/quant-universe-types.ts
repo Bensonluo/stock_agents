@@ -5,12 +5,17 @@
 export interface QuantIndexUniverseSpec {
   id: string
   name: string
+  // The name the page shows, stated by the catalog; absent, the English `name` is shown.
+  name_zh?: string
   market: string
   description: string
+  // The description and the caveat in Chinese; absent, the English ones are shown.
+  description_zh?: string
   benchmark: string
   index_code: string
   point_in_time: boolean
   caveat: string
+  caveat_zh?: string
 }
 
 /** Where the members of an index universe came from, as the load reports it. */

@@ -134,9 +134,9 @@ describe('BacktestForm result', () => {
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
     const section = await screen.findByRole('region', { name: /打乱顺序模拟/ })
-    expect(section.textContent).toContain('Path Max Drawdown12.00%')
-    expect(section.textContent).toContain("Paths Drawing This Run's37.00%")
-    expect(section.textContent).toContain('Path Ending Return (5th)—')
+    expect(section.textContent).toContain('路径最大回撤(中位数)12.00%')
+    expect(section.textContent).toContain("回撤不小于本次的路径占比37.00%")
+    expect(section.textContent).toContain('路径期末收益(5 分位)—')
   })
 
   it('shows no shuffled-path section when the result states none', async () => {
@@ -145,7 +145,7 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    await screen.findByRole('table', { name: '最深回撤' })
     expect(screen.queryByRole('region', { name: /打乱顺序模拟/ })).not.toBeInTheDocument()
   })
 
@@ -183,7 +183,7 @@ describe('BacktestForm result', () => {
     render(<BacktestForm />)
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    await screen.findByRole('table', { name: '最深回撤' })
     expect(screen.queryByRole('region', { name: '夏普比率的把握' })).not.toBeInTheDocument()
   })
 
@@ -209,7 +209,7 @@ describe('BacktestForm result', () => {
     render(<BacktestForm />)
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    await screen.findByRole('table', { name: '最深回撤' })
     expect(screen.queryByRole('table', { name: '各周期赚钱占比' })).not.toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '各周期最好与最差收益' })).not.toBeInTheDocument()
   })
@@ -237,7 +237,7 @@ describe('BacktestForm result', () => {
     render(<BacktestForm />)
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    await screen.findByRole('table', { name: '最深回撤' })
     expect(screen.queryByRole('region', { name: '风险调整读数' })).not.toBeInTheDocument()
   })
 
@@ -263,7 +263,7 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    await screen.findByRole('table', { name: '最深回撤' })
     expect(screen.queryByRole('region', { name: '回撤读数' })).not.toBeInTheDocument()
   })
 
@@ -273,7 +273,7 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    await screen.findByRole('table', { name: '最深回撤' })
     expect(screen.queryByRole('region', { name: '收益分布' })).not.toBeInTheDocument()
   })
 
@@ -283,9 +283,9 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const table = await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    const table = await screen.findByRole('table', { name: '最深回撤' })
     expect(table.querySelector('tbody')?.textContent).toBe(
-      '2024-06-032024-08-23not yet7.20%58not yet',
+      '2024-06-032024-08-23尚未修复7.20%58尚未修复',
     )
   })
 
@@ -298,7 +298,7 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const table = await screen.findByRole('table', { name: 'TradeStats' })
+    const table = await screen.findByRole('table', { name: '交易分析' })
     expect(table.textContent).toContain('平均每笔盈亏+$200.00')
     expect(table.textContent).toContain('买入持有收益+3.00%')
   })
@@ -315,7 +315,7 @@ describe('BacktestForm result', () => {
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
     const section = await screen.findByRole('region', { name: '相对 ^GSPC' })
-    expect(section.textContent).toContain('Benchmark Return+20.00%')
+    expect(section.textContent).toContain('基准收益+20.00%')
     expect(section.textContent).toContain('超额收益-5.00%')
     expect(section.textContent).toContain('Beta1.10')
     expect(section.textContent).toContain('上行捕获—')
@@ -340,10 +340,10 @@ describe('BacktestForm result', () => {
     fireEvent.change(screen.getByLabelText(/基准代码/), { target: { value: '^GSPC' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    expect((await screen.findByRole('heading', { name: 'Rolling Sharpe (126 bars)' })).textContent).toBe(
-      'Rolling Sharpe (126 bars)',
+    expect((await screen.findByRole('heading', { name: '滚动夏普比率(126 根 bar)' })).textContent).toBe(
+      '滚动夏普比率(126 根 bar)',
     )
-    expect(screen.getByRole('heading', { name: 'Rolling Volatility (126 bars)' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '滚动波动率(126 根 bar)' })).toBeInTheDocument()
   })
 
   it('draws the Omega curve of the run beside its benchmark\'s', async () => {
@@ -356,7 +356,7 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const heading = await screen.findByRole('heading', { name: 'Omega Curve' })
+    const heading = await screen.findByRole('heading', { name: 'Omega 曲线' })
     expect(heading.parentElement?.textContent).toContain('橙色虚线为基准')
   })
 
@@ -366,8 +366,8 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
-    expect(screen.queryByRole('heading', { name: 'Omega Curve' })).toBeNull()
+    await screen.findByRole('table', { name: '最深回撤' })
+    expect(screen.queryByRole('heading', { name: 'Omega 曲线' })).toBeNull()
   })
 
   it('states the rolling windows of the run and leaves out a length it is too short for', async () => {
@@ -410,7 +410,7 @@ describe('BacktestForm result', () => {
     fireEvent.change(screen.getByLabelText(/基准代码/), { target: { value: '   ' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    await screen.findByRole('table', { name: '最深回撤' })
     expect(runBacktest.mock.lastCall?.[0]).not.toHaveProperty('benchmark_symbol')
     expect(screen.queryByText(/^vs /)).toBeNull()
     expect(screen.queryByText(/滚动 beta/)).toBeNull()
@@ -431,8 +431,8 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
-    expect(screen.queryByRole('table', { name: 'TradeStats' })).toBeNull()
+    await screen.findByRole('table', { name: '最深回撤' })
+    expect(screen.queryByRole('table', { name: '交易分析' })).toBeNull()
   })
 
   it('lists the round trips the run made', async () => {
@@ -448,8 +448,8 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const table = await screen.findByRole('table', { name: 'Trades' })
-    expect(table.querySelector('caption')?.textContent).toContain('Trades · 1 round trip')
+    const table = await screen.findByRole('table', { name: '成交回合' })
+    expect(table.querySelector('caption')?.textContent).toContain('成交回合 · 1 笔')
     expect(table.querySelector('tbody')?.textContent).toBe(
       '2024-07-262025-07-1179.11130.63—+6,488.94————',
     )
@@ -462,7 +462,7 @@ describe('BacktestForm result', () => {
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
     await screen.findByText('回测结果')
-    expect(screen.queryByRole('table', { name: 'Deepest Drawdowns' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '最深回撤' })).not.toBeInTheDocument()
   })
 })
 

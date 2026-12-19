@@ -20,8 +20,8 @@ export interface UniverseOptionGroup {
 }
 
 const GROUP_LABELS: Record<UniverseOption['kind'], string> = {
-  preset: 'Presets (listed symbols)',
-  index: 'Index universes (members resolved on load)',
+  preset: '预设股票池(成分已列出)',
+  index: '指数成分股(加载时读取成分)',
 }
 
 const MEMBERSHIP_TEXT_KEYS = ['universe', 'index_code', 'caveat'] as const
@@ -31,13 +31,13 @@ export function universeOptions(catalog: QuantCatalog): UniverseOption[] {
   return [
     ...Object.values(catalog.universes).map((spec) => ({
       id: spec.id,
-      name: spec.name,
+      name: spec.name_zh ?? spec.name,
       market: spec.market,
       kind: 'preset' as const,
     })),
     ...Object.values(catalog.index_universes ?? {}).map((spec) => ({
       id: spec.id,
-      name: spec.name,
+      name: spec.name_zh ?? spec.name,
       market: spec.market,
       kind: 'index' as const,
     })),

@@ -18,7 +18,7 @@ export function EndOfRunNote({ result }: EndOfRunNoteProps) {
   return (
     <div
       role="note"
-      aria-label="End of run"
+      aria-label="期末对照"
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">{title}</div>

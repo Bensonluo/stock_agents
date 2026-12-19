@@ -89,6 +89,19 @@ describe('universe pickers', () => {
     ])
   })
 
+  it('names a universe in Chinese when the catalog states a Chinese name', () => {
+    const named: QuantCatalog = {
+      ...catalog,
+      universes: {
+        ...catalog.universes,
+        us_core_leaders: { ...catalog.universes.us_core_leaders, name_zh: '美股大盘跨行业龙头(12 只)' },
+      },
+    }
+    expect(universeOptions(named)[0]?.name).toBe('美股大盘跨行业龙头(12 只)')
+    // An entry the catalog names only in English keeps its English name.
+    expect(universeOptions(named)[1]?.name).toBe('CN Large-Cap Leaders')
+  })
+
   it('keeps working with a catalog that lists presets only', () => {
     expect(universeOptions(legacy).map((option) => option.id)).toEqual(['us_core_leaders', 'cn_leaders'])
     // One group only, so a picker has nothing to separate.
@@ -98,8 +111,8 @@ describe('universe pickers', () => {
   it('separates the presets from the index universes when both are listed', () => {
     const groups = universeGroups(universeOptions(catalog))
     expect(groups.map((group) => [group.kind, group.label])).toEqual([
-      ['preset', 'Presets (listed symbols)'],
-      ['index', 'Index universes (members resolved on load)'],
+      ['preset', '预设股票池(成分已列出)'],
+      ['index', '指数成分股(加载时读取成分)'],
     ])
     expect(groups[1]?.options.map((option) => option.id)).toEqual(['cn_csi300_index', 'cn_csi1000_index'])
   })

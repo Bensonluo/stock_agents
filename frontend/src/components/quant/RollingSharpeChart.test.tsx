@@ -16,7 +16,9 @@ vi.mock('recharts', () => {
       drawn.push({ dataKey: 'chart', lines: props.data as unknown[], reference: null })
       return <>{props.children}</>
     },
-    XAxis: () => null,
+    XAxis: (props: { tickFormatter?: (value: string) => string }) => (
+      <span data-axis={props.tickFormatter?.('2023-07-31 00:00:00-04:00')} />
+    ),
     YAxis: () => null,
     CartesianGrid: () => null,
     Tooltip: () => null,
@@ -112,5 +114,10 @@ describe('RollingSharpeChart', () => {
       />,
     )
     expect(drawn.some((entry) => entry.dataKey === 'line:benchmarkSharpe')).toBe(false)
+  })
+
+  it('labels a bar the route states with its time by its day alone', () => {
+    const { container } = render(<RollingSharpeChart points={Array.from({ length: 130 }, (_, i) => point(`2023-07-31 00:00:00-04:00`, 1 + i * 0.01))} />)
+    expect(container.querySelector('[data-axis]')?.getAttribute('data-axis')).toBe('2023-07-31')
   })
 })

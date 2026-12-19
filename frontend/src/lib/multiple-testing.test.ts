@@ -69,10 +69,10 @@ describe('readMultipleTesting', () => {
 
     const verdict = multipleTestingVerdict(reading!)
 
-    expect(verdict).toContain('1 of 3 tests hold at the family-wise rate')
-    expect(verdict).toContain('1 of 4 factor and horizon pairs read no t-statistic')
-    expect(verdict).toContain('2 are at or past 2.0, the single-test convention')
-    expect(verdict).toContain('1 at or past 3.0')
-    expect(verdict).toContain('not the factors tried on earlier runs')
+    expect(verdict).toContain('1 / 3 项检验在族错误率下成立')
+    expect(verdict).toContain('4 个因子与周期组合里有 1 个读不到 t 值')
+    expect(verdict).toContain('2 项的绝对值不低于 2.0(单项检验的惯例)')
+    expect(verdict).toContain('1 项不低于 3.0(Harvey')
+    expect(verdict).toContain('不含之前运行里试过的因子')
   })
 })

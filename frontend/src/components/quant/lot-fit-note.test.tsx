@@ -113,9 +113,9 @@ const BACKTEST_RESPONSE: QuantBacktestResponse = {
   sector_neutralization: POOLING,
 }
 
-const lotNote = () => screen.getByRole('note', { name: /lot fit/i })
-const cashNote = () => screen.getByRole('note', { name: /all-cash targets/i })
-const minimumNote = () => screen.getByRole('note', { name: 'Minimum trade amount' })
+const lotNote = () => screen.getByRole('note', { name: '整手取舍' })
+const cashNote = () => screen.getByRole('note', { name: '目标全为现金的调仓' })
+const minimumNote = () => screen.getByRole('note', { name: '最小交易金额' })
 
 afterEach(() => {
   cleanup()
@@ -145,21 +145,21 @@ describe('LotFitNote', () => {
     render(<LotFitNote lotFit={LOT_FIT} manifest={MANIFEST} />)
 
     expect(lotNote().textContent).toContain(
-      'Lot Fit · lots of 100 shares · 188 of 299 target names below one lot'
+      '整手取舍 · 每手 100 股 · 299 个目标股票里 188 个不足一手'
     )
     expect(lotNote().textContent).toContain(
-      'Their target weight, 15.60% of equity on average over the 18 rebalances that had a target, stayed in cash: a target worth less than one lot buys no shares.'
+      '它们的目标权重占资金 15.60%(18 次有目标的调仓平均),留在了现金里:不足一手的目标不买入。'
     )
     expect(lotNote().textContent).toContain(
-      'With about 14,072,915 of equity, lots would have kept under 5% of the target weight out at every rebalance; this run started from 250,000.'
+      '资金大约 14,072,915 时,整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此;这次运行从 250,000 起步)。'
     )
   })
 
   it('leaves out the lot size and the starting capital a manifest does not carry', () => {
     render(<LotFitNote lotFit={LOT_FIT} manifest={{}} />)
 
-    expect(lotNote().textContent).toContain('Lot Fit · 188 of 299 target names below one lot')
-    expect(lotNote().textContent).toContain('out at every rebalance.')
+    expect(lotNote().textContent).toContain('整手取舍 · 299 个目标股票里 188 个不足一手')
+    expect(lotNote().textContent).toContain('(每次调仓都是如此)。')
     expect(lotNote().textContent).not.toContain('started from')
   })
 })
@@ -178,9 +178,9 @@ describe('CashTargetNote', () => {
   it('states how many rebalances had an all-cash target, and when the first one did not', () => {
     render(<CashTargetNote lotFit={LOT_FIT} />)
 
-    expect(cashNote().textContent).toContain('All-cash Targets · 6 of 24 rebalances')
+    expect(cashNote().textContent).toContain('目标全为现金的调仓 · 6 / 24 次')
     expect(cashNote().textContent).toContain(
-      'No name carried a target weight at those rebalances, so nothing was bought. The first rebalance with a target for positions was executed on 2025-07-01.'
+      '这几次调仓没有股票带目标权重,所以什么都没买。第一次带持仓目标的调仓在 2025-07-01 执行。'
     )
   })
 
@@ -197,9 +197,9 @@ describe('CashTargetNote', () => {
     }
     render(<CashTargetNote lotFit={never} />)
 
-    expect(cashNote().textContent).toContain('All-cash Targets · 24 of 24 rebalances')
+    expect(cashNote().textContent).toContain('目标全为现金的调仓 · 24 / 24 次')
     expect(cashNote().textContent).toContain(
-      'No name carried a target weight at any rebalance, so nothing was bought.'
+      '没有哪次调仓有股票带目标权重,所以什么都没买。'
     )
   })
 })
@@ -233,9 +233,9 @@ describe('MinimumTradeNote', () => {
   it('states the minimum trade amount, the names it kept out and the weight that left in cash', () => {
     render(<MinimumTradeNote lotFit={UNDER_MINIMUM} />)
 
-    expect(minimumNote().textContent).toContain('Minimum Trade Amount 500 · 4 of 299 target names below it')
+    expect(minimumNote().textContent).toContain('最小交易金额 500 · 299 个目标股票里 4 个低于它')
     expect(minimumNote().textContent).toContain(
-      'Their target weight, 0.62% of equity on average over the 18 rebalances that had a target, stays in cash where the name is not held: a position worth less than the minimum trade amount is not opened.'
+      '它们的目标权重占资金 0.62%(18 次有目标的调仓平均),在该股票未持有时留在现金里:低于最小交易金额的仓位不开仓。'
     )
   })
 })
@@ -249,10 +249,10 @@ describe('panel wiring', () => {
 
     run()
 
-    expect((await screen.findByRole('note', { name: /lot fit/i })).textContent).toContain(
-      '188 of 299 target names below one lot'
+    expect((await screen.findByRole('note', { name: '整手取舍' })).textContent).toContain(
+      '299 个目标股票里 188 个不足一手'
     )
-    expect(cashNote().textContent).toContain('6 of 24 rebalances')
+    expect(cashNote().textContent).toContain('6 / 24 次')
     // Each disclosure keeps its own role, so none hides another.
     expect(screen.getAllByRole('note')).toHaveLength(2)
     expect(screen.getAllByRole('status')).toHaveLength(1)
@@ -276,12 +276,12 @@ describe('panel wiring', () => {
     expect(screen.getByLabelText('初始资金')).toHaveProperty('value', '1000000')
 
     run()
-    await screen.findByRole('note', { name: /lot fit/i })
+    await screen.findByRole('note', { name: '整手取舍' })
 
-    expect(lotNote().textContent).toContain('this run started from 250,000')
+    expect(lotNote().textContent).toContain('这次运行从 250,000 起步')
     // Edited after the run, the form does not reach the note on the run already made.
     fireEvent.change(screen.getByLabelText('初始资金'), { target: { value: '5000000' } })
-    expect(lotNote().textContent).toContain('this run started from 250,000')
+    expect(lotNote().textContent).toContain('这次运行从 250,000 起步')
   })
 
   it('MultiStrategyPanel states the minimum trade amount beside the other two after a run that carries it', async () => {
@@ -290,8 +290,8 @@ describe('panel wiring', () => {
 
     run()
 
-    expect((await screen.findByRole('note', { name: 'Minimum trade amount' })).textContent).toContain(
-      '4 of 299 target names below it'
+    expect((await screen.findByRole('note', { name: '最小交易金额' })).textContent).toContain(
+      '299 个目标股票里 4 个低于它'
     )
     // Each disclosure keeps its own role, so none hides another.
     expect(screen.getAllByRole('note')).toHaveLength(3)
@@ -330,9 +330,9 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     const blank: Array<[string, RegExp]> = [
-      ['换手死区 (0.01 = 1%)', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['最小交易金额', /Minimum trade amount must be 0 or more\./],
-      ['现金缓冲 (0.01 = 1%)', /Cash buffer must be at least 0 and below 1\./],
+      ['换手死区 (0.01 = 1%)', /换手死区需在 0 到 0\.25 之间。/],
+      ['最小交易金额', /最小交易金额需不小于 0。/],
+      ['现金缓冲 (0.01 = 1%)', /现金缓冲需不小于 0 且小于 1。/],
     ]
     for (const [label, alert] of blank) {
       fireEvent.change(screen.getByLabelText(label), { target: { value: '' } })
@@ -349,9 +349,9 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     const outside: Array<[string, string, RegExp]> = [
-      ['换手死区 (0.01 = 1%)', '0.3', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['最小交易金额', '-1', /Minimum trade amount must be 0 or more\./],
-      ['现金缓冲 (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
+      ['换手死区 (0.01 = 1%)', '0.3', /换手死区需在 0 到 0\.25 之间。/],
+      ['最小交易金额', '-1', /最小交易金额需不小于 0。/],
+      ['现金缓冲 (0.01 = 1%)', '1', /现金缓冲需不小于 0 且小于 1。/],
     ]
     for (const [label, value, alert] of outside) {
       // The field's own bounds are taken off, so the form's check is what refuses it.

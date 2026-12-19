@@ -5,6 +5,8 @@ import { BarChart3, Loader2, Play } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { allocationMethodZh } from '@/lib/allocation-method-zh'
+import { sleeveNamer } from '@/lib/sleeve-names'
 import { AdvancedSection } from './AdvancedSection'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -107,7 +109,7 @@ function readNumberFields(fields: NumberFields): Numbers | string {
   if (typeof cash === 'string') return cash
   const vol = Number.parseFloat(fields.targetVol)
   if (!Number.isFinite(vol) || vol < 0.02 || vol > 1) {
-    return 'Target annualized volatility must be between 0.02 and 1.00.'
+    return '目标年化波动率需在 0.02 到 1.00 之间。'
   }
   const impact = readImpactCoeff(fields.impactCoeff)
   if (typeof impact === 'string') return impact
@@ -128,6 +130,7 @@ function underwaterReading(metrics: Record<string, number | null>): string {
 
 export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const universeIds = Object.keys(catalog.universes)
+  const nameOf = sleeveNamer(catalog.strategies)
   const [universe, setUniverse] = useState(universeIds[0] || 'us_core_leaders')
   const [customSymbols, setCustomSymbols] = useState('')
   const [period, setPeriod] = useState<'6mo' | '1y' | '2y' | '5y'>('2y')
@@ -168,7 +171,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedStrategies.length) {
-      setError('Select at least one strategy sleeve.')
+      setError('请至少选择一个策略。')
       return
     }
     const numbers = readNumberFields({
@@ -190,7 +193,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
     }
     const parsedSymbols = parseSymbols(customSymbols)
     if (parsedSymbols.length > MAX_CUSTOM_SYMBOLS) {
-      setError(`Custom symbol lists are capped at ${MAX_CUSTOM_SYMBOLS} tickers.`)
+      setError(`自定义代码最多 ${MAX_CUSTOM_SYMBOLS} 个。`)
       return
     }
 
@@ -216,7 +219,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
       })
       setResult(res)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Multi-strategy backtest failed')
+      setError(err instanceof Error ? err.message : '组合回测失败')
     } finally {
       setLoading(false)
     }
@@ -269,7 +272,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 >
                   {allocationMethods.map((m) => (
                     <option key={m} value={m}>
-                      {m}
+                      {allocationMethodZh(m)}
                     </option>
                   ))}
                 </select>
@@ -444,7 +447,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                       key={s.id}
                       type="button"
                       onClick={() => toggleStrategy(s.id)}
-                      title={s.description}
+                      title={s.description_zh ?? s.description}
                       aria-pressed={active}
                       className={`px-3 py-1.5 rounded-md text-xs border transition-colors ${
                         active
@@ -452,7 +455,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                           : 'bg-background text-muted-foreground border-border hover:bg-muted'
                       }`}
                     >
-                      {s.name}
+                      {s.name_zh ?? s.name}
                     </button>
                   )
                 })}
@@ -481,7 +484,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <UnpricedTailNote tail={result.data_meta.unpriced_tail_bars} />
           <RunRulesNote rules={result.manifest.config} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
-          <SelectionBufferNote selectionBuffer={result.selection_buffer} />
+          <SelectionBufferNote selectionBuffer={result.selection_buffer} nameOf={nameOf} />
           <LotFitNote lotFit={result.lot_fit} manifest={result.manifest} />
           <CapitalFitNote capitalFit={result.capital_fit} manifest={result.manifest} />
           <MinimumTradeNote lotFit={result.lot_fit} />
@@ -588,7 +591,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
             ]}
           />
 
-          <DrawdownEpisodesTable episodes={result.drawdown_episodes} />
+          <DrawdownEpisodesTable episodes={result.drawdown_episodes} nameOf={nameOf} />
 
           <Card>
             <CardContent className="p-6 space-y-6">
@@ -606,6 +609,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 <SleeveWeightsChart
                   history={result.sleeve_weights_history}
                   sleeveNames={sleeveNames}
+                  labels={sleeveNames.map(nameOf)}
                 />
               )}
             </CardContent>
@@ -633,7 +637,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                       <tbody>
                         {Object.entries(result.sleeve_attribution.sleeves).map(([name, s]) => (
                           <tr key={name} className="border-t border-border">
-                            <td className="px-3 py-2 font-medium text-foreground">{name}</td>
+                            <td className="px-3 py-2 font-medium text-foreground">{nameOf(name)}</td>
                             <td className="px-2.5 py-2 text-right font-mono">{fmtPct(s.avg_weight, 1)}</td>
                             <td className="px-2.5 py-2 text-right font-mono">{fmtPct(s.annualized_return, 2)}</td>
                             <td className="px-2.5 py-2 text-right font-mono">{fmtPct(s.annualized_volatility, 2)}</td>
@@ -646,10 +650,12 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                       </tbody>
                     </table>
                   </div>
-                  <SleeveSignalNote sleeves={result.sleeve_attribution.sleeves} />
+                  <SleeveSignalNote sleeves={result.sleeve_attribution.sleeves} nameOf={nameOf} />
                   <CorrelationMatrixTable
                     matrix={result.sleeve_attribution.correlation_matrix}
                     title="各策略收益的相关性"
+                    nameOf={nameOf}
+                    cornerLabel="策略"
                   />
                 </CardContent>
               </Card>

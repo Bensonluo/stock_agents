@@ -73,7 +73,7 @@ export function UniverseSelect({
       </select>
       {selected && (
         <p id={hintId} className={HINT_CLASS}>
-          {selected.description} {selected.caveat}
+          {selected.description_zh ?? selected.description} {selected.caveat_zh ?? selected.caveat}
         </p>
       )}
     </div>
@@ -81,5 +81,10 @@ export function UniverseSelect({
 }
 
 function optionText(option: UniverseOption, showMarket: boolean): string {
-  return showMarket ? `${option.name} (${option.market.toUpperCase()})` : option.name
+  // `us` and `cn` are read in words; a market this build does not list keeps its code.
+  const MARKETS: ReadonlyMap<string, string> = new Map([
+    ['us', '美股'],
+    ['cn', 'A 股'],
+  ])
+  return showMarket ? `${option.name} (${MARKETS.get(option.market) ?? option.market.toUpperCase()})` : option.name
 }

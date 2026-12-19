@@ -36,7 +36,7 @@ describe('BenchmarkSection', () => {
     )
     const text = screen.getByRole('region', { name: '相对 ^GSPC' }).textContent
     expect(text).toContain('相对 ^GSPC')
-    expect(text).toContain('Benchmark Return+20.00%')
+    expect(text).toContain('基准收益+20.00%')
     expect(text).toContain('超额收益-5.00%')
     expect(text).toContain('Beta1.10')
     expect(text).toContain('上行捕获0.90x')
@@ -49,7 +49,7 @@ describe('BenchmarkSection', () => {
     expect(text).toContain('R²0.64')
     expect(text).not.toContain('Benchmark Max Drawdown')
     // The fall against the benchmark is a group of its own, named after the benchmark.
-    const fall = screen.getByRole('region', { name: '^GSPC Fall' }).textContent
+    const fall = screen.getByRole('region', { name: '^GSPC 的回撤' }).textContent
     expect(fall).toContain('基准 最大回撤15.00%')
     expect(fall).toContain('回撤缩减-2.00%')
   })

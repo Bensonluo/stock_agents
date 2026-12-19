@@ -22,13 +22,24 @@ import { PeriodExtremesTable } from './PeriodExtremesTable'
 import { WinPeriodsTable } from './WinPeriodsTable'
 
 const BENCHMARK_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: '', label: 'Auto (account default)' },
-  { value: '^GSPC', label: 'S&P 500 (^GSPC)' },
-  { value: '000001.SS', label: 'SSE Composite (000001.SS)' },
-  { value: '^HSI', label: 'Hang Seng (^HSI)' },
+  { value: '', label: '自动(账户默认)' },
+  { value: '^GSPC', label: '标普 500(^GSPC)' },
+  { value: '000001.SS', label: '上证综指(000001.SS)' },
+  { value: '^HSI', label: '恒生指数(^HSI)' },
 ]
 
 const TOP_SYMBOLS_CAP = 20
+
+// How the benchmark of a performance reading was chosen, and a position's status.
+const BENCHMARK_SOURCE_ZH: Record<string, string> = {
+  override: '手动指定',
+  mandate_universe: '委托的股票池',
+  market_default: '市场默认',
+}
+const STATUS_ZH: Record<string, string> = {
+  open: '持仓中',
+  closed: '已平仓',
+}
 
 function signedClass(val: number | null | undefined): string {
   if (typeof val !== 'number' || !Number.isFinite(val)) return 'text-foreground'
@@ -95,7 +106,7 @@ export function PaperPerformanceCard({
         return res
       } catch (err: unknown) {
         const msg =
-          err instanceof Error ? err.message : 'Failed to load account performance attribution'
+          err instanceof Error ? err.message : '账户绩效归因加载失败'
         setError(msg)
         return null
       } finally {
@@ -138,16 +149,15 @@ export function PaperPerformanceCard({
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <BarChart3 className="h-4 w-4 text-primary" />
-              Live Performance &amp; Benchmark Attribution
+              实盘表现与基准归因
             </CardTitle>
             <CardDescription>
-              Realized/unrealized P&amp;L reconciliation, implementation friction, and benchmark-relative
-              risk metrics from persisted ledger history.
+              已实现与未实现盈亏的对账、交易摩擦,以及相对基准的风险指标,读自已保存的账本历史。
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
             <select
-              aria-label="Comparison Benchmark"
+              aria-label="对比基准"
               value={benchmarkOverride}
               onChange={(e) => setBenchmarkOverride(e.target.value)}
               disabled={loading}
@@ -171,19 +181,19 @@ export function PaperPerformanceCard({
               ) : (
                 <RotateCcw className="h-3.5 w-3.5 mr-1" />
               )}
-              Refresh Analytics
+              刷新绩效
             </Button>
           </div>
         </div>
         {bm && (
           <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
             <Badge variant="outline" className="font-mono">
-              Benchmark: {bm.benchmark_ticker ?? 'None'}
+              基准:{bm.benchmark_ticker ?? '无'}
             </Badge>
-            <span>Source: {bm.benchmark_source.replace('_', ' ')}</span>
+            <span>来源:{BENCHMARK_SOURCE_ZH[bm.benchmark_source] ?? bm.benchmark_source}</span>
             {bm.status === 'ok' && (
               <span>
-                · {bm.overlap_observations} paired intervals ({bm.periods_per_year}/yr)
+                · {bm.overlap_observations} 个配对区间(每年 {bm.periods_per_year} 期)
               </span>
             )}
           </div>
@@ -202,7 +212,7 @@ export function PaperPerformanceCard({
 
         {loading && !data && !error && (
           <p role="status" className="text-sm text-muted-foreground">
-            Loading performance analytics…
+            正在加载绩效归因…
           </p>
         )}
 
@@ -211,9 +221,8 @@ export function PaperPerformanceCard({
             role="status"
             className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
           >
-            Ledger analytics are capped at the {history.rows_limit?.toLocaleString('en-US')} newest
-            rows per table; {history.truncated_tables.join(', ')} reached the cap, so older rows may
-            be excluded from these totals.
+            账本分析每张表最多读取最新的 {history.rows_limit?.toLocaleString('en-US')} 行;
+            {history.truncated_tables.join('、')} 已达到上限,更早的行可能没有计入这些合计。
           </div>
         )}
 
@@ -222,8 +231,7 @@ export function PaperPerformanceCard({
             role="status"
             className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
           >
-            Benchmark feed ({bm.benchmark_ticker}) is currently unavailable; portfolio metrics,
-            P&amp;L reconciliation, and symbol attribution remain computed from local ledger data.
+            {bm.benchmark_ticker} 的基准行情当前不可用;组合指标、盈亏对账与个股归因仍按本地账本数据计算。
           </div>
         )}
 
@@ -232,8 +240,7 @@ export function PaperPerformanceCard({
             role="status"
             className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
           >
-            Record at least 2 NAV sessions (via rebalance or daily mark-to-market) to compute
-            time-series risk ratios and benchmark-relative charts.
+            至少需要 2 个净值记录(通过调仓或每日估值)才能计算时间序列风险比率和相对基准的图表。
           </div>
         )}
 
@@ -247,46 +254,46 @@ export function PaperPerformanceCard({
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <KpiTile
-                label="Total Return"
+                label="累计收益"
                 value={fmtSignedPct(pm.total_return)}
-                sub={`CAGR ${fmtPct(pm.cagr)}`}
+                sub={`年化 ${fmtPct(pm.cagr)}`}
                 toneClass={signedClass(pm.total_return)}
               />
               <KpiTile
-                label="Active Return"
+                label="主动收益"
                 value={fmtSignedPct(bm.cumulative_active_return)}
-                sub={`Benchmark ${fmtPct(bm.benchmark_period_return)}`}
+                sub={`基准 ${fmtPct(bm.benchmark_period_return)}`}
                 toneClass={signedClass(bm.cumulative_active_return)}
               />
               <KpiTile
-                label="Information Ratio"
+                label="信息比率"
                 value={fmtNum(bm.information_ratio, 2)}
-                sub={`TE ${fmtPct(bm.tracking_error)}`}
+                sub={`跟踪误差 ${fmtPct(bm.tracking_error)}`}
               />
               <KpiTile
-                label="Sharpe / Max DD"
+                label="夏普比率 / 最大回撤"
                 value={fmtNum(pm.sharpe, 2)}
-                sub={`DD ${fmtPct(pm.max_drawdown)} · BM ${fmtPct(bm.benchmark_max_drawdown)}`}
+                sub={`回撤 ${fmtPct(pm.max_drawdown)} · 基准 ${fmtPct(bm.benchmark_max_drawdown)}`}
               />
               <KpiTile
-                label="Beta / Jensen Alpha"
+                label="Beta / Jensen alpha"
                 value={fmtNum(bm.beta, 2)}
-                sub={`Alpha ${fmtSignedPct(bm.alpha_annualized)} · R² ${fmtNum(bm.r_squared, 2)}`}
+                sub={`超额年化 ${fmtSignedPct(bm.alpha_annualized)} · R² ${fmtNum(bm.r_squared, 2)}`}
               />
               <KpiTile
-                label="Upside Capture"
+                label="上涨捕获"
                 value={fmtCapture(bm.upside_capture)}
-                sub={`Capture Ratio ${fmtNum(bm.capture_ratio, 2)}x`}
+                sub={`捕获比率 ${fmtNum(bm.capture_ratio, 2)}x`}
               />
               <KpiTile
-                label="Downside Capture"
+                label="下跌捕获"
                 value={fmtCapture(bm.downside_capture)}
-                sub={`Batting Avg ${fmtPct(bm.batting_average, 1)}`}
+                sub={`打击率 ${fmtPct(bm.batting_average, 1)}`}
               />
               <KpiTile
-                label="Trading Friction"
+                label="交易摩擦"
                 value={`${fmtNum(costs.friction_bps_of_initial_equity, 1)} bps`}
-                sub={`Avg ${fmtNum(costs.avg_friction_bps_per_side, 1)} bps/side`}
+                sub={`平均每侧 ${fmtNum(costs.avg_friction_bps_per_side, 1)} bps`}
               />
             </div>
 
@@ -294,7 +301,7 @@ export function PaperPerformanceCard({
               <div className="space-y-4">
                 <EquityBenchmarkChart
                   data={curve}
-                  title={`Paper Account NAV vs ${bm.benchmark_ticker ?? 'Benchmark'}`}
+                  title={`模拟盘净值与${bm.benchmark_ticker ?? '基准'}`}
                 />
                 <DrawdownChart data={curve} />
                 <RollingSharpeChart points={curve} />
@@ -338,7 +345,7 @@ export function PaperPerformanceCard({
                 ) : null
               })()}
 
-            <OmegaCurveChart metrics={pm} title="Omega Curve · 账户曲线" />
+            <OmegaCurveChart metrics={pm} title="Omega 曲线 · 账户曲线" />
 
             {pm.rolling_windows != null && (
               <MetricCardGroups
@@ -378,34 +385,34 @@ export function PaperPerformanceCard({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  P&amp;L Reconciliation Bridge ({currency})
+                  盈亏对账({currency})
                 </h4>
                 <span className="text-xs text-muted-foreground font-mono">
-                  Rebalances: {activity.rebalance_count} · Fills: {activity.fills_count} ·
-                  Turnover: {fmtPct(activity.total_turnover, 1)}
-                  {activity.orders_rejected > 0 ? ` · Rejected: ${activity.orders_rejected}` : ''}
+                  调仓 {activity.rebalance_count} 次 · 成交 {activity.fills_count} 笔 ·
+                  换手 {fmtPct(activity.total_turnover, 1)}
+                  {activity.orders_rejected > 0 ? ` · 拒单 ${activity.orders_rejected} 笔` : ''}
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
                 {[
-                  { label: 'Initial Cash', value: fmtMoney(bridge.initial_cash), cls: 'text-foreground' },
+                  { label: '初始资金', value: fmtMoney(bridge.initial_cash), cls: 'text-foreground' },
                   {
-                    label: 'Realized Trading',
+                    label: '已实现交易盈亏',
                     value: fmtSignedMoney(bridge.realized_trading_pnl),
                     cls: signedClass(bridge.realized_trading_pnl),
                   },
                   {
-                    label: 'Unrealized Open',
+                    label: '未实现持仓盈亏',
                     value: fmtSignedMoney(bridge.unrealized_pnl),
                     cls: signedClass(bridge.unrealized_pnl),
                   },
                   {
-                    label: 'Dividends & Corp Act',
+                    label: '分红与公司行为',
                     value: fmtSignedMoney(corpActionsPnl),
                     cls: signedClass(corpActionsPnl),
                   },
                   {
-                    label: 'Total Net P&L',
+                    label: '净盈亏合计',
                     value: fmtSignedMoney(bridge.total_pnl),
                     cls: signedClass(bridge.total_pnl),
                   },
@@ -417,11 +424,11 @@ export function PaperPerformanceCard({
                 ))}
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground font-mono">
-                <span>Embedded Friction: {fmtMoney(costs.total_friction)}</span>
-                <span>Comm/Tax: {fmtMoney(costs.total_commission_and_tax)}</span>
-                <span>Slippage: {fmtMoney(costs.total_slippage_cost)}</span>
-                <span>Impact: {fmtMoney(costs.total_impact_cost)}</span>
-                <span>Notional: {fmtMoney(costs.total_traded_notional)}</span>
+                <span>内含摩擦: {fmtMoney(costs.total_friction)}</span>
+                <span>佣金与税费: {fmtMoney(costs.total_commission_and_tax)}</span>
+                <span>滑点: {fmtMoney(costs.total_slippage_cost)}</span>
+                <span>冲击成本: {fmtMoney(costs.total_impact_cost)}</span>
+                <span>成交金额: {fmtMoney(costs.total_traded_notional)}</span>
               </div>
             </div>
 
@@ -429,24 +436,24 @@ export function PaperPerformanceCard({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Symbol P&amp;L Attribution (top {symAttr.items.length} of {symAttr.total_symbols}
-                    {symAttr.omitted_symbols > 0 ? `, ${symAttr.omitted_symbols} omitted` : ''})
+                    个股盈亏归因(共 {symAttr.total_symbols} 只,列出 {symAttr.items.length} 只
+                    {symAttr.omitted_symbols > 0 ? `,另有 ${symAttr.omitted_symbols} 只未列出` : ''})
                   </h4>
-                  <span className="text-[11px] text-muted-foreground">Ranked by |Net P&amp;L|</span>
+                  <span className="text-[11px] text-muted-foreground">按净盈亏的绝对值排序</span>
                 </div>
                 <div className="overflow-x-auto rounded-lg border border-border">
                   <table className="w-full text-xs">
                     <thead className="bg-muted/50">
                       <tr>
-                        <th className="px-3 py-2 text-left font-medium">Symbol</th>
-                        <th className="px-2.5 py-2 text-left font-medium">Status</th>
-                        <th className="px-2.5 py-2 text-right font-medium">Weight</th>
-                        <th className="px-2.5 py-2 text-right font-medium">Realized</th>
-                        <th className="px-2.5 py-2 text-right font-medium">Unrealized</th>
-                        <th className="px-2.5 py-2 text-right font-medium">Dividends</th>
-                        <th className="px-2.5 py-2 text-right font-medium">Friction</th>
-                        <th className="px-2.5 py-2 text-right font-medium">Net P&amp;L</th>
-                        <th className="px-2.5 py-2 text-right font-medium">Contrib</th>
+                        <th className="px-3 py-2 text-left font-medium">代码</th>
+                        <th className="px-2.5 py-2 text-left font-medium">状态</th>
+                        <th className="px-2.5 py-2 text-right font-medium">权重</th>
+                        <th className="px-2.5 py-2 text-right font-medium">已实现</th>
+                        <th className="px-2.5 py-2 text-right font-medium">未实现</th>
+                        <th className="px-2.5 py-2 text-right font-medium">分红</th>
+                        <th className="px-2.5 py-2 text-right font-medium">摩擦</th>
+                        <th className="px-2.5 py-2 text-right font-medium">净盈亏</th>
+                        <th className="px-2.5 py-2 text-right font-medium">贡献</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -455,7 +462,7 @@ export function PaperPerformanceCard({
                           <td className="px-3 py-2 font-medium font-mono">{row.symbol}</td>
                           <td className="px-2.5 py-2">
                             <Badge variant={row.status === 'open' ? 'secondary' : 'outline'}>
-                              {row.status}
+                              {STATUS_ZH[row.status] ?? row.status}
                             </Badge>
                           </td>
                           <td className="px-2.5 py-2 text-right font-mono">

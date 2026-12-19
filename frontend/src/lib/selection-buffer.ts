@@ -17,9 +17,9 @@ export function isRecord(raw: unknown): raw is Record<string, unknown> {
  */
 export function readSelectionBuffer(text: string): number | string {
   const value = Number(text)
-  if (!Number.isFinite(value)) return 'Selection buffer must be a number.'
+  if (!Number.isFinite(value)) return '选股缓冲需为数字。'
   if (value < SELECTION_BUFFER_BOUNDS.min || value > SELECTION_BUFFER_BOUNDS.max) {
-    return `Selection buffer must be between ${SELECTION_BUFFER_BOUNDS.min} and ${SELECTION_BUFFER_BOUNDS.max}.`
+    return `选股缓冲需在 ${SELECTION_BUFFER_BOUNDS.min} 到 ${SELECTION_BUFFER_BOUNDS.max} 之间。`
   }
   return value
 }
@@ -53,12 +53,12 @@ export function readBufferList(text: string): number[] | string {
   for (const part of parts) {
     const value = Number(part)
     if (part === '' || !Number.isFinite(value) || value <= 0 || value > 1) {
-      return `Each selection buffer must be above 0 and at most 1.`
+      return `每个选股缓冲需大于 0 且不超过 1。`
     }
     if (!values.includes(value)) values.push(value)
   }
   if (values.length > MAX_BUFFER_TRIALS) {
-    return `At most ${MAX_BUFFER_TRIALS} selection buffers may be tried in one walk-forward.`
+    return `一次滚动前推检验最多尝试 ${MAX_BUFFER_TRIALS} 个选股缓冲。`
   }
   return values
 }

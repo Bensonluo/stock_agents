@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
+import { keyAsName, type SleeveNamer } from '@/lib/sleeve-names'
 import { buildFactorQuantiles, MAX_FACTOR_COLUMNS } from '@/lib/factor-quantiles'
 import { fmtNum, fmtPct } from './format'
 
 interface FactorQuantileTableProps {
   result: unknown
+  nameOf?: SleeveNamer
 }
 
 /**
@@ -12,7 +14,7 @@ interface FactorQuantileTableProps {
  * Alphalens' quantile return bar chart reads a factor. A result that states no
  * quantile return shows nothing.
  */
-export function FactorQuantileTable({ result }: FactorQuantileTableProps) {
+export function FactorQuantileTable({ result, nameOf = keyAsName }: FactorQuantileTableProps) {
   const [horizon, setHorizon] = useState('5')
   const reading = useMemo(() => buildFactorQuantiles(result, horizon), [result, horizon])
   if (!reading) return null
@@ -20,16 +22,16 @@ export function FactorQuantileTable({ result }: FactorQuantileTableProps) {
   const unlisted = reading.factors.length - factors.length
   const top = reading.quantiles.at(-1)?.label ?? ''
   const bottom = reading.quantiles[0]?.label ?? ''
-  const label = `horizon ${reading.horizon}d`
+  const label = `周期 ${reading.horizon}d`
 
   return (
     <div className="space-y-3" data-testid="factor-quantile-table">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Return by Factor Quantile</h3>
+        <h3 className="text-sm font-medium">各分位组的收益</h3>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          Quantile Horizon
+          分位周期
           <select
-            aria-label="Quantile Horizon"
+            aria-label="分位周期"
             value={reading.horizon}
             onChange={(event) => setHorizon(event.target.value)}
             className="rounded-md border border-input bg-background px-2 py-1 text-xs"
@@ -42,15 +44,15 @@ export function FactorQuantileTable({ result }: FactorQuantileTableProps) {
           </select>
         </label>
       </div>
-      {unlisted > 0 && <p className="text-xs text-muted-foreground">{unlisted} more factors are not listed.</p>}
+      {unlisted > 0 && <p className="text-xs text-muted-foreground">{unlisted} 个因子未列出。</p>}
       <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full text-xs" aria-label={`Mean Forward Return by Quantile · ${label}`}>
+        <table className="w-full text-xs" aria-label={`分位组平均远期收益 · ${label}`}>
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Quantile</th>
+              <th className="px-3 py-2 text-left font-medium">分位组</th>
               {factors.map((name) => (
                 <th key={name} className="px-2.5 py-2 text-right font-medium">
-                  {name}
+                  {nameOf(name)}
                 </th>
               ))}
             </tr>
@@ -84,8 +86,7 @@ export function FactorQuantileTable({ result }: FactorQuantileTableProps) {
         </table>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        The mean forward return of each rank bucket over {reading.periods} periods; the last row is the top bucket
-        less the bottom one, with its t-statistic in brackets. Before costs.
+        各排名组在 {reading.periods} 个区间上的平均远期收益;末行是最高一组减最低一组的差,括号里是它的 t 值。未扣交易成本。
       </p>
     </div>
   )

@@ -21,7 +21,7 @@ export function CapitalFitNote({ capitalFit, manifest }: CapitalFitNoteProps) {
   if (lines.length === 0) return null
 
   const [header, ...rest] = lines
-  return <Note label="Capital fit" header={header} lines={rest} />
+  return <Note label="资金适配" header={header} lines={rest} />
 }
 
 /**
@@ -34,7 +34,7 @@ export function PaperCapitalFitNote({ capitalFit }: { capitalFit?: unknown }) {
   if (lines.length === 0) return null
 
   const [header, ...rest] = lines
-  return <Note label="Capital fit at the last rebalance" header={header} lines={rest} />
+  return <Note label="上次调仓的资金适配" header={header} lines={rest} />
 }
 
 /** A disclosure's first line set in the foreground, the lines under it in the page's voice. */

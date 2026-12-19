@@ -19,7 +19,7 @@ export function PaperLotFitNote({ lotFit }: PaperLotFitNoteProps) {
   return (
     <div
       role="note"
-      aria-label="Lot fit at the last rebalance"
+      aria-label="上次调仓的整手取舍"
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">{header}</div>

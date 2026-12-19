@@ -26,6 +26,9 @@ import { UniverseSelect } from './UniverseSelect'
 import { fmtNum, fmtPct, parseSymbols } from './format'
 
 export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
+  // A factor the catalog names in Chinese reads so in the result; one it does not keeps its key.
+  const nameOf = (key: string): string =>
+    catalog.factors.find((f) => f.name === key)?.name_zh ?? key
   const universeIds = Object.keys(catalog.universes)
   const [universe, setUniverse] = useState(universeIds[0] || 'us_core_leaders')
   const [customSymbols, setCustomSymbols] = useState('')
@@ -52,17 +55,17 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedFactors.length) {
-      setError('Select at least one factor to evaluate.')
+      setError('请至少选择一个因子。')
       return
     }
     const q = Number.parseInt(nQuantiles, 10)
     if (!Number.isFinite(q) || q < 2 || q > 10) {
-      setError('Quantiles must be an integer between 2 and 10.')
+      setError('分位组数需为 2 到 10 之间的整数。')
       return
     }
     const parsedSymbols = parseSymbols(customSymbols)
     if (parsedSymbols.length > MAX_CUSTOM_SYMBOLS) {
-      setError(`Custom symbol lists are capped at ${MAX_CUSTOM_SYMBOLS} tickers.`)
+      setError(`自定义代码最多 ${MAX_CUSTOM_SYMBOLS} 个。`)
       return
     }
 
@@ -79,7 +82,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
       })
       setResult(res)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Factor evaluation failed')
+      setError(err instanceof Error ? err.message : '因子检验失败')
     } finally {
       setLoading(false)
     }
@@ -160,7 +163,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
               <div className="space-y-1.5">
                 {fundamentalFactors.length > 0 && (
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Price &amp; Volume
+                    量价因子
                   </div>
                 )}
                 <div className="flex flex-wrap gap-1.5">
@@ -171,7 +174,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                         key={f.name}
                         type="button"
                         onClick={() => toggleFactor(f.name)}
-                        title={f.description}
+                        title={f.description_zh ?? f.description}
                         aria-pressed={active}
                         className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
                           active
@@ -179,7 +182,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                             : 'bg-background text-muted-foreground border-border hover:bg-muted'
                         }`}
                       >
-                        {f.name}
+                        {f.name_zh ?? f.name}
                       </button>
                     )
                   })}
@@ -188,7 +191,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
               {fundamentalFactors.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Fundamentals (CN Point-in-Time)
+                    基本面(A 股时点数据)
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {fundamentalFactors.map((f) => {
@@ -198,7 +201,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                           key={f.name}
                           type="button"
                           onClick={() => toggleFactor(f.name)}
-                          title={f.description}
+                          title={f.description_zh ?? f.description}
                           aria-pressed={active}
                           className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
                             active
@@ -206,7 +209,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                               : 'bg-background text-muted-foreground border-border hover:bg-muted'
                           }`}
                         >
-                          {f.name}
+                          {f.name_zh ?? f.name}
                         </button>
                       )
                     })}
@@ -235,8 +238,8 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-base">因子报告(按下一根开盘价成交)</CardTitle>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary">{result.data_meta.loaded_symbols.length} symbols</Badge>
-                <Badge variant="outline">{result.data_meta.bars} bars</Badge>
+                <Badge variant="secondary">{result.data_meta.loaded_symbols.length} 只股票</Badge>
+                <Badge variant="outline">{result.data_meta.bars} 根 bar</Badge>
                 <Badge variant="outline">{result.data_meta.market.toUpperCase()}</Badge>
               </div>
             </div>
@@ -246,33 +249,33 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             <IndexMembershipNote membership={result.data_meta.membership} />
             <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
             <SectorNeutralizationNote summary={result.sector_neutralization} />
-            <FactorWindowNote result={result} />
+            <FactorWindowNote result={result} nameOf={nameOf} />
             <MultipleTestingNote result={result} />
 
-            <FactorQuantileTable result={result} />
-            <FactorIcCalendar result={result} />
+            <FactorQuantileTable result={result} nameOf={nameOf} />
+            <FactorIcCalendar result={result} nameOf={nameOf} />
 
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-xs">
                 <thead className="bg-muted/50">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium">Factor</th>
-                    <th className="px-2.5 py-2 text-right font-medium">Coverage</th>
-                    <th className="px-2.5 py-2 text-right font-medium">Horizon</th>
+                    <th className="px-3 py-2 text-left font-medium">因子</th>
+                    <th className="px-2.5 py-2 text-right font-medium">覆盖率</th>
+                    <th className="px-2.5 py-2 text-right font-medium">周期</th>
                     <th className="px-2.5 py-2 text-right font-medium">Rank IC</th>
                     <th className="px-2.5 py-2 text-right font-medium">ICIR</th>
-                    <th className="px-2.5 py-2 text-right font-medium">NW t-stat</th>
-                    <th className="px-2.5 py-2 text-right font-medium">Hit Rate</th>
-                    <th className="px-2.5 py-2 text-right font-medium">Top-Bottom</th>
-                    <th className="px-2.5 py-2 text-right font-medium">Monotonicity</th>
-                    <th className="px-2.5 py-2 text-right font-medium">1d Autocorr</th>
+                    <th className="px-2.5 py-2 text-right font-medium">NW t 值</th>
+                    <th className="px-2.5 py-2 text-right font-medium">命中率</th>
+                    <th className="px-2.5 py-2 text-right font-medium">多空价差</th>
+                    <th className="px-2.5 py-2 text-right font-medium">单调性</th>
+                    <th className="px-2.5 py-2 text-right font-medium">1 日自相关</th>
                   </tr>
                 </thead>
                 <tbody>
                   {Object.values(result.tearsheets).flatMap((ts) =>
                     Object.entries(ts.horizons).map(([h, metrics]) => (
                       <tr key={`${ts.factor_name}-${h}`} className="border-t border-border">
-                        <td className="px-3 py-2 font-medium text-foreground">{ts.factor_name}</td>
+                        <td className="px-3 py-2 font-medium text-foreground">{nameOf(ts.factor_name)}</td>
                         <td className="px-2.5 py-2 text-right font-mono">{fmtPct(ts.mean_coverage, 1)}</td>
                         <td className="px-2.5 py-2 text-right font-mono">{h}d</td>
                         <td className="px-2.5 py-2 text-right font-mono">{fmtNum(metrics.ic?.ic_mean, 4)}</td>
@@ -291,7 +294,9 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <CorrelationMatrixTable
               matrix={result.correlation_matrix}
-              title="Cross-Factor Spearman Redundancy Matrix"
+              title="因子间 Spearman 相关(冗余)"
+              nameOf={nameOf}
+              cornerLabel="因子"
             />
           </CardContent>
         </Card>

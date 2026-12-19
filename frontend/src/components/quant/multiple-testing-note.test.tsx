@@ -30,17 +30,17 @@ describe('MultipleTestingNote', () => {
   it('states the tests read together and what the count covers', () => {
     render(<MultipleTestingNote result={RESULT} />)
 
-    const note = screen.getByRole('note', { name: 'Multiple testing' })
-    expect(note.textContent).toContain('88 IC tests from 2 factors, read together at 5% (Bonferroni)')
-    expect(note.textContent).toContain('4 of 88 tests hold at the family-wise rate')
-    expect(note.textContent).toContain('8 of 96 factor and horizon pairs read no t-statistic')
-    expect(note.textContent).toContain('4 are at or past 2.0')
-    expect(note.textContent).toContain('not the factors tried on earlier runs')
+    const note = screen.getByRole('note', { name: '多重检验' })
+    expect(note.textContent).toContain('2 个因子的 88 项 IC 检验,合并按 5%(Bonferroni)读取')
+    expect(note.textContent).toContain('4 / 88 项检验在族错误率下成立')
+    expect(note.textContent).toContain('96 个因子与周期组合里有 8 个读不到 t 值')
+    expect(note.textContent).toContain('4 项的绝对值不低于 2')
+    expect(note.textContent).toContain('不含之前运行里试过的因子')
   })
 
   it('shows nothing when the result states no reading', () => {
     render(<MultipleTestingNote result={{ tearsheets: {} }} />)
 
-    expect(screen.queryByRole('note', { name: 'Multiple testing' })).toBeNull()
+    expect(screen.queryByRole('note', { name: '多重检验' })).toBeNull()
   })
 })

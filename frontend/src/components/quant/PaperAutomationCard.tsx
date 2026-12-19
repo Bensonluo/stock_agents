@@ -152,9 +152,7 @@ export function PaperAutomationCard({
           每日自动运行
         </CardTitle>
         <CardDescription>
-          The daily cycle values every mandated account at its latest close and, on the
-          mandate&apos;s schedule or right after a mandate is saved, trades toward a freshly
-          computed signal. Simulated fills only — no real orders are routed.
+          每日循环按最新收盘价为每个有委托的账户估值,并在委托的时间表上、或委托保存之后,按新算出的信号调仓。只有模拟成交,不会发出真实订单。
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -221,8 +219,7 @@ export function PaperAutomationCard({
             按最新收盘价估值
           </h3>
           <p className="text-sm text-muted-foreground">
-            Value every holding at its latest published close and record the snapshot. It is
-            dated by the newest close, so it lands on the trading session the prices belong to.
+            按最新公布的收盘价为每只持仓估值并记下快照。快照记在最新收盘价所在的交易日。
           </p>
           <Button
             type="button"
@@ -280,8 +277,7 @@ export function PaperAutomationCard({
           </h3>
           <p className="text-sm text-muted-foreground">{mandateStatusLine(detail.mandate)}</p>
           <p className="text-sm text-muted-foreground">
-            Saving a mandate brings the account in line at the next daily cycle; after that it
-            trades on its schedule.
+            保存委托后,下一次每日循环会让账户按它调仓;之后按委托的时间表运行。
           </p>
           <MandateEditor
             catalog={catalog}

@@ -9,10 +9,10 @@ describe('EndOfRunNote', () => {
   it('states the target and the book apart', () => {
     render(<EndOfRunNote result={RESULT} />)
 
-    const note = screen.getByRole('note', { name: 'End of run' })
-    expect(note).toHaveTextContent('End of Run · Target 60% invested · Book 50% held')
-    expect(note).toHaveTextContent('The run ended before the bar this target trades on')
-    expect(note).toHaveTextContent('A paper desk’s live signal reads this target')
+    const note = screen.getByRole('note', { name: '期末对照' })
+    expect(note).toHaveTextContent('期末对照 · 目标仓位 60% · 实际持仓 50%')
+    expect(note).toHaveTextContent('在目标要成交的那根 bar 之前就结束了')
+    expect(note).toHaveTextContent('模拟盘的实时信号读的是这个目标')
   })
 
   it('shows nothing for a result from before the target was stated', () => {

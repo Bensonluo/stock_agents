@@ -180,16 +180,16 @@ describe('SectorNeutralizationNote', () => {
       />
     )
     const banner = screen.getByRole('status')
-    expect(banner.textContent).toContain('25/30 symbols pooled')
-    expect(banner.textContent).toContain('share one reference group')
-    expect(banner.textContent).toContain('S01, S02, S03 (+22 more)')
+    expect(banner.textContent).toContain('25/30 只并入并组')
+    expect(banner.textContent).toContain('共用一个参照组')
+    expect(banner.textContent).toContain('S01, S02, S03(另有 22 只)')
   })
 
   it('states market-neutral-only when every active symbol is pooled', () => {
     render(<SectorNeutralizationNote summary={ALL_POOLED_SUMMARY} />)
     const banner = screen.getByRole('status')
-    expect(banner.textContent).toContain('10/10 symbols pooled')
-    expect(banner.textContent).toContain('market-neutral only')
+    expect(banner.textContent).toContain('10/10 只并入并组')
+    expect(banner.textContent).toContain('只做了市场中性')
   })
 })
 
@@ -201,7 +201,7 @@ describe('Panel disclosure wiring', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始检验' }))
 
     await waitFor(() => {
-      expect(screen.getByRole('status').textContent).toContain('5/12 symbols pooled')
+      expect(screen.getByRole('status').textContent).toContain('5/12 只并入并组')
     })
     expect(screen.getByRole('status').textContent).toContain('CAT, GOOGL, NEE, PG, XOM')
   })
@@ -228,7 +228,7 @@ describe('Panel disclosure wiring', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     await waitFor(() => {
-      expect(screen.getByRole('status').textContent).toContain('5/12 symbols pooled')
+      expect(screen.getByRole('status').textContent).toContain('5/12 只并入并组')
     })
   })
 })
@@ -270,7 +270,7 @@ describe('Index universe membership disclosure', () => {
     expect(note.textContent).toContain('not point-in-time')
     // Each disclosure keeps its own role, so neither hides the other.
     expect(screen.getAllByRole('status')).toHaveLength(1)
-    expect(screen.getByRole('status').textContent).toContain('5/12 symbols pooled')
+    expect(screen.getByRole('status').textContent).toContain('5/12 只并入并组')
   })
 
   it('MultiStrategyPanel states the membership next to the pooling note', async () => {

@@ -12,9 +12,9 @@ export function MultipleTestingNote({ result }: MultipleTestingNoteProps) {
   const reading = readMultipleTesting(result)
   if (!reading) return null
   return (
-    <div role="note" aria-label="Multiple testing" className="rounded-lg border p-3 text-xs space-y-1">
+    <div role="note" aria-label="多重检验" className="rounded-lg border p-3 text-xs space-y-1">
       <p className="font-medium">
-        Multiple Testing · {reading.tests} IC tests from {reading.factors} factors, read together at 5% (Bonferroni)
+        多重检验 · {reading.factors} 个因子的 {reading.tests} 项 IC 检验,合并按 5%(Bonferroni)读取
       </p>
       <p className="text-muted-foreground">{multipleTestingVerdict(reading)}</p>
     </div>

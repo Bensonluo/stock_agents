@@ -1,5 +1,8 @@
 'use client'
 
+import { chartTitleWithWindow } from '@/lib/chart-title'
+import { axisDay } from '@/lib/format'
+
 import {
   CartesianGrid,
   Line,
@@ -42,7 +45,7 @@ export function RollingSharpeChart({
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-foreground">
-          {title} ({window} bars)
+          {chartTitleWithWindow(title, window)}
         </h3>
         <span className="text-xs text-muted-foreground">
           年化,虚线为窗口读数的均值 {mean.toFixed(2)}
@@ -52,11 +55,17 @@ export function RollingSharpeChart({
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rolling} margin={{ top: 6, right: 12, left: 4, bottom: 4 }}>
             <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="hsl(var(--border))" />
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={36} stroke="hsl(var(--muted-foreground))" />
+            <XAxis
+              dataKey="date"
+              tick={{ fontSize: 11 }}
+              minTickGap={36}
+              stroke="hsl(var(--muted-foreground))"
+              tickFormatter={axisDay}
+            />
             <YAxis domain={['auto', 'auto']} tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" width={56} />
             <Tooltip
               contentStyle={TOOLTIP_STYLE}
-              formatter={(value: number) => [value.toFixed(2), 'Rolling Sharpe']}
+              formatter={(value: number) => [value.toFixed(2), '滚动夏普比率']}
             />
             <ReferenceLine y={mean} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" />
             <ReferenceLine y={0} stroke="hsl(var(--foreground))" strokeWidth={1.5} />
@@ -65,7 +74,7 @@ export function RollingSharpeChart({
               <Line
                 type="monotone"
                 dataKey="benchmarkSharpe"
-                name="Benchmark Sharpe"
+                name="基准夏普比率"
                 stroke="hsl(var(--muted-foreground))"
                 strokeWidth={1.25}
                 strokeDasharray="4 3"
@@ -77,7 +86,7 @@ export function RollingSharpeChart({
             <Line
               type="monotone"
               dataKey="sharpe"
-              name="Rolling Sharpe"
+              name="滚动夏普比率"
               stroke={QUANT_SERIES_COLORS[2]}
               strokeWidth={1.75}
               dot={false}

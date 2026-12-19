@@ -1,5 +1,7 @@
 'use client'
 
+import { chartTitleWithWindow } from '@/lib/chart-title'
+
 import {
   CartesianGrid,
   Legend,
@@ -45,7 +47,7 @@ export function RollingVolatilityChart({
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-foreground">
-          {title} ({window} bars)
+          {chartTitleWithWindow(title, window)}
         </h3>
         <span className="text-xs text-muted-foreground">
           年化,虚线为窗口读数的均值 {percent(mean)}
@@ -80,7 +82,7 @@ export function RollingVolatilityChart({
               <Line
                 type="monotone"
                 dataKey="benchmarkVol"
-                name="Benchmark Volatility"
+                name="基准波动率"
                 stroke="hsl(var(--muted-foreground))"
                 strokeWidth={1.25}
                 strokeDasharray="4 3"
@@ -92,7 +94,7 @@ export function RollingVolatilityChart({
             <Line
               type="monotone"
               dataKey="vol"
-              name="Volatility"
+              name="波动率"
               stroke={QUANT_SERIES_COLORS[2]}
               strokeWidth={1.75}
               dot={false}

@@ -1,3 +1,5 @@
+import { keyAsName, type SleeveNamer } from './sleeve-names'
+
 /** What the attribution table states about a sleeve that named no target at some rebalances. */
 export interface SleeveWithoutSignal {
   name: string
@@ -54,10 +56,6 @@ export function readSleevesWithoutSignal(raw: unknown): SleeveWithoutSignal[] | 
   return read.sort((a, b) => b.rebalances - a.rebalances).slice(0, MAX_LISTED_SLEEVES)
 }
 
-function plural(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`
-}
-
 /** Why the sleeve sat out: the warm-up in words, another reason as the backend names it. */
 function reasonClause(reasons: Record<string, number>): string {
   const entries = Object.entries(reasons).sort((a, b) => b[1] - a[1])
@@ -68,36 +66,33 @@ function reasonClause(reasons: Record<string, number>): string {
   const otherCount = others.reduce((sum, [, n]) => sum + n, 0)
   const clauses: string[] = []
   if (warmup > 0) {
-    clauses.push(
-      `short of the history its strategy needs at ${
-        otherCount === 0 ? 'each' : warmup
-      } of them`
-    )
+    clauses.push(`其中${otherCount === 0 ? '每次' : ` ${warmup} 次`}是它需要的历史长度还不够`)
   }
   if (otherCount > 0) {
     const named = others.slice(0, MAX_LISTED_REASONS).map(([reason]) => reason)
     const rest = others.length - named.length
-    const list = named.join(', ')
-    const why = rest > 0 ? `${list}, and ${rest} more` : list
-    clauses.push(
-      `for other reasons at ${warmup === 0 ? 'each' : otherCount} of them (${why})`
-    )
+    const list = rest > 0 ? `${named.join('、')} 等 ${others.length} 个` : named.join('、')
+    clauses.push(`其中${warmup === 0 ? '每次' : ` ${otherCount} 次`}是其他原因(${list})`)
   }
-  return clauses.join(' and ')
+  return clauses.length === 2 ? `${clauses[0]},其中${clauses[1].slice('其中'.length)}` : clauses.join('')
+
 }
 
 /** The lines of the note, empty when no sleeve sat out. */
-export function sleeveSignalLines(sleeves: SleeveWithoutSignal[]): string[] {
+export function sleeveSignalLines(
+  sleeves: SleeveWithoutSignal[],
+  nameOf: SleeveNamer = keyAsName,
+): string[] {
   if (sleeves.length === 0) return []
   return [
-    `Sleeves Without a Target · ${plural(sleeves.length, 'sleeve')}`,
+    `没出目标的策略 · ${sleeves.length} 个`,
     ...sleeves.map((s) => {
       const when =
         s.firstDate === null
-          ? 'it named none in this run.'
-          : `its first target came on ${s.firstDate}.`
-      return `${s.name} named no target at ${plural(s.rebalances, 'rebalance')}, ${reasonClause(s.reasons)}; ${when}`
+          ? '这次运行里它一次也没有给出目标。'
+          : `它首次给出目标是 ${s.firstDate}。`
+      return `${nameOf(s.name)} 有 ${s.rebalances} 次调仓没有给出目标,${reasonClause(s.reasons)};${when}`
     }),
-    'A sleeve without a target carries no weight, so its return and correlation cover the rest of the run.',
+    '没出目标的策略不占仓位,所以它的收益和相关性只覆盖这次运行的其余部分。',
   ]
 }

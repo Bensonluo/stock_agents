@@ -86,8 +86,8 @@ export function readRunRules(raw: unknown): RunRules | null {
 }
 
 /**
- * The lines of the run-rules note: its header, then one line per rule. A run held to no
- * rule gets the header and a single line that says so.
+ * The lines of the run-rules note, in Chinese: its header, then one line per rule. A run
+ * held to no rule gets the header and a single line that says so.
  */
 export function runRulesLines(rules: RunRules): string[] {
   const applied = [
@@ -98,18 +98,18 @@ export function runRulesLines(rules: RunRules): string[] {
   ].filter(Boolean).length
   if (applied === 0) {
     return [
-      'Order Rules · none applied',
-      'No turnover deadband, no minimum trade amount, no cash buffer, and the target was not fitted to the equity.',
+      '下单规则 · 未启用任何一项',
+      '未设换手死区、最小交易金额与现金缓冲,目标也未按资金适配。',
     ]
   }
   return [
-    `Order Rules · ${applied} of 4 applied`,
-    `Turnover deadband ${rules.turnoverDeadband > 0 ? percent(rules.turnoverDeadband) : 'none'}`,
-    `Minimum trade amount ${rules.minTradeNotional > 0 ? plain(rules.minTradeNotional) : 'none'}`,
-    `Cash buffer ${rules.cashBufferPct > 0 ? `${percent(rules.cashBufferPct)} of equity` : 'none'}`,
+    `下单规则 · 4 项里启用了 ${applied} 项`,
+    `换手死区 ${rules.turnoverDeadband > 0 ? percent(rules.turnoverDeadband) : '未启用'}`,
+    `最小交易金额 ${rules.minTradeNotional > 0 ? plain(rules.minTradeNotional) : '未启用'}`,
+    `现金缓冲 ${rules.cashBufferPct > 0 ? `${percent(rules.cashBufferPct)}(占资金)` : '未启用'}`,
     rules.fitTargetToCapital
-      ? `Capital fit on, at most ${percent(rules.fitMaxWeight)} of equity per name`
-      : 'Capital fit off',
+      ? `资金适配:开启,单只股票至多占资金 ${percent(rules.fitMaxWeight)}`
+      : '资金适配:关闭',
   ]
 }
 
@@ -127,11 +127,11 @@ export function readOrderRuleFields(fields: OrderRuleFields): OrderRuleNumbers |
     turnoverDeadband < DEADBAND_BOUNDS.min ||
     turnoverDeadband > DEADBAND_BOUNDS.max
   ) {
-    return `Turnover deadband must be at least ${DEADBAND_BOUNDS.min} and at most ${DEADBAND_BOUNDS.max}.`
+    return `换手死区需在 ${DEADBAND_BOUNDS.min} 到 ${DEADBAND_BOUNDS.max} 之间。`
   }
-  if (!Number.isFinite(minTrade) || minTrade < 0) return 'Minimum trade amount must be 0 or more.'
+  if (!Number.isFinite(minTrade) || minTrade < 0) return '最小交易金额需不小于 0。'
   if (!Number.isFinite(cashBuffer) || cashBuffer < 0 || cashBuffer >= 1) {
-    return 'Cash buffer must be at least 0 and below 1.'
+    return '现金缓冲需不小于 0 且小于 1。'
   }
   return { turnoverDeadband, minTrade, cashBuffer }
 }
@@ -139,7 +139,7 @@ export function readOrderRuleFields(fields: OrderRuleFields): OrderRuleNumbers |
 /** The cash a run starts with, or the line that says why the field cannot run. */
 export function readInitialCash(field: string): number | string {
   const cash = Number.parseFloat(field)
-  if (!Number.isFinite(cash) || cash <= 0) return 'Initial capital must be a positive number.'
+  if (!Number.isFinite(cash) || cash <= 0) return '初始资金需为正数。'
   return cash
 }
 
@@ -150,7 +150,7 @@ export function readInitialCash(field: string): number | string {
 export function readImpactCoeff(field: string): number | string {
   const impact = Number.parseFloat(field)
   if (!Number.isFinite(impact) || impact < IMPACT_BOUNDS.min || impact > IMPACT_BOUNDS.max) {
-    return `Square-root impact coefficient must be between ${IMPACT_BOUNDS.min} and ${IMPACT_BOUNDS.max}.`
+    return `平方根冲击系数需在 ${IMPACT_BOUNDS.min} 到 ${IMPACT_BOUNDS.max} 之间。`
   }
   return impact
 }
@@ -163,7 +163,7 @@ export function readImpactCoeff(field: string): number | string {
 export function readFitCap(field: string): number | string {
   const cap = Number.parseFloat(field)
   if (!Number.isFinite(cap) || cap <= FIT_CAP_BOUNDS.min || cap > FIT_CAP_BOUNDS.max) {
-    return `Capital fit cap must be above ${FIT_CAP_BOUNDS.min} and at most ${FIT_CAP_BOUNDS.max}.`
+    return `资金适配的单只上限需大于 ${FIT_CAP_BOUNDS.min} 且不超过 ${FIT_CAP_BOUNDS.max}。`
   }
   return cap
 }

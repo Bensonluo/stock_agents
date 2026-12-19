@@ -141,8 +141,8 @@ function cycleResult(overrides: Partial<PaperCycleAccountReport>): PaperCycleRes
 
 const REBALANCED: Partial<PaperCycleAccountReport> = { status: 'rebalanced', rebalance_due: true, fills: 13 }
 const heldBackNote = () =>
-  screen.queryByRole('note', { name: 'Orders held back at the last rebalance' })
-const anyHeldBackLine = /held back|HELD BACK/
+  screen.queryByRole('note', { name: '上次调仓被拦下的订单' })
+const anyHeldBackLine = /最小交易金额 [\d,.]+ 拦下|被拦下:/
 
 afterEach(() => {
   cleanup()
@@ -170,21 +170,21 @@ describe('PaperBlockedOrdersNote', () => {
   it('lists the orders the minimum trade amount held back and what they were worth', () => {
     render(<PaperBlockedOrdersNote blockedOrders={HELD_BACK} />)
 
-    const note = screen.getByRole('note', { name: 'Orders held back at the last rebalance' })
+    const note = screen.getByRole('note', { name: '上次调仓被拦下的订单' })
     expect(note.textContent).toContain(
-      'Orders Held Back · 3 orders below the minimum trade amount of 500'
+      '被最小交易金额拦下的订单 · 3 笔(最小交易金额 500)'
     )
-    expect(note.textContent).toContain('They were worth 1,234.56 together')
-    expect(note.textContent).toContain('SELL 100 600000 · 300.00')
-    expect(note.textContent).toContain('BUY 40 000858 · 480.00')
-    expect(note.textContent).toContain('SELL 130 600036 · 454.56')
+    expect(note.textContent).toContain('合计 1,234.56;每笔都低于最小交易金额')
+    expect(note.textContent).toContain('卖出 100 股 600000 · 300.00')
+    expect(note.textContent).toContain('买入 40 股 000858 · 480.00')
+    expect(note.textContent).toContain('卖出 130 股 600036 · 454.56')
   })
 
   it('states how many of the orders it lists when the block lists a part of them', () => {
     render(<PaperBlockedOrdersNote blockedOrders={{ ...HELD_BACK, total: 25 }} />)
 
-    const note = screen.getByRole('note', { name: 'Orders held back at the last rebalance' })
-    expect(note.textContent).toContain('3 of 25 orders are listed, the largest first.')
+    const note = screen.getByRole('note', { name: '上次调仓被拦下的订单' })
+    expect(note.textContent).toContain('共 25 笔,列出 3 笔,按金额从大到小。')
   })
 })
 
@@ -194,11 +194,11 @@ describe('CycleReport', () => {
 
     expect(
       screen.getByText(
-        'The minimum trade amount of 500 held back 3 orders worth 1,234.56 together.'
+        '最小交易金额 500 拦下 3 笔订单,合计 1,234.56。'
       )
     ).toBeTruthy()
-    expect(screen.getByText('HELD BACK SELL 100 600000 · 300.00')).toBeTruthy()
-    expect(screen.getByText('HELD BACK BUY 40 000858 · 480.00')).toBeTruthy()
+    expect(screen.getByText('被拦下:卖出 100 股 600000 · 300.00')).toBeTruthy()
+    expect(screen.getByText('被拦下:买入 40 股 000858 · 480.00')).toBeTruthy()
   })
 
   it('states nothing about held-back orders on a row that carries no block to state', () => {
@@ -230,9 +230,9 @@ describe('PaperOMSPanel', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
 
-    const note = await screen.findByRole('note', { name: 'Orders held back at the last rebalance' })
-    expect(note.textContent).toContain('3 orders below the minimum trade amount of 500')
-    expect(note.textContent).toContain('SELL 100 600000 · 300.00')
+    const note = await screen.findByRole('note', { name: '上次调仓被拦下的订单' })
+    expect(note.textContent).toContain('3 笔(最小交易金额 500)')
+    expect(note.textContent).toContain('卖出 100 股 600000 · 300.00')
   })
 
   it('states nothing about held-back orders after a rebalance that states none', async () => {
@@ -255,5 +255,13 @@ describe('PaperOMSPanel', () => {
     await screen.findByText(/Rebalance reb-cn-4:/)
     await waitFor(() => expect(QUANT_API.rebalanceAccount).toHaveBeenCalledTimes(1))
     expect(heldBackNote()).toBeNull()
+  })
+})
+
+describe('PaperOMSPanel refusals', () => {
+  it('states a failed request that carried no message in Chinese', async () => {
+    vi.spyOn(QUANT_API, 'listAccounts').mockRejectedValue('gateway timeout')
+    render(<PaperOMSPanel catalog={CATALOG} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('加载模拟盘账户失败')
   })
 })

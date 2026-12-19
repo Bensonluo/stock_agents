@@ -49,24 +49,24 @@ afterEach(() => {
 describe('RollingBetaChart', () => {
   it('draws one line per window with a reference at beta one', () => {
     const { container } = render(<RollingBetaChart points={curve} windows={[
-        { window: 2, name: '6-mo' },
-        { window: 3, name: '12-mo' },
+        { window: 2, name: '6 个月' },
+        { window: 3, name: '12 个月' },
       ]} />)
     const lines = drawn.filter((entry) => entry.kind === 'line')
-    expect(lines.map((line) => line.value)).toEqual(['6-mo', '12-mo'])
+    expect(lines.map((line) => line.value)).toEqual(['6 个月', '12 个月'])
     // One row per date either window states, so the axis reads the dates once, in order.
     const rows = drawn.find((entry) => entry.kind === 'chart')?.data as Array<Record<string, number>>
     expect(rows.map((row) => row.date)).toEqual(['2024-01-03'])
-    expect(rows[0]['6-mo']).toBeCloseTo(2, 9)
+    expect(rows[0]['6 个月']).toBeCloseTo(2, 9)
     expect(drawn.find((entry) => entry.kind === 'reference')?.value).toBe(1)
-    expect(container.textContent).toContain('Rolling Portfolio Beta')
+    expect(container.textContent).toContain('组合的滚动 beta')
   })
 
   it('shows a zoned date by its day only', () => {
     render(
       <RollingBetaChart
         points={curve.map((point) => ({ ...point, date: '2024-01-03 00:00:00-05:00' }))}
-        windows={[{ window: 2, name: '6-mo' }]}
+        windows={[{ window: 2, name: '6 个月' }]}
       />,
     )
     const format = drawn.find((entry) => entry.kind === 'tick')?.value as (value: string) => string

@@ -187,12 +187,12 @@ describe('mandateRequestFromForm', () => {
   it.each(['-0.1', '1.5'])('refuses a selection buffer of %s before sending', (text) => {
     const outcome = mandateRequestFromForm(withForm({ selectionBuffer: text }))
 
-    expect(outcome).toEqual({ error: 'Selection buffer must be between 0 and 1.' })
+    expect(outcome).toEqual({ error: '选股缓冲需在 0 到 1 之间。' })
   })
 
   it('refuses a selection buffer that is not a number', () => {
     expect(mandateRequestFromForm(withForm({ selectionBuffer: 'ten' }))).toEqual({
-      error: 'Selection buffer must be a number.',
+      error: '选股缓冲需为数字。',
     })
   })
 

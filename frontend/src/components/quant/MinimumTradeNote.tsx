@@ -22,7 +22,7 @@ export function MinimumTradeNote({ lotFit }: LotFitNoteProps) {
   if (!summary || !minimumHeldNamesBack(summary)) return null
 
   const [header, ...lines] = minimumTradeLines(summary)
-  return <Note label="Minimum trade amount" header={header} lines={lines} />
+  return <Note label="最小交易金额" header={header} lines={lines} />
 }
 
 /**
@@ -35,7 +35,7 @@ export function PaperMinimumTradeNote({ lotFit }: LotFitNoteProps) {
   if (lines.length === 0) return null
 
   const [header, ...rest] = lines
-  return <Note label="Minimum trade amount at the last rebalance" header={header} lines={rest} />
+  return <Note label="上次调仓的最小交易金额" header={header} lines={rest} />
 }
 
 /** A disclosure's first line set in the foreground, the lines under it in the page's voice. */

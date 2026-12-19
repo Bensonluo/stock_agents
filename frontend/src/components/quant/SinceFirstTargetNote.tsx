@@ -19,7 +19,7 @@ export function SinceFirstTargetNote({ result }: SinceFirstTargetNoteProps) {
   return (
     <div
       role="note"
-      aria-label="Since the first target"
+      aria-label="从首个目标日起"
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">{title}</div>

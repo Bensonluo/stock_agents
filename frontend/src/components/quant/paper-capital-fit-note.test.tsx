@@ -175,10 +175,10 @@ function cycleResult(overrides: Partial<PaperCycleAccountReport>): PaperCycleRes
 
 const REBALANCED: Partial<PaperCycleAccountReport> = { status: 'rebalanced', rebalance_due: true, fills: 23 }
 const KEPT_LINE =
-  "The capital fit kept 23 of 300 target names and scaled them up by 1.84 to 86.19% of equity; the kept names carried 54.33% of the target's weight."
+  "资金适配保留了 300 个目标股票里的 23 只,并按 1.84 倍放大到资金的 86.19%;保留下来的股票占目标权重的 54.33%。"
 const NONE_LINE =
-  'The capital fit kept none of the 300 target names: none could be held in lots at this equity, so the fitted book was cash alone.'
-const fitNote = () => screen.queryByRole('note', { name: 'Capital fit at the last rebalance' })
+  '资金适配没有保留 300 个目标股票中的任何一只:按这个资金规模没有哪只能以整手持有一手以上,适配后的目标是全现金。'
+const fitNote = () => screen.queryByRole('note', { name: '上次调仓的资金适配' })
 const rowLines = () => screen.getAllByRole('listitem').map((line) => line.textContent)
 
 afterEach(() => {
@@ -208,21 +208,21 @@ describe('PaperCapitalFitNote', () => {
   it('states what the fit kept of the target, at what lot size', () => {
     render(<PaperCapitalFitNote capitalFit={FITTED} />)
 
-    expect(screen.getByRole('note', { name: 'Capital fit at the last rebalance' }).textContent).toContain(
-      'Capital Fit · lots of 100 shares · 23 of 300 target names kept'
+    expect(screen.getByRole('note', { name: '上次调仓的资金适配' }).textContent).toContain(
+      '资金适配 · 每手 100 股 · 300 个目标股票里保留了 23 个'
     )
     expect(fitNote()?.textContent).toContain(
-      "The kept names carried 54.33% of the target's weight and were scaled up by 1.84, to 86.19% of equity."
+      "保留下来的股票占目标权重的 54.33%,并按 1.84 倍放大到资金的 86.19%。"
     )
-    expect(fitNote()?.textContent).toContain('No kept name was cut to the cap of 25.00% of equity.')
+    expect(fitNote()?.textContent).toContain('没有哪只保留下来的股票被单只上限(资金的 25.00%)调低。')
   })
 
   it('states a rebalance that kept no name', () => {
     render(<PaperCapitalFitNote capitalFit={NOTHING_KEPT} />)
 
-    expect(fitNote()?.textContent).toContain('Capital Fit · lots of 100 shares · 0 of 300 target names kept')
+    expect(fitNote()?.textContent).toContain('资金适配 · 每手 100 股 · 300 个目标股票里保留了 0 个')
     expect(fitNote()?.textContent).toContain(
-      'No target name could be held in lots at this equity, so the fitted book is cash alone.'
+      '按这个资金规模,没有哪只目标股票能以整手持有一手以上,所以适配后的目标是全现金。'
     )
   })
 })
@@ -242,9 +242,9 @@ describe('CycleReport', () => {
 
     const lines = rowLines()
     expect(lines).toContain(NONE_LINE)
-    expect(lines).toContain('No name carried a target weight at this rebalance, so nothing was bought.')
+    expect(lines).toContain('没有股票带目标权重,所以这次调仓什么都没买。')
     expect(lines.indexOf(NONE_LINE)).toBeLessThan(
-      lines.indexOf('No name carried a target weight at this rebalance, so nothing was bought.')
+      lines.indexOf('没有股票带目标权重,所以这次调仓什么都没买。')
     )
   })
 
@@ -286,9 +286,9 @@ describe('PaperOMSPanel', () => {
 
     await execute()
 
-    const note = await screen.findByRole('note', { name: 'Capital fit at the last rebalance' })
-    expect(note.textContent).toContain('23 of 300 target names kept')
-    expect(note.textContent).toContain("54.33% of the target's weight and were scaled up by 1.84")
+    const note = await screen.findByRole('note', { name: '上次调仓的资金适配' })
+    expect(note.textContent).toContain('300 个目标股票里保留了 23 个')
+    expect(note.textContent).toContain("占目标权重的 54.33%,并按 1.84 倍放大")
   })
 
   it('states nothing about the fit after a rebalance whose response carries no reading', async () => {

@@ -11,7 +11,7 @@ export function TradeStatsTable({ stats }: TradeStatsTableProps) {
 
   return (
     <div className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full text-xs" aria-label="TradeStats">
+      <table className="w-full text-xs" aria-label="交易分析">
         <caption className="px-3 py-2 text-left text-muted-foreground">
           交易分析 · 盈亏金额已扣除买卖两侧的成交费用 · 买入持有收益是期末收盘价相对期初收盘价的涨跌幅,未扣费用
         </caption>

@@ -7,6 +7,7 @@ describe('FactorWindowNote', () => {
   it('states the factors that need more bars and what follows', () => {
     render(
       <FactorWindowNote
+        nameOf={(key) => (key === 'momentum_12_1' ? '12 月动量' : key)}
         result={{
           tearsheets: {
             momentum_12_1: { factor_name: 'momentum_12_1', min_bars: 253, window_bars: 240 },
@@ -16,15 +17,15 @@ describe('FactorWindowNote', () => {
       />
     )
 
-    const note = screen.getByRole('note', { name: 'Factor window too short' })
-    expect(note.textContent).toContain('Factor Window Too Short · 240 bars in this window')
-    expect(note.textContent).toContain('momentum_12_1 needs 253 bars and has no value here.')
-    expect(note.textContent).toContain('take part in no test')
+    const note = screen.getByRole('note', { name: '因子历史窗口不足' })
+    expect(note.textContent).toContain('因子历史窗口不足 · 本窗口 240 根 bar')
+    expect(note.textContent).toContain('12 月动量 需要 253 根 bar,这里没有取值。')
+    expect(note.textContent).toContain('不参与检验'); expect(note.textContent).toContain('12 月动量 需要 253 根 bar,这里没有取值。')
   })
 
   it('shows nothing when every factor fits', () => {
     render(<FactorWindowNote result={{ tearsheets: { a: { factor_name: 'a', min_bars: 6, window_bars: 240 } } }} />)
 
-    expect(screen.queryByRole('note', { name: 'Factor window too short' })).toBeNull()
+    expect(screen.queryByRole('note', { name: '因子历史窗口不足' })).toBeNull()
   })
 })

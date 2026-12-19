@@ -41,6 +41,36 @@ from app.quant.strategies.defensive import DefensiveRiskStrategy
 from app.quant.strategies.mean_reversion import MeanReversionStrategy
 from app.quant.strategies.time_series import DualMomentumStrategy
 
+# The Chinese name of each universe the page shows beside the English `name`.
+UNIVERSE_NAMES_ZH: dict[str, str] = {
+    "us_core_leaders": "美股大盘跨行业龙头(12 只)",
+    "cn_csi300_leaders": "沪深 300 行业龙头(10 只)",
+    "us_sector_etfs": "美股行业与防御类资产 ETF",
+    "cn_csi300_index": "沪深 300 指数成分股",
+    "cn_csi500_index": "中证 500 指数成分股",
+    "cn_csi1000_index": "中证 1000 指数成分股",
+}
+
+# The Chinese description and caveat of an index universe, as the page states them beside the
+# English `description` and `caveat`, which a log or a test reads.
+INDEX_DESCRIPTIONS_ZH: dict[str, str] = {
+    "cn_csi300_index": (
+        "沪深 300 的公布成分:规模大、流动性好的 A 股,按申万一级行业分类。成分取最新公布名单。"
+    ),
+    "cn_csi500_index": (
+        "中证 500 的公布成分(指数公司称为中证小盘 500 指数),这里按申万一级行业分类。"
+        "成分取最新公布名单。"
+    ),
+    "cn_csi1000_index": (
+        "中证 1000 的公布成分:中证 800 以外流动性较好的小盘 A 股,按申万一级行业分类。"
+        "成分取最新公布名单。"
+    ),
+}
+MEMBERSHIP_CAVEAT_ZH = (
+    "成分与行业分类取最新公布名单,不是按时点的历史成分:后来调入的股票在整个区间都按成分处理,"
+    "这会让回测结果偏乐观(幸存者偏差)。"
+)
+
 ALLOCATION_METHODS: tuple[AllocationMethod, ...] = (
     "equal",
     "inv_vol",
@@ -49,47 +79,125 @@ ALLOCATION_METHODS: tuple[AllocationMethod, ...] = (
     "static",
 )
 
+# The catalog a request names a strategy by. `name_zh` is the name the page shows beside the
+# English `name`, which the tests and the CSV column read.
+FACTOR_NAMES_ZH: dict[str, str] = {
+    "momentum_12_1": "12 月动量(跳过近 1 月)",
+    "momentum_6_1": "6 月动量(跳过近 1 月)",
+    "momentum_risk_adj_6_1": "风险调整 6 月动量",
+    "reversal_5d": "5 日反转",
+    "reversal_20d": "20 日反转",
+    "low_volatility_60d": "60 日低波动",
+    "idiosyncratic_vol_60d": "60 日特质波动",
+    "trend_ma_ratio_20_60": "20 与 60 日均线比",
+    "price_efficiency_20d": "20 日价格效率",
+    "liquidity_amihud_20d": "20 日流动性",
+    "volume_trend_20_60": "20 与 60 日成交额比",
+    "value_ep_ttm": "盈利收益率(滚动 12 月)",
+    "value_bp": "市净率倒数",
+    "value_sp_ttm": "销售市值比(滚动 12 月)",
+    "value_cfp_ttm": "经营现金流收益率(滚动 12 月)",
+    "size_small_cap": "小市值",
+    "quality_roe_ttm": "净资产收益率(滚动 12 月)",
+    "quality_gross_margin": "毛利率",
+    "quality_cash_earnings": "现金盈利质量",
+    "quality_low_leverage": "低杠杆",
+    "growth_ni_yoy": "净利润同比增速",
+    "growth_rev_yoy": "营业收入同比增速",
+}
+
+# What each factor measures, in the words a reader who does not read the formula
+# would use; keyed by factor name as `FACTOR_NAMES_ZH` is.
+FACTOR_DESCRIPTIONS_ZH: dict[str, str] = {
+    "momentum_12_1": "过去 12 个月的累计收益,去掉近 1 个月;数值越高,前期涨得越多。",
+    "momentum_6_1": "过去 6 个月的累计收益,去掉近 1 个月;数值越高,前期涨得越多。",
+    "momentum_risk_adj_6_1": "6 月动量除以近 60 日的年化波动;同样的涨幅,波动越小数值越高。",
+    "reversal_5d": "近 5 日收益取负;数值越高,近期跌得越多。",
+    "reversal_20d": "近 20 日收益取负;数值越高,近一月跌得越多。",
+    "low_volatility_60d": "近 60 日年化波动取负;数值越高,波动越小。",
+    "idiosyncratic_vol_60d": "近 60 日相对基准的残差波动取负;数值越高,自身波动越小。",
+    "trend_ma_ratio_20_60": "20 日均线相对 60 日均线的位置;高于零表示短期均线在长期均线上方。",
+    "price_efficiency_20d": "近 20 日的 Kaufman 效率比,带方向;绝对值越接近 1,走势越平滑。",
+    "liquidity_amihud_20d": "近 20 日 Amihud 非流动性比率的对数取负;数值越高,流动性越好。",
+    "volume_trend_20_60": "20 日平均成交额与 60 日平均成交额之比的对数;高于零表示近期成交额放大。",
+    "value_ep_ttm": "滚动 12 个月归母净利润除以总市值;数值越高,估值越便宜。",
+    "value_bp": "归母净资产除以总市值;数值越高,估值越便宜。",
+    "value_sp_ttm": "滚动 12 个月营业收入除以总市值;数值越高,估值越便宜。",
+    "value_cfp_ttm": "滚动 12 个月经营现金流除以总市值;数值越高,估值越便宜。",
+    "size_small_cap": "总市值取负对数;数值越高,市值越小。",
+    "quality_roe_ttm": "滚动 12 个月净利润除以归母净资产;数值越高,盈利能力越好。",
+    "quality_gross_margin": "当期毛利率;金融类公司没有毛利率时不计。",
+    "quality_cash_earnings": "经营现金流与净利润之差除以归母净资产;数值越高,应计越少。",
+    "quality_low_leverage": "资产负债率取负;数值越高,负债越少。",
+    "growth_ni_yoy": "当期归母净利润同比增速。",
+    "growth_rev_yoy": "当期营业收入同比增速。",
+}
+
 STRATEGY_CATALOG: dict[str, dict[str, Any]] = {
     "cross_sectional": {
         "id": "cross_sectional",
         "name": "Cross-Sectional Multi-Factor",
+        "name_zh": "横截面多因子",
         "family": "cross_sectional",
         "description": "Purged multi-factor alpha (momentum, low volatility, trend, liquidity) with sector neutralization and inverse-volatility sizing.",
+        "description_zh": (
+            "剔除未来数据的横截面多因子选股(动量、低波动、趋势、流动性),做行业中性与反波动率加权。"
+        ),
         "requires_fundamentals": False,
     },
     "dual_momentum": {
         "id": "dual_momentum",
         "name": "Dual Momentum (Time-Series + Relative)",
+        "name_zh": "双动量(时序 + 相对强弱)",
         "family": "time_series",
         "description": "Multi-horizon excess-return trend gate with top-K relative strength selection and volatility targeting; retreats to cash in bear markets.",
+        "description_zh": (
+            "多周期超额收益趋势门控,按相对强弱选前 K 名,并做波动率目标;熊市退到现金。"
+        ),
         "requires_fundamentals": False,
     },
     "mean_reversion": {
         "id": "mean_reversion",
         "name": "Trend-Gated Mean Reversion",
+        "name_zh": "趋势门控均值回归",
         "family": "mean_reversion",
         "description": "Short-term pullback z-score filtered by long-term uptrend and graded market-regime exposure scaling.",
+        "description_zh": (
+            "短期回调 z 分数,叠加长期上升趋势过滤,并按市场状态分级调整仓位。"
+        ),
         "requires_fundamentals": False,
     },
     "defensive": {
         "id": "defensive",
         "name": "Defensive Risk Parity / HRP",
+        "name_zh": "防御型风险平价 / HRP",
         "family": "defensive",
         "description": "Ledoit-Wolf shrinkage covariance with Hierarchical Risk Parity and ex-ante volatility targeting for downside resilience.",
+        "description_zh": (
+            "Ledoit-Wolf 收缩协方差下的分层风险平价(HRP),配事前波动率目标。"
+        ),
         "requires_fundamentals": False,
     },
     "fundamental_value_quality": {
         "id": "fundamental_value_quality",
         "name": "Fundamental Value & Quality (CN PIT)",
+        "name_zh": "基本面价值与质量(CN PIT)",
         "family": "fundamental",
         "description": "Point-in-time CN A-share Value + Quality composite (EP TTM, CFP TTM, BP, ROE TTM, cash earnings, low leverage) with sector neutralization and inverse-volatility sizing.",
+        "description_zh": (
+            "按时点读取的 A 股价值与质量复合因子(EP TTM、CFP TTM、BP、ROE TTM、现金盈利、低杠杆),做行业中性与反波动率加权。"
+        ),
         "requires_fundamentals": True,
     },
     "quality_value_momentum": {
         "id": "quality_value_momentum",
         "name": "Quality-Value-Momentum Blend (CN PIT)",
+        "name_zh": "质量、价值与动量混合(CN PIT)",
         "family": "fundamental",
         "description": "Diversified Value, Quality, 12-1 Momentum, and Low-Volatility sleeve pairing negatively correlated value and momentum signals with PIT CN accounting filters.",
+        "description_zh": (
+            "价值、质量、12-1 动量与低波动分散配置,价值与动量信号负相关,带按时点的 A 股财报过滤。"
+        ),
         "requires_fundamentals": True,
     },
 }
@@ -171,12 +279,15 @@ def _index_universe_descriptors() -> dict[str, dict[str, Any]]:
         spec.id: {
             "id": spec.id,
             "name": spec.name,
+            "name_zh": UNIVERSE_NAMES_ZH[spec.id],
             "market": spec.market,
             "description": spec.description,
+            "description_zh": INDEX_DESCRIPTIONS_ZH[spec.id],
             "benchmark": spec.benchmark,
             "index_code": spec.index_code,
             "point_in_time": MEMBERSHIP_POINT_IN_TIME,
             "caveat": MEMBERSHIP_CAVEAT,
+            "caveat_zh": MEMBERSHIP_CAVEAT_ZH,
         }
         for spec in INDEX_UNIVERSES.values()
     }
@@ -193,7 +304,9 @@ def get_quant_catalog() -> dict[str, Any]:
             "name": spec.name,
             "family": spec.category,
             "min_bars": spec.min_bars,
+            "name_zh": FACTOR_NAMES_ZH[spec.name],
             "description": spec.description,
+            "description_zh": FACTOR_DESCRIPTIONS_ZH[spec.name],
             "requires_fundamentals": spec.requires_fundamentals,
         }
         for spec in DEFAULT_REGISTRY.specs()
@@ -202,6 +315,7 @@ def get_quant_catalog() -> dict[str, Any]:
         uid: {
             "id": u.id,
             "name": u.name,
+            "name_zh": UNIVERSE_NAMES_ZH[u.id],
             "market": u.market,
             "description": u.description,
             "benchmark": u.benchmark,

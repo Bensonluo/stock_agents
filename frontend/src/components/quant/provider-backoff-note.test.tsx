@@ -197,14 +197,14 @@ const RESEARCH_PANELS = [
     label: 'FactorLabPanel',
     render: () => <FactorLabPanel catalog={CATALOG} />,
     run: '开始检验',
-    settled: () => screen.findByText('1 symbols'),
+    settled: () => screen.findByText('1 只股票'),
     spy: (data_meta: QuantDataMeta = DATA_META) =>
       vi.spyOn(QUANT_API, 'evaluateFactors').mockResolvedValue({ ...FACTOR_RESPONSE, data_meta }),
   },
   {
     label: 'WalkForwardPanel',
     render: () => <WalkForwardPanel catalog={CATALOG} />,
-    run: /run purged walk-forward/i,
+    run: /开始滚动前推检验/i,
     settled: () => screen.findByText('样本外 夏普比率'),
     spy: (data_meta: QuantDataMeta = DATA_META) =>
       vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue({ ...WALK_FORWARD_RESPONSE, data_meta }),

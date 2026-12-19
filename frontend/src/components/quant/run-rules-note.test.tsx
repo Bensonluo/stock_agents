@@ -92,7 +92,7 @@ const BACKTEST_RESPONSE: QuantBacktestResponse = {
   sector_neutralization: null,
 }
 
-const rulesNote = () => screen.getByRole('note', { name: 'Run rules' })
+const rulesNote = () => screen.getByRole('note', { name: '下单规则' })
 
 afterEach(() => {
   cleanup()
@@ -120,23 +120,23 @@ describe('RunRulesNote', () => {
   it('restates a run that was held to no rule', () => {
     render(<RunRulesNote rules={NONE} />)
 
-    expect(rulesNote().textContent).toContain('Order Rules · none applied')
-    expect(rulesNote().textContent).toContain('No turnover deadband')
+    expect(rulesNote().textContent).toContain('下单规则 · 未启用任何一项')
+    expect(rulesNote().textContent).toContain('未设换手死区、最小交易金额与现金缓冲')
   })
 
   it('restates the rules a run was held to', () => {
     render(<RunRulesNote rules={PAPER} />)
 
-    expect(rulesNote().textContent).toContain('Order Rules · 4 of 4 applied')
-    expect(rulesNote().textContent).toContain('Minimum trade amount 500')
-    expect(rulesNote().textContent).toContain('Cash buffer 1.00% of equity')
-    expect(rulesNote().textContent).toContain('Capital fit on, at most 25.00% of equity per name')
+    expect(rulesNote().textContent).toContain('下单规则 · 4 项里启用了 4 项')
+    expect(rulesNote().textContent).toContain('最小交易金额 500')
+    expect(rulesNote().textContent).toContain('现金缓冲 1.00%(占资金)')
+    expect(rulesNote().textContent).toContain('资金适配:开启,单只股票至多占资金 25.00%')
   })
 })
 
 describe('panel wiring', () => {
   const runWalkForward = () =>
-    fireEvent.click(screen.getByRole('button', { name: /run purged walk-forward/i }))
+    fireEvent.click(screen.getByRole('button', { name: /开始滚动前推检验/i }))
   const runBacktest = () =>
     fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
@@ -195,13 +195,13 @@ describe('panel wiring', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
     const refused: Array<[string, string, RegExp]> = [
-      ['换手死区 (0.01 = 1%)', '', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['换手死区 (0.01 = 1%)', '-0.01', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['换手死区 (0.01 = 1%)', '0.3', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['最小交易金额', '', /Minimum trade amount must be 0 or more\./],
-      ['最小交易金额', '-1', /Minimum trade amount must be 0 or more\./],
-      ['现金缓冲 (0.01 = 1%)', '', /Cash buffer must be at least 0 and below 1\./],
-      ['现金缓冲 (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
+      ['换手死区 (0.01 = 1%)', '', /换手死区需在 0 到 0\.25 之间。/],
+      ['换手死区 (0.01 = 1%)', '-0.01', /换手死区需在 0 到 0\.25 之间。/],
+      ['换手死区 (0.01 = 1%)', '0.3', /换手死区需在 0 到 0\.25 之间。/],
+      ['最小交易金额', '', /最小交易金额需不小于 0。/],
+      ['最小交易金额', '-1', /最小交易金额需不小于 0。/],
+      ['现金缓冲 (0.01 = 1%)', '', /现金缓冲需不小于 0 且小于 1。/],
+      ['现金缓冲 (0.01 = 1%)', '1', /现金缓冲需不小于 0 且小于 1。/],
     ]
     for (const [label, value, alert] of refused) {
       // The field's own bounds are taken off, so the form's check is what refuses it.
@@ -272,9 +272,9 @@ describe('panel wiring', () => {
     // The cap is read with the fit on.
     fireEvent.click(shownFitSwitch())
 
-    const cash = /Initial capital must be a positive number\./
-    const impact = /Square-root impact coefficient must be between 0 and 5\./
-    const cap = /Capital fit cap must be above 0 and at most 1\./
+    const cash = /初始资金需为正数。/
+    const impact = /平方根冲击系数需在 0 到 5 之间。/
+    const cap = /资金适配的单只上限需大于 0 且不超过 1。/
     // The label, the value, what the field goes back to, and the line that refuses it.
     const refused: Array<[string, string, string, RegExp]> = [
       ['初始资金', '', '1000000', cash],
@@ -320,9 +320,9 @@ describe('panel wiring', () => {
 
     runWalkForward()
 
-    const note = await screen.findByRole('note', { name: 'Run rules' })
-    expect(note.textContent).toContain('Order Rules · 4 of 4 applied')
-    expect(note.textContent).toContain('Minimum trade amount 500')
+    const note = await screen.findByRole('note', { name: '下单规则' })
+    expect(note.textContent).toContain('下单规则 · 4 项里启用了 4 项')
+    expect(note.textContent).toContain('最小交易金额 500')
   })
 
   it('WalkForwardPanel says none applied for a run that states none', async () => {
@@ -334,8 +334,8 @@ describe('panel wiring', () => {
 
     runWalkForward()
 
-    expect(await screen.findByRole('note', { name: 'Run rules' })).toHaveTextContent(
-      'Order Rules · none applied'
+    expect(await screen.findByRole('note', { name: '下单规则' })).toHaveTextContent(
+      '下单规则 · 未启用任何一项'
     )
   })
 
@@ -347,7 +347,7 @@ describe('panel wiring', () => {
     await screen.findByText('OOS Return')
 
     // "None applied" would be a claim about a run whose rules the response does not state.
-    expect(screen.queryByRole('note', { name: 'Run rules' })).toBeNull()
+    expect(screen.queryByRole('note', { name: '下单规则' })).toBeNull()
   })
 
   it('MultiStrategyPanel restates the rules from the manifest of the run', async () => {
@@ -359,9 +359,9 @@ describe('panel wiring', () => {
 
     runBacktest()
 
-    const note = await screen.findByRole('note', { name: 'Run rules' })
-    expect(note.textContent).toContain('Order Rules · 4 of 4 applied')
-    expect(note.textContent).toContain('Turnover deadband 1.00%')
+    const note = await screen.findByRole('note', { name: '下单规则' })
+    expect(note.textContent).toContain('下单规则 · 4 项里启用了 4 项')
+    expect(note.textContent).toContain('换手死区 1.00%')
   })
 
   it('MultiStrategyPanel says none applied for a run held to no rule', async () => {
@@ -370,8 +370,8 @@ describe('panel wiring', () => {
 
     runBacktest()
 
-    expect(await screen.findByRole('note', { name: 'Run rules' })).toHaveTextContent(
-      'Order Rules · none applied'
+    expect(await screen.findByRole('note', { name: '下单规则' })).toHaveTextContent(
+      '下单规则 · 未启用任何一项'
     )
   })
 })
