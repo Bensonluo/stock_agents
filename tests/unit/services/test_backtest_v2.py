@@ -90,6 +90,8 @@ class TestRunBacktestV2:
         assert result["distribution"]["tail_ratio"] is not None
         assert result["distribution"]["cvar_95_daily"] is not None
         confidence = result["sharpe_confidence"]
+        assert confidence["skew"] is not None
+        assert confidence["kurtosis"] is not None
         assert confidence["sharpe_band"]["p5"] <= confidence["sharpe_band"]["p95"]
         assert confidence["sharpe_above_zero_prob"] == pytest.approx(0.5, abs=0.5)
         assert confidence["stability"] is not None
@@ -557,3 +559,126 @@ async def test_legacy_result_states_the_drawdown_readings_of_the_run(
         result["total_return_pct"] / result["max_drawdown"], abs=1e-3
     )
     assert reading["gain_to_pain_ratio"] is not None
+
+
+@pytest.mark.asyncio
+async def test_legacy_result_states_the_omega_curve_with_its_benchmark_when_one_is_named(
+    monkeypatch,
+) -> None:
+    svc = BacktestService()
+
+    async def fake_fetch(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+        return _ohlc()
+
+    monkeypatch.setattr(svc, "_fetch_data", fake_fetch)
+    result = await svc.run_backtest(
+        symbol="AAPL",
+        strategy="buy_and_hold",
+        start_date="2024-01-01",
+        end_date="2025-12-31",
+        benchmark_symbol="^GSPC",
+    )
+
+    curve = result["omega_curve"]
+    assert curve["run"][0][0] == 0
+    # The same bars serve both symbols, so the benchmark reads what the run reads.
+    assert curve["benchmark"] == curve["run"]
+
+
+@pytest.mark.asyncio
+async def test_legacy_result_states_the_rolling_windows_of_the_run(
+    service: BacktestService,
+) -> None:
+    result = await service.run_backtest(
+        symbol="AAPL",
+        strategy="buy_and_hold",
+        start_date="2024-01-01",
+        end_date="2025-12-31",
+    )
+
+    reading = result["rolling_windows"]
+    assert 0 <= reading["rolling_positive_share_63"] <= 1
+    quarter = reading["rolling_extremes"]["63"]
+    assert quarter["best"] >= quarter["worst"]
+    assert quarter["best_end"] is not None
+
+
+@pytest.mark.asyncio
+async def test_legacy_result_states_the_calendar_periods_of_the_run(
+    service: BacktestService,
+) -> None:
+    result = await service.run_backtest(
+        symbol="AAPL",
+        strategy="buy_and_hold",
+        start_date="2024-01-01",
+        end_date="2025-12-31",
+    )
+
+    extremes = result["period_extremes"]
+    assert extremes["M"]["best"] >= extremes["M"]["worst"]
+    # No benchmark is named: the engine's curve is the null strategy's and is not served.
+    assert result["omega_curve"]["benchmark"] is None
+    assert extremes["M"]["benchmark"] is None
+    wins = result["win_periods"]
+    assert 0 <= wins["M"]["wins"] <= wins["M"]["periods"]
+    assert wins["Y"]["periods"] == 1
+
+
+@pytest.mark.asyncio
+async def test_legacy_result_states_the_risk_adjusted_readings_of_the_run(
+    service: BacktestService,
+) -> None:
+    result = await service.run_backtest(
+        symbol="AAPL",
+        strategy="buy_and_hold",
+        start_date="2024-01-01",
+        end_date="2025-12-31",
+    )
+
+    reading = result["risk_adjusted_readings"]
+    assert set(reading) == {
+        "autocorr_penalty",
+        "smart_sharpe",
+        "smart_sortino",
+        "omega_ratio",
+        "kelly_fraction",
+        "common_sense_ratio",
+    }
+    assert reading["autocorr_penalty"] >= 1
+    assert reading["omega_ratio"] > 0
+    assert reading["kelly_fraction"] is not None
+    assert reading["common_sense_ratio"] > 0
+    sharpe = result["sharpe_ratio"]
+    assert reading["smart_sharpe"] == pytest.approx(sharpe / reading["autocorr_penalty"], abs=1e-5)
+
+
+@pytest.mark.asyncio
+async def test_legacy_result_states_the_benchmark_rolling_windows_when_one_is_named(
+    monkeypatch,
+) -> None:
+    svc = BacktestService()
+
+    async def fake_fetch(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+        return _ohlc()
+
+    monkeypatch.setattr(svc, "_fetch_data", fake_fetch)
+
+    result = await svc.run_backtest(
+        symbol="AAPL",
+        strategy="buy_and_hold",
+        start_date="2024-01-01",
+        end_date="2025-12-31",
+    )
+    assert result["benchmark_rolling_windows"] is None
+
+    result = await svc.run_backtest(
+        symbol="AAPL",
+        strategy="buy_and_hold",
+        start_date="2024-01-01",
+        end_date="2025-12-31",
+        benchmark_symbol="^GSPC",
+    )
+    read = result["benchmark_rolling_windows"]
+    # The same bars serve both symbols, so the benchmark reads what the run reads.
+    assert read["rolling_windows_63"] == result["rolling_windows"]["rolling_windows_63"]
+    assert 0 <= read["rolling_positive_share_63"] <= 1

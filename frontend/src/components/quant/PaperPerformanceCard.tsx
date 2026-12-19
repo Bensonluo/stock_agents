@@ -8,11 +8,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { QUANT_API, type PaperPerformanceResponse } from '@/lib/quant-api'
 import { fmtMoney, fmtNum, fmtPct } from './format'
 import { DrawdownChart, EquityBenchmarkChart } from './QuantCharts'
+import { OmegaCurveChart } from './OmegaCurveChart'
+import { benchmarkWindowCards, rollingWindowsCards } from './rollingWindowsCards'
+import { RollingBetaChart } from './RollingBetaChart'
 import { RollingSharpeChart } from './RollingSharpeChart'
+import { RollingVolatilityChart } from './RollingVolatilityChart'
 import { MetricCardGroups } from './MetricCardGroups'
-import { sharpeConfidenceCards, tailRatioCard } from './sharpeConfidence'
+import { sharpeConfidenceCards, tailRatioCard, tailRiskCards } from './sharpeConfidence'
 import { drawdownReadingCards } from './drawdownReadings'
 import { monteCarloCards } from './monteCarloCards'
+import { riskAdjustedCards } from './riskAdjusted'
+import { PeriodExtremesTable } from './PeriodExtremesTable'
+import { WinPeriodsTable } from './WinPeriodsTable'
 
 const BENCHMARK_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: '', label: 'Auto (account default)' },
@@ -291,6 +298,10 @@ export function PaperPerformanceCard({
                 />
                 <DrawdownChart data={curve} />
                 <RollingSharpeChart points={curve} />
+                <RollingVolatilityChart points={curve} />
+                <RollingBetaChart points={curve} title="账户曲线的滚动 beta"
+                  subject="账户曲线的滚动 beta"
+                />
               </div>
             )}
 
@@ -300,7 +311,7 @@ export function PaperPerformanceCard({
                 groups={[
                   {
                     title: '夏普比率的把握 · 账户曲线',
-                    cards: [...sharpeConfidenceCards(pm), tailRatioCard(pm.tail_ratio)],
+                    cards: [...sharpeConfidenceCards(pm), tailRatioCard(pm.tail_ratio), ...tailRiskCards(pm)],
                   },
                 ]}
               />
@@ -313,6 +324,43 @@ export function PaperPerformanceCard({
                   { title: '回撤读数 · 账户曲线', cards: drawdownReadingCards(pm) },
                 ]}
               />
+            )}
+
+            {pm.risk_adjusted != null &&
+              (() => {
+                // A dash states no reading: a curve too short to read one shows fewer cards.
+                const cards = riskAdjustedCards(pm.risk_adjusted).filter((card) => card.value !== '—')
+                return cards.length > 0 ? (
+                  <MetricCardGroups
+                    columns="grid-cols-2 lg:grid-cols-3"
+                    groups={[{ title: '风险调整读数 · 账户曲线', cards }]}
+                  />
+                ) : null
+              })()}
+
+            <OmegaCurveChart metrics={pm} title="Omega Curve · 账户曲线" />
+
+            {pm.rolling_windows != null && (
+              <MetricCardGroups
+                columns="grid-cols-2 lg:grid-cols-3"
+                groups={[{ title: '滚动窗口 · 账户曲线', cards: rollingWindowsCards(pm.rolling_windows) }]}
+              />
+            )}
+
+            {benchmarkWindowCards(bm?.benchmark_rolling_windows).length > 0 && (
+              <MetricCardGroups
+                columns="grid-cols-2 lg:grid-cols-3"
+                groups={[
+                  { title: '滚动窗口 · 基准曲线', cards: benchmarkWindowCards(bm?.benchmark_rolling_windows) },
+                ]}
+              />
+            )}
+
+            {(pm.win_periods != null || pm.period_extremes != null) && (
+              <div className="grid gap-4 lg:grid-cols-2">
+                <WinPeriodsTable metrics={pm} />
+                <PeriodExtremesTable metrics={pm} />
+              </div>
             )}
 
             {pm.monte_carlo != null && (

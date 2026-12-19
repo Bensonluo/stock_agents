@@ -161,6 +161,18 @@ class BacktestResponse(BaseModel):
     # The drawdown readings of the run: its stretches under water, the Ulcer Index,
     # the Martin ratio, the recovery factor and the monthly gain-to-pain ratio.
     drawdown_readings: dict | None = None
+    # The Sharpe and Sortino ratios under their autocorrelation penalty, the
+    # Omega ratio, the Kelly fraction and the common sense ratio.
+    risk_adjusted_readings: dict | None = None
+    # The best and the worst calendar period of the run and of its benchmark, and
+    # how many of each length made money.
+    period_extremes: dict | None = None
+    win_periods: dict | None = None
+    # The Omega ratio of the run and of its benchmark at each annual threshold.
+    omega_curve: dict | None = None
+    benchmark_rolling_windows: dict | None = None
+    # How many rolling quarter- and year-length windows made money, and their extremes.
+    rolling_windows: dict | None = None
     # The benchmark's path over the run's dates, drawn beside the equity; None as above.
     benchmark_equity: list[dict] | None = None
     # The run's fills in order, as the engine recorded them.
@@ -227,6 +239,12 @@ async def run_backtest(request: BacktestRequest) -> BacktestResponse:
             distribution=result.get("distribution"),
             sharpe_confidence=result.get("sharpe_confidence"),
             drawdown_readings=result.get("drawdown_readings"),
+            risk_adjusted_readings=result.get("risk_adjusted_readings"),
+            period_extremes=result.get("period_extremes"),
+            omega_curve=result.get("omega_curve"),
+            rolling_windows=result.get("rolling_windows"),
+            benchmark_rolling_windows=result.get("benchmark_rolling_windows"),
+            win_periods=result.get("win_periods"),
             benchmark=result.get("benchmark"),
             benchmark_equity=result.get("benchmark_equity"),
             equity=result["equity"],

@@ -31,11 +31,31 @@ import { BenchmarkSection } from './BenchmarkSection'
 import { MonteCarloSection } from './MonteCarloSection'
 import { DistributionSection } from './DistributionSection'
 import { DrawdownReadingsSection } from './DrawdownReadingsSection'
+import { RiskAdjustedReadingsSection } from './RiskAdjustedReadingsSection'
+import { PeriodExtremesTable } from '../quant/PeriodExtremesTable'
+import { WinPeriodsTable } from '../quant/WinPeriodsTable'
 import { SharpeConfidenceSection } from './SharpeConfidenceSection'
 import { benchmarkSymbolOf } from '@/lib/benchmark-reading'
 import { mergeBenchmarkCurve } from '@/lib/backtest-benchmark-curve'
 import { DrawdownEpisodesTable } from '@/components/quant/DrawdownEpisodesTable'
+import { MetricCardGroups } from '@/components/quant/MetricCardGroups'
+import { OmegaCurveChart } from '@/components/quant/OmegaCurveChart'
+import {
+  benchmarkWindowCards,
+  rollingWindowsCards,
+} from '@/components/quant/rollingWindowsCards'
 import { RollingBetaChart } from '@/components/quant/RollingBetaChart'
+import { RollingSharpeChart } from '@/components/quant/RollingSharpeChart'
+import { RollingVolatilityChart } from '@/components/quant/RollingVolatilityChart'
+
+/** A run's bars as the rolling charts read them; the benchmark's mark rides on the bars it shares. */
+function rollingPoints(result: { equity: Array<{ date: string; value: number }>; benchmark_equity?: unknown }) {
+  return mergeBenchmarkCurve(result.equity, result.benchmark_equity).map((row) => ({
+    date: row.date,
+    equity: row.value,
+    benchmark: row.benchmark,
+  }))
+}
 
 export function BacktestForm() {
   const [strategies, setStrategies] = useState<StrategiesResponse | null>(null)
@@ -343,6 +363,9 @@ function BacktestResult({ result }: BacktestResultProps) {
             />
           )}
 
+          <RollingSharpeChart points={rollingPoints(result)} />
+          <RollingVolatilityChart points={rollingPoints(result)} />
+
           <DrawdownEpisodesTable episodes={result.drawdown_episodes} />
 
           {/* Stats Grid */}
@@ -392,6 +415,26 @@ function BacktestResult({ result }: BacktestResultProps) {
           <DistributionSection distribution={result.distribution} />
           <SharpeConfidenceSection reading={result.sharpe_confidence} />
           <DrawdownReadingsSection reading={result.drawdown_readings} />
+          <RiskAdjustedReadingsSection reading={result.risk_adjusted_readings} />
+          <OmegaCurveChart metrics={result} />
+          {result.rolling_windows != null && (
+            <MetricCardGroups
+              columns="grid-cols-2 lg:grid-cols-3"
+              groups={[
+                {
+                  title: 'Rolling Window',
+                  cards: [
+                    ...rollingWindowsCards(result.rolling_windows),
+                    ...benchmarkWindowCards(result.benchmark_rolling_windows),
+                  ],
+                },
+              ]}
+            />
+          )}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <WinPeriodsTable metrics={result} />
+            <PeriodExtremesTable metrics={result} />
+          </div>
 
           <BenchmarkSection benchmark={result.benchmark} />
 

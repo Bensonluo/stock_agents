@@ -23,11 +23,14 @@ export function RollingBetaChart({
   points,
   windows = WINDOWS,
   title = 'Rolling Portfolio Beta',
+  subject = '滚动 beta',
 }: {
   points: ReadonlyArray<{ date: string; equity: number; benchmark?: number }>
   /** The windows to draw, shortest first; the two defaults carry pyfolio's legend names. */
   windows?: ReadonlyArray<{ window: number; name: string }>
   title?: string
+  /** What the note names when the shared bars are too few. */
+  subject?: string
 }) {
   const hasBenchmark = points.some((point) => typeof point.benchmark === 'number')
   if (!hasBenchmark) return null
@@ -36,7 +39,7 @@ export function RollingBetaChart({
   if (readings.every((entry) => entry.data.length === 0)) {
     return (
       <p className="text-xs text-muted-foreground">
-        与基准共享的 bar 不足 {windows[0].window} 根,不画滚动 beta
+        与基准共享的 bar 不足 {windows[0].window} 根,不画{subject}
       </p>
     )
   }

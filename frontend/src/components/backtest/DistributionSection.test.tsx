@@ -12,8 +12,13 @@ describe('DistributionSection', () => {
   })
 
   it('states the daily CVaR and the tail ratio', () => {
-    render(<DistributionSection distribution={{ cvar_95_daily: -0.012, tail_ratio: 1.4 }} />)
+    render(
+      <DistributionSection
+        distribution={{ cvar_95_daily: -0.012, tail_ratio: 1.4, var_95_daily: -0.006 }}
+      />,
+    )
     const text = screen.getByRole('region', { name: 'Distribution' }).textContent
+    expect(text).toContain('Daily VaR 95%-0.60%')
     expect(text).toContain('Daily CVaR 95%-1.20%')
     expect(text).toContain('Tail Ratio 95/51.40x')
   })

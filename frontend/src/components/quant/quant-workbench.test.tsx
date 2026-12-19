@@ -882,6 +882,119 @@ describe('Quant Workbench panels', () => {
     expect(note.tagName).toBe('P')
   })
 
+  it('MultiStrategyPanel and WalkForwardPanel say so when the curve is short for a rolling volatility', async () => {
+    const { unmount } = render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    const backtest = await screen.findByText('曲线不足 126 根 bar,不画滚动波动率')
+    expect(backtest.tagName).toBe('P')
+    unmount()
+
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+    const note = await screen.findByText('曲线不足 126 根 bar,不画样本外滚动波动率')
+    expect(note.tagName).toBe('P')
+  })
+
+  it('WalkForwardPanel says so when the out-of-sample curve is short for a rolling beta', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      // stated apart on the wire: the panel lays the path on the curve by date
+      oos_benchmark_equity: [
+        { date: '2024-11-15', equity: 990_000 },
+        { date: '2024-08-22', equity: 1_000_000 },
+      ],
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+    const note = await screen.findByText('与基准共享的 bar 不足 126 根,不画样本外滚动 beta')
+    expect(note.tagName).toBe('P')
+  })
+
+  it('MultiStrategyPanel and WalkForwardPanel state the daily VaR and expected shortfall', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: {
+        ...mockBacktestRes.metrics,
+        var_95_daily: -0.006,
+        cvar_95_daily: -0.011,
+      },
+    })
+    const { unmount } = render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    expect(
+      (await screen.findByText('VaR 95% (Daily)', { exact: true })).nextElementSibling?.textContent,
+    ).toBe('-0.60%')
+    expect(screen.getByText('CVaR 95% (Daily)', { exact: true }).nextElementSibling?.textContent).toBe(
+      '-1.10%',
+    )
+    unmount()
+
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: {
+        ...mockWalkForwardRes.oos_metrics,
+        var_95_daily: -0.006,
+        cvar_95_daily: -0.011,
+      },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+    expect(
+      (await screen.findByText('OOS VaR 95% (Daily)', { exact: true })).nextElementSibling
+        ?.textContent,
+    ).toBe('-0.60%')
+    expect(
+      screen.getByText('OOS CVaR 95% (Daily)', { exact: true }).nextElementSibling?.textContent,
+    ).toBe('-1.10%')
+  })
+
+  it('MultiStrategyPanel and WalkForwardPanel state the benchmark rolling windows', async () => {
+    const benchmarkWindows = {
+      rolling_windows_63: 180,
+      rolling_positive_share_63: 0.54,
+      rolling_windows_252: null,
+      rolling_positive_share_252: null,
+      rolling_extremes: { '63': null, '252': null },
+    }
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      // Stated on their own: an earlier test may have taken the relative readings off the fixture.
+      metrics: {
+        beta: 1.12,
+        alpha_annualized: 0.031,
+        upside_capture: 0.86,
+        downside_capture: 0.62,
+        benchmark_rolling_windows: benchmarkWindows,
+      },
+    })
+    const { unmount } = render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Run Portfolio Backtest' }).pop()!)
+    expect(
+      (await screen.findByText('Benchmark Positive 3M Windows', { exact: true }, { timeout: 8000 }))
+        .nextElementSibling?.textContent,
+    ).toBe('54.0% of 180')
+    expect(screen.queryByText('Benchmark Positive 1Y Windows')).toBeNull()
+    unmount()
+
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: {
+        ...mockWalkForwardRes.oos_metrics,
+        beta: 1.12,
+        alpha_annualized: 0.031,
+        upside_capture: 0.86,
+        downside_capture: 0.62,
+        benchmark_rolling_windows: benchmarkWindows,
+      },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Run Purged Walk-Forward' }).pop()!)
+    expect(
+      (await screen.findByText('OOS Benchmark Positive 3M Windows', { exact: true }, { timeout: 8000 }))
+        .nextElementSibling?.textContent,
+    ).toBe('54.0% of 180')
+  })
+
   it('WalkForwardPanel states the consistency of its folds', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
@@ -916,11 +1029,16 @@ describe('Quant Workbench panels', () => {
       'Sortino',
       'Omega',
       'Kelly Fraction',
+      'Common Sense Ratio',
       'Martin',
       'Min Track Record',
       'Prob. Sharpe > 0',
       'Stability',
       'Tail Ratio 95/5',
+      'VaR 95% (Daily)',
+      'CVaR 95% (Daily)',
+      'Skew',
+      'Kurtosis (excess)',
     ])
     expect(await section('Drawdown')).toEqual(['Max Drawdown', 'Longest Underwater', 'Ulcer Index', 'Recovery Factor', 'Gain-to-Pain (Monthly)'])
   })
@@ -928,7 +1046,7 @@ describe('Quant Workbench panels', () => {
   it('MultiStrategyPanel states the Sharpe ratio with its autocorrelation penalty', async () => {
     mocks.runBacktest.mockResolvedValue({
       ...mockBacktestRes,
-      metrics: { ...mockBacktestRes.metrics, smart_sharpe: 0.84, smart_sortino: 1.1, autocorr_penalty: 1.09 },
+      metrics: { ...mockBacktestRes.metrics, smart_sharpe: 0.84, smart_sortino: 1.1, autocorr_penalty: 1.09, common_sense_ratio: 1.86 },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
@@ -937,13 +1055,14 @@ describe('Quant Workbench panels', () => {
       (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
     expect(await read('Smart Sharpe')).toBe('0.84')
     expect(await read('Smart Sortino')).toBe('1.10')
+    expect(await read('Common Sense Ratio')).toBe('1.86x')
     expect(await read('Autocorr Penalty')).toBe('1.09x')
   })
 
   it('WalkForwardPanel states the out-of-sample Sharpe ratio with its autocorrelation penalty', async () => {
     mocks.runWalkForward.mockResolvedValue({
       ...mockWalkForwardRes,
-      oos_metrics: { ...mockWalkForwardRes.oos_metrics, smart_sharpe: 0.5, smart_sortino: 0.55, autocorr_penalty: 1.2 },
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, smart_sharpe: 0.5, smart_sortino: 0.55, autocorr_penalty: 1.2, common_sense_ratio: 0.9 },
     })
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
@@ -952,6 +1071,7 @@ describe('Quant Workbench panels', () => {
       (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
     expect(await read('OOS Smart Sharpe')).toBe('0.50')
     expect(await read('OOS Smart Sortino')).toBe('0.55')
+    expect(await read('OOS Common Sense Ratio')).toBe('0.90x')
     expect(await read('OOS Autocorr Penalty')).toBe('1.20x')
   })
 
@@ -1085,7 +1205,7 @@ describe('Quant Workbench panels', () => {
           ) ?? []),
         ],
       ].map((el) => el.textContent)
-    expect(labels('Out-of-Sample Performance')).toEqual(['OOS Return', 'OOS Sharpe', 'OOS Stability', 'OOS Tail Ratio 95/5', 'OOS Omega', 'OOS Kelly Fraction', 'IS → OOS Degradation'])
+    expect(labels('Out-of-Sample Performance')).toEqual(['OOS Return', 'OOS Sharpe', 'OOS Stability', 'OOS Tail Ratio 95/5', 'OOS VaR 95% (Daily)', 'OOS CVaR 95% (Daily)', 'OOS Skew', 'OOS Kurtosis (excess)', 'OOS Omega', 'OOS Kelly Fraction', 'OOS Common Sense Ratio', 'IS → OOS Degradation'])
     expect(labels('Out-of-Sample Evidence')).toEqual([
       'OOS Min Track Record',
       'OOS Prob. Sharpe > 0',

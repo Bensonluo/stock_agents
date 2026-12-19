@@ -78,6 +78,7 @@ def walk_forward(
         windows.append(
             {
                 "test_start": str(test.index[0]),
+                "plateau_share": plateau_share(train_results, param_grid),
                 "test_end": str(test.index[-1]),
                 "chosen_params": best_params,
                 "train_score": best_score,
@@ -154,6 +155,8 @@ def _aggregate(
     numeric_returns = [r for r in oos_returns if isinstance(r, int | float)]
     numeric_sharpes = [s for s in oos_sharpes if isinstance(s, int | float)]
 
+    plateaus = [w["plateau_share"] for w in windows if w.get("plateau_share") is not None]
+
     choices_by_key: dict[tuple, int] = {}
     for window in windows:
         key = tuple((name, window["chosen_params"].get(name)) for name in sorted(param_grid))
@@ -179,7 +182,50 @@ def _aggregate(
             {k: worst[k] for k in ("test_start", "test_end", "test_return")} if worst else None
         ),
         "param_stability": round(modal_count / len(windows), 4) if windows else None,
+        "plateau_mean": round(sum(plateaus) / len(plateaus), 4) if plateaus else None,
         "deflated_sharpe": deflated_sharpe_ratio(
             oos_daily_returns, trial_sharpes, n_configurations
         ),
     }
+
+
+# A neighbour scores "near" the winner when it keeps this share of the grid's
+# score range, measured down from the top.
+PLATEAU_BAND = 0.2
+
+
+def plateau_share(
+    train_results: list[dict[str, Any]], param_grid: dict[str, list[Any]]
+) -> float | None:
+    """Pardo's plateau test, read on one fold's train scores.
+
+    The neighbours of the winning configuration are the grid combinations one
+    step up or down in a single parameter. The share is how many of them score
+    within the top ``PLATEAU_BAND`` of the score range the fold's grid spans,
+    so a winner on a broad plateau reads near 1 and a lone peak reads 0. A
+    surface whose scores do not move reads 1. ``None`` when the grid holds no
+    neighbour of the winner (a single value in every parameter or no scores).
+    """
+    scored = [float(r["score"]) for r in train_results if r["score"] is not None]
+    if len(scored) < 2:
+        return None
+    winner = max(train_results, key=lambda r: r["score"] is not None and float(r["score"]))
+    best = max(scored)
+    floor = best - PLATEAU_BAND * (best - min(scored))
+
+    near = 0
+    neighbours = 0
+    for result in train_results:
+        diffs = [
+            name for name in param_grid if result["params"].get(name) != winner["params"].get(name)
+        ]
+        if len(diffs) != 1:
+            continue
+        name = diffs[0]
+        values = param_grid[name]
+        if abs(values.index(result["params"][name]) - values.index(winner["params"][name])) != 1:
+            continue
+        neighbours += 1
+        if result["score"] is not None and float(result["score"]) >= floor:
+            near += 1
+    return near / neighbours if neighbours else None

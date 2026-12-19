@@ -46,11 +46,21 @@ import { readWalkForwardEfficiency, wfeLabel } from '../../lib/walk-forward-effi
 import { PboNote } from './PboNote'
 import { sr0HurdleLabel } from '@/lib/walkforward-readout'
 import { UniverseSelect } from './UniverseSelect'
+import { withOosBenchmark } from '@/lib/oos-benchmark-curve'
+import { RollingBetaChart } from './RollingBetaChart'
 import { RollingSharpeChart } from './RollingSharpeChart'
+import { RollingVolatilityChart } from './RollingVolatilityChart'
 import { monteCarloCards } from './monteCarloCards'
 import { sharpeBandCard } from './sharpeBand'
 import { smartSharpeCards } from './smartSharpe'
-import { kellyCard, omegaCard, tailRatioCard } from './sharpeConfidence'
+import {
+  commonSenseCard,
+  kellyCard,
+  omegaCard,
+  shapeCards,
+  tailRatioCard,
+  tailRiskCards,
+} from './sharpeConfidence'
 import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtNum, fmtPct } from './format'
 
@@ -229,6 +239,10 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
 
   const dsrProb = result?.deflated_sharpe?.dsr
   const wfe = result ? readWalkForwardEfficiency(result) : null
+  // The stitched curve with the benchmark's path laid on, when the run states one
+  const oosPoints = result
+    ? withOosBenchmark(result.oos_equity, result.oos_benchmark_equity)
+    : []
 
   return (
     <div className="space-y-6">
@@ -466,8 +480,11 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   { label: 'OOS Sharpe', value: fmtNum(result.oos_metrics.sharpe, 2) },
                   { label: 'OOS Stability', value: fmtNum(result.oos_metrics.stability, 2) },
                   tailRatioCard(result.oos_metrics.tail_ratio, 'OOS '),
+                  ...tailRiskCards(result.oos_metrics, 'OOS '),
+                  ...shapeCards(result.oos_metrics, 'OOS '),
                   omegaCard(result.oos_metrics.omega_ratio, 'OOS '),
                   kellyCard(result.oos_metrics.kelly_fraction, 'OOS '),
+                  commonSenseCard(result.oos_metrics.common_sense_ratio, 'OOS '),
                   ...sharpeBandCard(result.oos_metrics.sharpe_band, 'OOS '),
                   ...smartSharpeCards(result.oos_metrics, 'OOS '),
                   {
@@ -554,14 +571,24 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
           <Card>
             <CardContent className="p-6 space-y-6">
               <EquityBenchmarkChart
-                data={result.oos_equity}
+                data={oosPoints}
                 title="Stitched Strictly Out-of-Sample Equity"
               />
 
               <RollingSharpeChart
-                points={result.oos_equity}
+                points={oosPoints}
                 title="OOS Rolling Sharpe"
                 subject="样本外滚动夏普比率"
+              />
+              <RollingVolatilityChart
+                points={oosPoints}
+                title="OOS Rolling Volatility"
+                subject="样本外滚动波动率"
+              />
+              <RollingBetaChart
+                points={oosPoints}
+                title="OOS Rolling Beta"
+                subject="样本外滚动 beta"
               />
 
               <OmegaCurveChart metrics={result.oos_metrics} title="OOS Omega Curve" />

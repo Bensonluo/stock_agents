@@ -1,6 +1,7 @@
 import { captureReading, readBenchmarkRelative } from '@/lib/benchmark-relative'
 
 import type { MetricCardGroup } from './MetricCardGroups'
+import { benchmarkWindowCards } from './rollingWindowsCards'
 import { fmtNum, fmtPct } from './format'
 
 /**
@@ -25,6 +26,11 @@ export function benchmarkGroups(
         { label: `${prefix}Downside Capture`, value: captureReading(relative.downsideCapture) },
         { label: `${prefix}Tracking Error`, value: fmtPct(relative.trackingError, 2) },
         { label: `${prefix}Information Ratio`, value: fmtNum(relative.informationRatio, 2) },
+        // How many of the benchmark's own rolling windows made money.
+        ...benchmarkWindowCards(
+          (metrics as Record<string, unknown>).benchmark_rolling_windows,
+          prefix,
+        ),
       ],
     },
   ]

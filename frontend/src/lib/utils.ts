@@ -431,6 +431,17 @@ export interface BacktestResponse {
   sharpe_confidence?: Record<string, unknown> | null
   // The drawdown readings of the run; absent on a response written before it was stated.
   drawdown_readings?: Record<string, unknown> | null
+  risk_adjusted_readings?: Record<string, unknown> | null
+  // The best and the worst calendar period of the run and of its benchmark, and
+  // how many of each length made money; null when the run carries no dates.
+  period_extremes?: Record<string, unknown> | null
+  /** The Omega ratio at each annual threshold, the run's and its benchmark's. */
+  omega_curve?: { run?: unknown; benchmark?: unknown } | null
+  /** How many rolling quarter- and year-length windows made money, and their extremes. */
+  rolling_windows?: Record<string, unknown> | null
+  /** The benchmark's own rolling-window readings; absent when no benchmark was named. */
+  benchmark_rolling_windows?: Record<string, unknown> | null
+  win_periods?: Record<string, unknown> | null
   // The run against the benchmark the request named; null when it named none.
   benchmark?: Record<string, unknown> | null
   // The benchmark's path on the run's dates; null when no benchmark was named or it had no data.
@@ -456,6 +467,8 @@ export interface WalkForwardWindow {
   test_start: string
   test_end: string
   chosen_params: Record<string, number>
+  /** Pardo's plateau test on the fold's train scores; null when the grid holds no neighbour */
+  plateau_share?: number | null
   train_score: number | null
   train_results: Array<{
     params: Record<string, number>
@@ -473,6 +486,8 @@ export interface WalkForwardAggregate {
   losing_windows: number
   worst_window: { test_start: string; test_end: string; test_return: number } | null
   param_stability: number | null
+  /** Mean of the folds' plateau shares; null when no fold states one */
+  plateau_mean?: number | null
   deflated_sharpe: DeflatedSharpe | null
   error?: string
 }

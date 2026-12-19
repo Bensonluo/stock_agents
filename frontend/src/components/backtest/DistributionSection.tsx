@@ -30,6 +30,11 @@ export function DistributionSection({ distribution }: DistributionSectionProps) 
               value: reading.cvar95 === null ? '—' : formatSignedPercent(reading.cvar95, 2),
             },
             { label: 'Tail Ratio 95/5', value: ratio(reading.tailRatio) },
+            {
+              // The loss a day in twenty does not exceed, read off the run's own bars.
+              label: 'Daily VaR 95%',
+              value: reading.var95 === null ? '—' : formatSignedPercent(reading.var95, 2),
+            },
           ],
         },
       ]}

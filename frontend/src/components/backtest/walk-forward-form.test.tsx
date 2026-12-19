@@ -58,3 +58,67 @@ describe('WalkForwardForm input validation', () => {
     expect(runWalkForward).not.toHaveBeenCalled()
   })
 })
+
+describe('WalkForwardForm result', () => {
+  it('states the parameter plateau beside parameter stability and per window', async () => {
+    const dsr = {
+      status: 'ok',
+      dsr: 0.6,
+      sharpe_annualized: 1.2,
+      sr0_annualized: 0.5,
+      n_trials: 6,
+      trial_sharpe_std_annualized: 0.3,
+      oos_bars: 40,
+      skew: 0,
+      kurtosis: 0,
+    }
+    runWalkForward.mockResolvedValue({
+      configs_tested: 6,
+      windows: [
+        {
+          test_start: '2023-01-03',
+          test_end: '2023-04-28',
+          chosen_params: { sma_short: 5, sma_long: 40 },
+          plateau_share: 0.67,
+          train_score: 1.5,
+          train_results: [],
+          test_metrics: { total_return: 0.02 },
+          test_return: 0.02,
+        },
+        {
+          test_start: '2023-05-01',
+          test_end: '2023-08-31',
+          chosen_params: { sma_short: 10, sma_long: 60 },
+          plateau_share: null,
+          train_score: 1.1,
+          train_results: [],
+          test_metrics: { total_return: -0.01 },
+          test_return: -0.01,
+        },
+      ],
+      aggregate: {
+        windows_run: 2,
+        oos_return_mean: 0.005,
+        oos_sharpe_mean: 1.0,
+        losing_windows: 1,
+        worst_window: { test_start: '2023-05-01', test_end: '2023-08-31', test_return: -0.01 },
+        param_stability: 0.5,
+        plateau_mean: 0.67,
+        deflated_sharpe: dsr,
+      },
+    })
+    render(<WalkForwardForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始选参/ }))
+
+    expect(await screen.findByText('参数平台')).toBeInTheDocument()
+    expect(screen.getByText('67.0%')).toBeInTheDocument()
+    const headings = ['测试窗口', '选中参数', '训练分', '平台', 'OOS 收益']
+    const header = screen.getByText('测试窗口').closest('tr')
+    expect(Array.from(header?.querySelectorAll('th') ?? []).map((th) => th.textContent)).toEqual(
+      headings,
+    )
+    const rows = Array.from(screen.getAllByText(/sma_short=/).map((cell) => cell.closest('tr')))
+    expect(rows.map((row) => row?.children[3].textContent)).toEqual(['67%', '—'])
+  })
+})

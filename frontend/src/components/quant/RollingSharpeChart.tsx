@@ -3,6 +3,7 @@
 import {
   CartesianGrid,
   Line,
+  Legend,
   LineChart,
   ReferenceLine,
   ResponsiveContainer,
@@ -19,7 +20,7 @@ export function RollingSharpeChart({
   title = 'Rolling Sharpe',
   subject = '滚动夏普比率',
 }: {
-  points: ReadonlyArray<{ date: string; equity: number }>
+  points: ReadonlyArray<{ date: string; equity: number; benchmark?: number | null }>
   window?: number
   /** The chart's heading, before the window. */
   title?: string
@@ -35,6 +36,7 @@ export function RollingSharpeChart({
     )
   }
   const mean = rolling.reduce((sum, point) => sum + point.sharpe, 0) / rolling.length
+  const hasBenchmark = rolling.some((point) => point.benchmarkSharpe !== undefined)
 
   return (
     <div className="space-y-2">
@@ -57,6 +59,21 @@ export function RollingSharpeChart({
               formatter={(value: number) => [value.toFixed(2), 'Rolling Sharpe']}
             />
             <ReferenceLine y={mean} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" />
+            <ReferenceLine y={0} stroke="hsl(var(--foreground))" strokeWidth={1.5} />
+            {hasBenchmark && <Legend wrapperStyle={{ fontSize: 11 }} iconType="plainline" />}
+            {hasBenchmark && (
+              <Line
+                type="monotone"
+                dataKey="benchmarkSharpe"
+                name="Benchmark Sharpe"
+                stroke="hsl(var(--muted-foreground))"
+                strokeWidth={1.25}
+                strokeDasharray="4 3"
+                dot={false}
+                connectNulls
+                activeDot={{ r: 3 }}
+              />
+            )}
             <Line
               type="monotone"
               dataKey="sharpe"

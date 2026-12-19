@@ -23,7 +23,13 @@ from app.backtest import (
     walk_forward as walk_forward_engine,
 )
 from app.backtest.engine import BacktestResult
-from app.backtest.metrics import TRADE_STAT_KEYS, drawdown_episodes
+from app.backtest.metrics import (
+    TRADE_STAT_KEYS,
+    _rolling_windows,
+    drawdown_episodes,
+    omega_readings,
+    period_readings,
+)
 from app.backtest.null_benchmark import NULL_ITERATIONS
 from app.config import settings
 from app.utils.logging import get_logger
@@ -62,6 +68,7 @@ def _distribution_reading(metrics: dict[str, Any]) -> dict[str, Any]:
     """The shape of the run's bar returns: what a run cannot state reads None."""
     return {
         "cvar_95_daily": metrics.get("cvar_95_daily"),
+        "var_95_daily": metrics.get("var_95_daily"),
         "tail_ratio": metrics.get("tail_ratio"),
     }
 
@@ -86,7 +93,52 @@ def _sharpe_confidence_reading(metrics: dict[str, Any]) -> dict[str, Any]:
         "sharpe_band": metrics.get("sharpe_band"),
         "stability": metrics.get("stability"),
         "sharpe_above_zero_prob": metrics.get("sharpe_above_zero_prob"),
+        # The shape the probability is widened by, stated beside it.
+        "skew": metrics.get("skew"),
+        "kurtosis": metrics.get("kurtosis"),
     }
+
+
+def _period_readings(result: BacktestResult, benchmark_symbol: str | None) -> dict[str, Any]:
+    """The best, the worst and the winning share of the run's calendar periods.
+
+    The metrics already hold the run's own reading; the benchmark's is read
+    again with its curve beside the run's, the way `/quant` states it.
+    """
+    equity = result.equity
+    if equity is None:
+        return {"period_extremes": None, "win_periods": None}
+    # Without a named benchmark the engine's curve is the null strategy's, which
+    # the response does not serve as a benchmark; it is not read as one here.
+    benchmark = None
+    if benchmark_symbol and result.benchmark_equity is not None:
+        benchmark = result.benchmark_equity.dropna()
+    return period_readings(equity, benchmark)
+
+
+def _risk_adjusted_readings(metrics: dict[str, Any]) -> dict[str, Any]:
+    """The Sharpe and Sortino ratios under their autocorrelation penalty, the Omega
+    ratio, the Kelly fraction and the common sense ratio; what a run cannot
+    state reads None."""
+    keys = (
+        "autocorr_penalty",
+        "smart_sharpe",
+        "smart_sortino",
+        "omega_ratio",
+        "kelly_fraction",
+        "common_sense_ratio",
+    )
+    return {key: metrics.get(key) for key in keys}
+
+
+def _omega_curve_reading(result: BacktestResult, benchmark_symbol: str | None) -> dict[str, Any]:
+    """The run's Omega curve, with its benchmark's when a benchmark is named; as `_period_readings`."""
+    if result.equity is None:
+        return {"omega_curve": None}
+    benchmark = None
+    if benchmark_symbol and result.benchmark_equity is not None:
+        benchmark = result.benchmark_equity.dropna()
+    return omega_readings(result.equity, benchmark)
 
 
 def _benchmark_reading(
@@ -227,6 +279,17 @@ class BacktestService:
             "distribution": _distribution_reading(metrics),
             "sharpe_confidence": _sharpe_confidence_reading(metrics),
             "drawdown_readings": _drawdown_readings(metrics),
+            "risk_adjusted_readings": _risk_adjusted_readings(metrics),
+            **_period_readings(result, benchmark_symbol),
+            "omega_curve": _omega_curve_reading(result, benchmark_symbol)["omega_curve"],
+            "rolling_windows": (
+                None if result.equity is None else _rolling_windows(result.equity.dropna())
+            ),
+            "benchmark_rolling_windows": (
+                _rolling_windows(result.benchmark_equity.dropna())
+                if benchmark_symbol and result.benchmark_equity is not None
+                else None
+            ),
             "benchmark": _benchmark_reading(benchmark_symbol, benchmark_data, result),
             "benchmark_equity": (
                 _series_to_points(result.benchmark_equity)

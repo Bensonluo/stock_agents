@@ -2,7 +2,9 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const drawn: Array<{ dataKey: string; lines: unknown[]; reference: unknown }> = vi.hoisted(() => [])
+const drawn: Array<{ dataKey: string; lines: unknown[]; reference: unknown }> = vi.hoisted(
+  () => [],
+)
 
 // Recharts draws into an SVG that jsdom gives no size; the chart is read by
 // the data it hands to Line and ReferenceLine.
@@ -18,11 +20,15 @@ vi.mock('recharts', () => {
     YAxis: () => null,
     CartesianGrid: () => null,
     Tooltip: () => null,
+    Legend: pass,
     ReferenceLine: (props: { y: unknown }) => {
       drawn.push({ dataKey: 'reference', lines: [], reference: props.y })
       return null
     },
-    Line: () => null,
+    Line: (props: { dataKey: string }) => {
+      drawn.push({ dataKey: `line:${props.dataKey}`, lines: [], reference: null })
+      return null
+    },
   }
 })
 
@@ -70,5 +76,41 @@ describe('RollingSharpeChart', () => {
     )
     expect(drawn).toHaveLength(0)
     expect(container.textContent).toContain('126')
+  })
+
+  it('draws the benchmark Sharpe when a window states one and a line at zero', () => {
+    render(
+      <RollingSharpeChart
+        points={[
+          { ...point('2024-01-01', 100), benchmark: 200 },
+          { ...point('2024-01-02', 101), benchmark: 204 },
+          { ...point('2024-01-03', 103.02), benchmark: 208.08 },
+          { ...point('2024-01-04', 106.1106), benchmark: 212.4416 },
+        ]}
+        window={2}
+      />,
+    )
+    expect(drawn.some((entry) => entry.dataKey === 'line:sharpe')).toBe(true)
+    expect(drawn.some((entry) => entry.dataKey === 'line:benchmarkSharpe')).toBe(true)
+    // The mean is drawn first, then zero: the zero line tells a negative stretch from a positive one.
+    const references = drawn.filter((entry) => entry.dataKey === 'reference').map((entry) => entry.reference)
+    // Windows (1 %, 2 %) and (2 %, 3 %): mean of 2.1213 and 3.5355, each times sqrt(252).
+    expect(references[0]).toBeCloseTo(44.8999, 3)
+    expect(references[1]).toBe(0)
+  })
+
+  it('draws no benchmark line when no window states a benchmark Sharpe', () => {
+    render(
+      <RollingSharpeChart
+        points={[
+          { ...point('2024-01-01', 100), benchmark: 100 },
+          { ...point('2024-01-02', 101), benchmark: 100 },
+          { ...point('2024-01-03', 103.02), benchmark: 100 },
+          { ...point('2024-01-04', 106.1106), benchmark: 100 },
+        ]}
+        window={2}
+      />,
+    )
+    expect(drawn.some((entry) => entry.dataKey === 'line:benchmarkSharpe')).toBe(false)
   })
 })

@@ -420,7 +420,7 @@ function WalkForwardResult({ result }: WalkForwardResultProps) {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
           <div className="p-4 bg-muted/50 rounded-lg">
             <div className="text-sm text-muted-foreground">OOS 平均收益/窗</div>
             <div
@@ -450,6 +450,17 @@ function WalkForwardResult({ result }: WalkForwardResultProps) {
             </div>
           </div>
           <div className="p-4 bg-muted/50 rounded-lg">
+            <div className="text-sm text-muted-foreground">参数平台</div>
+            <div className="text-xl font-bold">
+              {aggregate.plateau_mean == null
+                ? '—'
+                : `${(aggregate.plateau_mean * 100).toFixed(1)}%`}
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">
+              选中参数的相邻配置中，训练分留在网格前 20% 的占比 · 各窗口平均
+            </div>
+          </div>
+          <div className="p-4 bg-muted/50 rounded-lg">
             <div className="text-sm text-muted-foreground">最差窗口</div>
             <div
               className={`text-xl font-bold ${aggregate.worst_window && aggregate.worst_window.test_return < 0 ? 'text-red-500' : 'text-green-500'}`}
@@ -470,6 +481,7 @@ function WalkForwardResult({ result }: WalkForwardResultProps) {
                   <th className="py-2 pr-4 font-medium">测试窗口</th>
                   <th className="py-2 pr-4 font-medium">选中参数</th>
                   <th className="py-2 pr-4 font-medium">训练分</th>
+                  <th className="py-2 pr-4 font-medium">平台</th>
                   <th className="py-2 pr-4 font-medium">OOS 收益</th>
                 </tr>
               </thead>
@@ -481,6 +493,9 @@ function WalkForwardResult({ result }: WalkForwardResultProps) {
                     </td>
                     <td className="py-2 pr-4 text-muted-foreground">{formatParams(w.chosen_params)}</td>
                     <td className="py-2 pr-4">{w.train_score === null ? '—' : w.train_score.toFixed(2)}</td>
+                    <td className="py-2 pr-4 text-muted-foreground">
+                      {w.plateau_share == null ? '—' : `${Math.round(w.plateau_share * 100)}%`}
+                    </td>
                     <td
                       className={`py-2 pr-4 font-medium ${w.test_return !== null && w.test_return < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}`}
                     >

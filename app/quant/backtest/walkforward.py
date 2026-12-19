@@ -82,6 +82,9 @@ class PurgedWalkForwardResult:
     candidate_test_sharpes: list[dict[str, float | None]] = field(default_factory=list)
     # The probability of backtest overfitting read off the matrix above.
     pbo: dict[str, Any] | None = None
+    # The benchmark's path over the stitched out-of-sample bars, started at the
+    # initial cash; None when the panel carries no benchmark.
+    oos_benchmark_equity: pd.Series | None = None
     # The median fold ratio of out-of-sample to in-sample return, per bar; None when
     # no fold states one.
     walk_forward_efficiency: dict[str, float | int] | None = None
@@ -290,6 +293,7 @@ def run_purged_walk_forward(
     result = PurgedWalkForwardResult(
         folds=folds_out,
         oos_equity=oos_equity,
+        oos_benchmark_equity=bm_oos,
         oos_returns=oos_returns,
         oos_metrics=oos_metrics,
         trial_sharpes=trial_sharpes,

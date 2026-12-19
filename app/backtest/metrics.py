@@ -42,10 +42,12 @@ def compute_metrics(
     omega = _omega_ratio(returns)
     curve = _omega_curves(returns, benchmark_equity)
     kelly = _kelly_fraction(returns)
+    common_sense = _common_sense_ratio(returns)
     sortino = _sortino(returns)
     max_dd = _max_drawdown(equity)
     calmar = float(cagr / max_dd) if max_dd and max_dd > 0 else None
     cvar_95 = _cvar(returns)
+    var_95 = _var(returns)
     # The Ulcer Index (Peter Martin): the root mean square of the drawdown over
     # the whole run, counted against the running peak, so a fall weighs by its
     # depth and by how many bars it lasted.
@@ -65,6 +67,7 @@ def compute_metrics(
         "omega_ratio": omega,
         "omega_curve": curve,
         "kelly_fraction": kelly,
+        "common_sense_ratio": common_sense,
         "autocorr_penalty": smart["autocorr_penalty"],
         "smart_sharpe": smart["smart_sharpe"],
         "smart_sortino": smart_sortino["smart_sortino"],
@@ -72,6 +75,7 @@ def compute_metrics(
         "max_drawdown": round(max_dd, 6),
         **_underwater(equity),
         "cvar_95_daily": cvar_95,
+        "var_95_daily": var_95,
         "tail_ratio": _tail_ratio(returns),
         "sharpe_band": _sharpe_band(returns),
         "stability": _stability(returns),
@@ -89,6 +93,8 @@ def compute_metrics(
     metrics["min_track_record_bars"] = _min_track_record_bars(returns)
     metrics["track_record_bars"] = int(len(returns))
     metrics.update(_rolling_windows(equity))
+    metrics["benchmark_rolling_windows"] = _benchmark_rolling_windows(benchmark_equity)
+    metrics.update(_return_shape(returns))
     metrics["monte_carlo"] = _monte_carlo(returns)
     metrics.update(_trade_stats(trades or []))
     metrics["time_in_market"] = _time_in_market(trades or [], max(len(equity) - 1, 0))
@@ -180,6 +186,17 @@ def _monte_carlo(returns: pd.Series) -> dict[str, Any] | None:
 
 # Rolling-return windows, in bars: a quarter and a year.
 ROLLING_WINDOW_BARS = (63, 252)
+
+
+def _benchmark_rolling_windows(benchmark_equity: pd.Series | None) -> dict[str, Any] | None:
+    """The rolling-window readings of a run's benchmark, read on its own bars.
+
+    The way a fund factsheet states its rolling-year record beside its index's;
+    a run without a benchmark states `None`.
+    """
+    if benchmark_equity is None:
+        return None
+    return _rolling_windows(benchmark_equity.dropna())
 
 
 def _rolling_windows(equity: pd.Series) -> dict[str, Any]:
@@ -319,6 +336,31 @@ def _win_periods(equity: pd.Series, benchmark: pd.Series | None = None) -> dict[
             row["benchmark"] = None if benchmark is None else _win_share(benchmark, freq)
         reading[length] = row
     return reading
+
+
+def omega_readings(equity: pd.Series, benchmark: pd.Series | None = None) -> dict[str, Any]:
+    """The Omega curve of one curve, for every surface that draws a curve.
+
+    `omega_curve`, the Omega ratio at each annual threshold for the run and,
+    when a curve is given, for its benchmark; `None` when the curve has no return.
+    """
+    equity = equity.dropna()
+    if len(equity) < 2 or float(equity.iloc[0]) <= 0:
+        return {"omega_curve": None}
+    return {"omega_curve": _omega_curves(equity.pct_change().dropna(), benchmark)}
+
+
+def period_readings(equity: pd.Series, benchmark: pd.Series | None = None) -> dict[str, Any]:
+    """The calendar-period readings of one curve, for every surface that draws a curve.
+
+    `period_extremes`, the best and the worst of each period length, and
+    `win_periods`, how many of each made money, read off the same complete
+    periods; each is `None` when the curve has no dates.
+    """
+    return {
+        "period_extremes": _period_extremes(equity, benchmark),
+        "win_periods": _win_periods(equity, benchmark),
+    }
 
 
 def _bar_date(equity: pd.Series, position: int) -> str | None:
@@ -621,9 +663,43 @@ def _sortino(returns: pd.Series) -> float | None:
     return round(float(np.mean(returns)) / deviation * np.sqrt(TRADING_DAYS_PER_YEAR), 6)
 
 
+def _common_sense_ratio(returns: pd.Series) -> float | None:
+    """QuantStats' `common_sense_ratio`: the bar profit factor over the tail ratio.
+
+    The bar profit factor is the run's gaining bars added up over the size of
+    its losing bars added up, read bar by bar and not trade by trade; the tail
+    ratio is `_tail_ratio`'s. One factor reads how the whole run's gains stand
+    against its losses, the other how its largest ones do. `None` when either
+    does not read: under 20 bars, or with no bar gaining or none losing.
+    """
+    if len(returns.dropna()) < 20:
+        return None
+    tail = _tail_ratio(returns)
+    values = returns.dropna().to_numpy(dtype=float)
+    gains = float(values[values > 0].sum())
+    losses = float(-values[values < 0].sum())
+    if tail is None or gains <= 0 or losses <= 0:
+        return None
+    return round(gains / losses * tail, 6)
+
+
 def _max_drawdown(equity: pd.Series) -> float:
     cummax = equity.cummax()
     return float(((cummax - equity) / cummax).max())
+
+
+def _var(returns: pd.Series, level: float = 0.95) -> float | None:
+    """The historical daily Value-at-Risk: the bar return at the 5th percentile.
+
+    The loss a run's worst day in twenty does not exceed, read as QuantStats'
+    `value_at_risk` reads it in its historical form: the empirical cut-off of the
+    tail, not a normal distribution's. The expected shortfall in `_cvar` averages
+    the bars at or beyond this cut-off. `None` under the bars that reading needs.
+    """
+    if len(returns) < MIN_TRACK_RECORD_BARS:
+        return None
+    value = float(np.percentile(returns, (1 - level) * 100))
+    return round(value, 6) if np.isfinite(value) else None
 
 
 def _cvar(returns: pd.Series, level: float = 0.95) -> float | None:
@@ -632,6 +708,31 @@ def _cvar(returns: pd.Series, level: float = 0.95) -> float | None:
     cutoff = float(np.percentile(returns, (1 - level) * 100))
     tail = returns[returns <= cutoff]
     return round(float(np.mean(tail)), 6) if len(tail) else None
+
+
+def _return_shape(returns: pd.Series) -> dict[str, float | None]:
+    """The skewness and the excess kurtosis of a run's bar returns, as QuantStats states them.
+
+    QuantStats' `skew` and `kurtosis`: pandas' adjusted skewness (a longer tail on
+    the losing side reads negative) and its excess kurtosis (0 for a normal
+    distribution, above it heavier tails). Both are `None` under the bars the
+    Sharpe ratio's confidence needs to read a shape, or when the returns do not
+    move. The Sharpe readings are widened by their own, unadjusted moments, which
+    need not equal these two.
+    """
+    skew: float | None = None
+    kurtosis: float | None = None
+    if len(returns) >= MIN_TRACK_RECORD_BARS and float(np.std(returns.to_numpy(dtype=float))) > 0:
+        skew = float(returns.skew())
+        kurtosis = float(returns.kurt())
+        if not np.isfinite(skew):
+            skew = None
+        if not np.isfinite(kurtosis):
+            kurtosis = None
+    return {
+        "skew": None if skew is None else round(skew, 6),
+        "kurtosis": None if kurtosis is None else round(kurtosis, 6),
+    }
 
 
 def _tail_ratio(returns: pd.Series) -> float | None:

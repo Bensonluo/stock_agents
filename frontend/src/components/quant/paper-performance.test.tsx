@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PaperPerformanceResponse } from '@/lib/quant-api'
 
@@ -41,6 +41,7 @@ const samplePerf: PaperPerformanceResponse = {
     calmar: 8.5,
     max_drawdown: 0.0215,
     cvar_95_daily: -0.011,
+    var_95_daily: -0.006,
     win_day_rate: 0.625,
     best_day: 0.016,
     worst_day: -0.009,
@@ -49,11 +50,26 @@ const samplePerf: PaperPerformanceResponse = {
     sharpe_band: { samples: 1000, p5: 0.9, median: 1.8, p95: 2.6 },
     stability: 0.9,
     sharpe_above_zero_prob: 0.995,
+    skew: -0.42,
+    kurtosis: 3.1,
+    risk_adjusted: { autocorr_penalty: 1.05, smart_sharpe: 0.84, smart_sortino: 1.1, omega_ratio: 1.37, kelly_fraction: 0.37, common_sense_ratio: 1.86 },
+    omega_curve: { run: [[0, 1.4], [0.025, 1.1]], benchmark: null },
+    rolling_windows: {
+      rolling_windows_63: 200,
+      rolling_positive_share_63: 0.61,
+      rolling_windows_252: null,
+      rolling_positive_share_252: null,
+      rolling_extremes: {
+        '63': { best: 0.1205, best_end: '2024-06-28', worst: -0.0801, worst_end: '2024-08-30' },
+        '252': null,
+      },
+    },
     longest_underwater_bars: 12,
     ulcer_index: 0.0312,
     martin_ratio: null,
     recovery_factor: 1.95,
     gain_to_pain_ratio: 1.37,
+    win_periods: { D: { wins: 10, periods: 16, benchmark: null } },
   },
   benchmark_comparison: {
     status: 'ok',
@@ -79,6 +95,13 @@ const samplePerf: PaperPerformanceResponse = {
     batting_average: 0.583,
     benchmark_max_drawdown: 0.038,
     drawdown_reduction: 0.0165,
+    benchmark_rolling_windows: {
+      rolling_windows_63: 180,
+      rolling_positive_share_63: 0.54,
+      rolling_windows_252: null,
+      rolling_positive_share_252: null,
+      rolling_extremes: { '63': null, '252': null },
+    },
   },
   pnl_bridge: {
     initial_cash: 1000000,
@@ -205,8 +228,12 @@ describe('PaperPerformanceCard', () => {
     const region = await screen.findByRole('region', { name: /夏普比率的把握/ })
     expect(region.textContent).toContain('Sharpe 95% Band0.90 – 2.60')
     expect(region.textContent).toContain('Prob. Sharpe > 099.5%')
+    expect(region.textContent).toContain('Skew-0.42')
+    expect(region.textContent).toContain('Kurtosis (excess)3.10')
     expect(region.textContent).toContain('Stability0.90')
     expect(region.textContent).toContain('Tail Ratio 95/51.37x')
+    expect(region.textContent).toContain('VaR 95% (Daily)-0.60%')
+    expect(region.textContent).toContain('CVaR 95% (Daily)-1.10%')
   })
 
   it('shows no Sharpe confidence section when the account states none', async () => {
@@ -217,6 +244,78 @@ describe('PaperPerformanceCard', () => {
 
     await screen.findByText('Benchmark: ^GSPC')
     expect(screen.queryByRole('region', { name: /夏普比率的把握/ })).toBeNull()
+  })
+
+  it('states the winning periods of the account curve', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    const table = await screen.findByRole('table', { name: 'Winning Period' })
+    expect(within(table).getAllByRole('row')[1].textContent).toBe('Day62.5% (10 of 16)')
+  })
+
+  it('states the risk-adjusted readings of the account curve', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    const region = await screen.findByRole('region', { name: /风险调整读数/ })
+    expect(region.textContent).toContain('Autocorr Penalty1.05x')
+    expect(region.textContent).toContain('Smart Sharpe0.84')
+    expect(region.textContent).toContain('Smart Sortino1.10')
+    expect(region.textContent).toContain('Omega1.37x')
+    expect(region.textContent).toContain('Kelly Fraction37.0%')
+    expect(region.textContent).toContain('Common Sense Ratio1.86x')
+  })
+
+  it('states the rolling windows of the account curve', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    const region = await screen.findByRole('region', { name: /滚动窗口 · 账户曲线/ })
+    expect(region.textContent).toContain('Positive 3M Windows61.0% of 200')
+    expect(region.textContent).toContain('Best 3M Window+12.05% (2024-06-28)')
+    expect(region.textContent).not.toContain('Positive 1Y Windows')
+  })
+
+  it('states the rolling windows of the benchmark beside the account curve', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    const region = (await screen.findAllByRole('region', { name: /滚动窗口/ })).pop()!
+    expect(region.textContent).toContain('Benchmark Positive 3M Windows54.0% of 180')
+    expect(region.textContent).not.toContain('Benchmark Positive 1Y Windows')
+  })
+
+  it('shows no benchmark rolling-window group when the account states none', async () => {
+    const { benchmark_comparison, ...rest } = samplePerf
+    mocks.getAccountPerformance.mockResolvedValue({
+      ...rest,
+      benchmark_comparison: { ...benchmark_comparison, benchmark_rolling_windows: null },
+    })
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    await screen.findByRole('region', { name: /滚动窗口 · 账户曲线/ })
+    expect(screen.queryByRole('region', { name: /滚动窗口 · 基准曲线/ })).toBeNull()
+  })
+
+  it('draws the Omega curve of the account curve and says so when there is none', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+    const heading = await screen.findByRole('heading', { name: 'Omega Curve · 账户曲线' })
+    expect(heading.parentElement?.textContent).not.toContain('基准')
+    cleanup()
+
+    const { portfolio_metrics, ...rest } = samplePerf
+    const { omega_curve, ...metrics } = portfolio_metrics
+    mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+    await screen.findByText('Benchmark: ^GSPC')
+    expect(screen.queryByRole('heading', { name: 'Omega Curve · 账户曲线' })).toBeNull()
+  })
+
+  it('shows no risk-adjusted section when the account states none', async () => {
+    const { portfolio_metrics, ...rest } = samplePerf
+    const { risk_adjusted, ...metrics } = portfolio_metrics
+    mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    await screen.findByText('Benchmark: ^GSPC')
+    expect(screen.queryByRole('region', { name: /风险调整读数/ })).toBeNull()
   })
 
   it('states the drawdown readings of the account curve', async () => {
@@ -257,6 +356,7 @@ describe('PaperPerformanceCard', () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
     await screen.findByText('曲线不足 126 根 bar,不画滚动夏普比率')
+    expect(screen.getByText('曲线不足 126 根 bar,不画滚动波动率').tagName).toBe('P')
     expect(screen.queryByRole('region', { name: /打乱顺序模拟/ })).toBeNull()
   })
 
@@ -265,6 +365,12 @@ describe('PaperPerformanceCard', () => {
     expect(
       (await screen.findByText('曲线不足 126 根 bar,不画滚动夏普比率')).tagName,
     ).toBe('P')
+  })
+
+  it('says so when the account curve is short for a rolling beta against the benchmark', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+    const note = await screen.findByText('与基准共享的 bar 不足 126 根,不画账户曲线的滚动 beta')
+    expect(note.tagName).toBe('P')
   })
 
   it('refetches with the selected benchmark override when the operator switches benchmarks', async () => {

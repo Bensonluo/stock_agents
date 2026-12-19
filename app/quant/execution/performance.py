@@ -29,7 +29,13 @@ import numpy as np
 import pandas as pd
 
 from app.analysis.risk.engine import calculate_beta
-from app.backtest.metrics import TRADING_DAYS_PER_YEAR, compute_metrics
+from app.backtest.metrics import (
+    TRADING_DAYS_PER_YEAR,
+    _rolling_windows,
+    compute_metrics,
+    omega_readings,
+    period_readings,
+)
 from app.quant.backtest.attribution import compute_cost_attribution
 from app.quant.data.loader import universe_benchmark
 from app.quant.execution.mandate import PaperMandate
@@ -160,6 +166,7 @@ def _compute_portfolio_metrics(
         "calmar": None,
         "max_drawdown": round(float(account.drawdown), 6),
         "cvar_95_daily": None,
+        "var_95_daily": None,
         "win_day_rate": None,
         "best_day": None,
         "worst_day": None,
@@ -168,6 +175,13 @@ def _compute_portfolio_metrics(
         "sharpe_band": None,
         "stability": None,
         "sharpe_above_zero_prob": None,
+        "skew": None,
+        "kurtosis": None,
+        "risk_adjusted": None,
+        "omega_curve": None,
+        "rolling_windows": None,
+        "period_extremes": None,
+        "win_periods": None,
         "longest_underwater_bars": None,
         "ending_underwater_bars": None,
         "ulcer_index": None,
@@ -217,6 +231,7 @@ def _compute_portfolio_metrics(
             "calmar": calmar,
             "max_drawdown": round(max_dd, 6),
             "cvar_95_daily": daily_stats.get("cvar_95_daily"),
+            "var_95_daily": daily_stats.get("var_95_daily"),
             "win_day_rate": (round(float((returns > 0.0).mean()), 4) if len(returns) > 0 else None),
             "best_day": round(float(returns.max()), 6) if len(returns) > 0 else None,
             "worst_day": round(float(returns.min()), 6) if len(returns) > 0 else None,
@@ -227,6 +242,21 @@ def _compute_portfolio_metrics(
             "sharpe_band": daily_stats.get("sharpe_band"),
             "stability": daily_stats.get("stability"),
             "sharpe_above_zero_prob": daily_stats.get("sharpe_above_zero_prob"),
+            "skew": daily_stats.get("skew"),
+            "kurtosis": daily_stats.get("kurtosis"),
+            # The Sharpe and Sortino ratios under their autocorrelation penalty, the Omega
+            # ratio and the Kelly fraction, as the backtests group them.
+            "risk_adjusted": {
+                key: daily_stats.get(key)
+                for key in (
+                    "autocorr_penalty",
+                    "smart_sharpe",
+                    "smart_sortino",
+                    "omega_ratio",
+                    "kelly_fraction",
+                    "common_sense_ratio",
+                )
+            },
             # The drawdown readings of the account's own curve. The Martin ratio is read
             # off the cagr stated above, so it follows the pace the account was marked at.
             "longest_underwater_bars": daily_stats.get("longest_underwater_bars"),
@@ -237,6 +267,9 @@ def _compute_portfolio_metrics(
                 if cagr is not None and ulcer is not None and ulcer > 0
                 else None
             ),
+            **period_readings(equities),
+            **omega_readings(equities),
+            "rolling_windows": _rolling_windows(equities.dropna()),
             "recovery_factor": daily_stats.get("recovery_factor"),
             "gain_to_pain_ratio": daily_stats.get("gain_to_pain_ratio"),
         }
@@ -277,6 +310,7 @@ def _compute_benchmark_comparison(
         "batting_average": None,
         "benchmark_max_drawdown": None,
         "drawdown_reduction": None,
+        "benchmark_rolling_windows": None,
     }
 
     nav_by_date = {row["as_of"]: float(row["equity"]) for row in ordered_nav}
@@ -419,6 +453,11 @@ def _compute_benchmark_comparison(
         "batting_average": batting_avg,
         "benchmark_max_drawdown": round(bm_mdd, 6),
         "drawdown_reduction": round(bm_mdd - port_mdd, 6),
+        # Read on the benchmark's own closes over the account's dates, the way the
+        # chart draws its line.
+        "benchmark_rolling_windows": _rolling_windows(
+            pd.Series(bm_vals, index=pd.to_datetime(common_dates))
+        ),
     }
     return comparison, curve
 

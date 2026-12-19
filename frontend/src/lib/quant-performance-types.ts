@@ -27,9 +27,22 @@ export interface PaperPortfolioMetrics {
   monte_carlo?: Record<string, unknown> | null
   // How firmly the account's Sharpe ratio is read; null under 20 bars, absent on a response written before it was stated.
   tail_ratio?: number | null
+  /** The bar return at the 5th percentile of the account curve's bars; absent on an older response. */
+  var_95_daily?: number | null
   sharpe_band?: Record<string, unknown> | null
   stability?: number | null
   sharpe_above_zero_prob?: number | null
+  /** The skew and the excess kurtosis of the account curve's bar returns; null when it states none. */
+  skew?: number | null
+  kurtosis?: number | null
+  // The Sharpe and Sortino ratios under their autocorrelation penalty, the Omega ratio and the
+  // Kelly fraction of the account's own curve; each reads null when the curve is too short to
+  // state it, absent on a response written before it was stated.
+  risk_adjusted?: Record<string, unknown> | null
+  /** The Omega ratio at each annual threshold, the account curve's. */
+  omega_curve?: { run?: unknown; benchmark?: unknown } | null
+  /** How many rolling quarter- and year-length windows of the account curve made money, and their extremes. */
+  rolling_windows?: Record<string, unknown> | null
   // The drawdown readings of the account's own curve; null under 2 marks or when the curve cannot state one, absent on a response written before it was stated.
   longest_underwater_bars?: number | null
   ending_underwater_bars?: number | null
@@ -37,6 +50,10 @@ export interface PaperPortfolioMetrics {
   martin_ratio?: number | null
   recovery_factor?: number | null
   gain_to_pain_ratio?: number | null
+  // The best and the worst calendar period of the account's curve and how many of
+  // each length made money; null under two marks, absent on an older response.
+  period_extremes?: Record<string, unknown> | null
+  win_periods?: Record<string, unknown> | null
 }
 
 export interface PaperBenchmarkComparison {
@@ -63,6 +80,8 @@ export interface PaperBenchmarkComparison {
   batting_average: number | null
   benchmark_max_drawdown: number | null
   drawdown_reduction: number | null
+  // The benchmark's own rolling-window readings over the account's dates; None without a benchmark.
+  benchmark_rolling_windows?: Record<string, unknown> | null
 }
 
 export interface PaperPnlBridge {

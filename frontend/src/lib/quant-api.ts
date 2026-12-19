@@ -420,6 +420,9 @@ export interface WalkForwardResponse {
   data_meta: QuantDataMeta
   folds: WalkForwardFold[]
   oos_equity: Array<{ date: string; equity: number; return: number }>
+  // The benchmark's path over the same bars, started at the initial cash; null when the panel
+  // carries none. Absent on an older response.
+  oos_benchmark_equity?: Array<{ date: string; equity: number }> | null
   oos_metrics: Record<string, number | null>
   oos_drawdown_episodes?: DrawdownEpisode[] | null
   configs_tested: number

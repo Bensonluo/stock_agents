@@ -37,9 +37,16 @@ import { PeriodReturnTable } from './PeriodReturnTable'
 import { RollingBetaChart } from './RollingBetaChart'
 import { monteCarloCards } from './monteCarloCards'
 import { sharpeBandCard } from './sharpeBand'
-import { kellyCard, omegaCard } from './sharpeConfidence'
+import {
+  commonSenseCard,
+  kellyCard,
+  omegaCard,
+  shapeCards,
+  tailRiskCards,
+} from './sharpeConfidence'
 import { smartSharpeCards } from './smartSharpe'
 import { RollingSharpeChart } from './RollingSharpeChart'
+import { RollingVolatilityChart } from './RollingVolatilityChart'
 import { RebalanceNeighboursNote } from './RebalanceNeighboursNote'
 import { SleeveSignalNote } from './SleeveSignalNote'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
@@ -514,6 +521,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   { label: 'Sortino', value: fmtNum(result.metrics.sortino, 2) },
                   omegaCard(result.metrics.omega_ratio),
                   kellyCard(result.metrics.kelly_fraction),
+                  commonSenseCard(result.metrics.common_sense_ratio),
                   // The 5th to the 95th percentile of the Sharpe read over resamples of the run.
                   ...sharpeBandCard(result.metrics.sharpe_band),
                   ...smartSharpeCards(result.metrics),
@@ -529,6 +537,10 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                     label: 'Tail Ratio 95/5',
                     value: result.metrics.tail_ratio != null ? `${result.metrics.tail_ratio.toFixed(2)}x` : '—',
                   },
+                  // The daily VaR beside the expected shortfall of the same tail.
+                  ...tailRiskCards(result.metrics),
+                  // The shape behind the Sharpe readings: skew and excess kurtosis.
+                  ...shapeCards(result.metrics),
                 ],
               },
               {
@@ -572,6 +584,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               <EquityBenchmarkChart data={result.equity_curve} />
               <DrawdownChart data={result.equity_curve} />
               <RollingSharpeChart points={result.equity_curve} />
+              <RollingVolatilityChart points={result.equity_curve} />
               <RollingBetaChart points={result.equity_curve} />
               <PeriodReturnTable points={result.equity_curve} />
               <WinPeriodsTable metrics={result.metrics} />

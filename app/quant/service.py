@@ -672,6 +672,16 @@ def _order_rules(bt_cfg: PortfolioBacktestConfig) -> dict[str, Any]:
     }
 
 
+def _benchmark_points(path: pd.Series | None) -> list[dict[str, Any]] | None:
+    """A benchmark path as date-and-equity points, the shape ``oos_equity`` takes."""
+    if path is None:
+        return None
+    return [
+        {"date": dt.strftime("%Y-%m-%d"), "equity": round(float(path.loc[dt]), 2)}
+        for dt in path.index
+    ]
+
+
 def run_walkforward_on_panel(
     panel: MarketPanel,
     *,
@@ -747,6 +757,7 @@ def run_walkforward_on_panel(
             "oos_equity": oos_points,
             "oos_metrics": res.oos_metrics,
             "oos_drawdown_episodes": drawdown_episodes(res.oos_equity),
+            "oos_benchmark_equity": _benchmark_points(res.oos_benchmark_equity),
             "configs_tested": res.configs_tested,
             "trial_sharpes": res.trial_sharpes,
             "deflated_sharpe": res.deflated_sharpe,

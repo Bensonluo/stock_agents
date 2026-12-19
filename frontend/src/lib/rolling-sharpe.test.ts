@@ -46,4 +46,24 @@ describe('buildRollingSharpe', () => {
     const broken = [...equity([100, 101, 103.02, 106.1106]), { date: '2024-01-05', equity: Number.NaN }]
     expect(buildRollingSharpe(broken, 2)).toHaveLength(2)
   })
+
+  it('reads the benchmark on the same windows when the curve carries one', () => {
+    // A benchmark that makes the same returns reads the same Sharpe.
+    const base = [100, 101, 103.02, 106.1106]
+    const points = base.map((equity, i) => ({
+      date: `2024-01-0${i + 1}`,
+      equity,
+      benchmark: equity * 2,
+    }))
+    const read = buildRollingSharpe(points, 2)
+    expect(read.map((point) => point.benchmarkSharpe)).toEqual(read.map((point) => point.sharpe))
+
+    // A benchmark that does not move has no Sharpe; the run's reading stands alone.
+    const flat = buildRollingSharpe(
+      base.map((equity, i) => ({ date: `2024-01-0${i + 1}`, equity, benchmark: 100 })),
+      2,
+    )
+    expect(flat.map((point) => point.sharpe).length).toBe(2)
+    expect(flat.every((point) => point.benchmarkSharpe === undefined)).toBe(true)
+  })
 })
