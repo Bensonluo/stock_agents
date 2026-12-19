@@ -16,6 +16,7 @@ import {
   formatSignedPercent,
   formatStat,
   relativeTime,
+  axisDay,
 } from '@/lib/format'
 
 describe('formatNumber', () => {
@@ -197,5 +198,19 @@ describe('relativeTime', () => {
     expect(relativeTime(null)).toBeNull()
     expect(relativeTime('')).toBeNull()
     expect(relativeTime('not-a-date')).toBeNull()
+  })
+})
+
+describe('axisDay', () => {
+  it('leaves out the time and the zone of a timestamp', () => {
+    expect(axisDay('2022-03-04 00:00:00-05:00')).toBe('2022-03-04')
+    expect(axisDay('2024-01-02T00:00:00Z')).toBe('2024-01-02')
+    expect(axisDay('2024-01-02T16:00:00.000000+08:00')).toBe('2024-01-02')
+  })
+
+  it('keeps a label that is already a day, or is not a timestamp, as it is', () => {
+    expect(axisDay('2024-01')).toBe('2024-01')
+    expect(axisDay('2024')).toBe('2024')
+    expect(axisDay('Jan')).toBe('Jan')
   })
 })

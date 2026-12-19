@@ -10,28 +10,44 @@ import {
   Tooltip,
   ResponsiveContainer,
   ReferenceLine,
+  Legend,
 } from 'recharts'
+import { mergeBenchmarkCurve } from '@/lib/backtest-benchmark-curve'
+import { axisDay } from '@/lib/format'
 
 interface BacktestChartProps {
   data: Array<{ date: string; value: number }>
   initialCash: number
+  /** The benchmark the request named; its path is drawn beside the equity when it has one. */
+  benchmarkSymbol?: string | null
+  benchmark?: Array<{ date: string; value: number }> | null
 }
 
-export function BacktestChart({ data, initialCash }: BacktestChartProps) {
-  const maxValue = Math.max(...data.map(d => d.value))
-  const minValue = Math.min(...data.map(d => d.value))
+export function BacktestChart({
+  data,
+  initialCash,
+  benchmarkSymbol = null,
+  benchmark = null,
+}: BacktestChartProps) {
+  const rows = mergeBenchmarkCurve(data, benchmark)
+  const hasBenchmark = rows.some((d) => typeof d.benchmark === 'number')
+  const benchmarkName = `Benchmark (${benchmarkSymbol})`
+  const values = [...rows.map((d) => d.value), ...rows.map((d) => d.benchmark ?? d.value)]
+  const maxValue = Math.max(...values)
+  const minValue = Math.min(...values)
 
   return (
     <Card>
       <CardContent className="p-6">
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
+            <LineChart data={rows} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
                 dataKey="date"
                 className="text-xs"
                 minTickGap={32}
+                tickFormatter={axisDay}
               />
               <YAxis
                 domain={[minValue * 0.95, maxValue * 1.05]}
@@ -45,8 +61,14 @@ export function BacktestChart({ data, initialCash }: BacktestChartProps) {
                   borderRadius: '0.5rem',
                 }}
                 labelFormatter={(label) => String(label)}
-                formatter={(value: number) => [`$${value.toFixed(2)}`, 'Portfolio Value']}
+                formatter={(value: number, name: string) => [`$${value.toFixed(2)}`, name]}
               />
+              {hasBenchmark && (
+                <Legend
+                  wrapperStyle={{ fontSize: '12px' }}
+                  formatter={(value: string) => <span className="text-foreground">{value}</span>}
+                />
+              )}
               <ReferenceLine
                 y={initialCash}
                 stroke="hsl(var(--muted-foreground))"
@@ -56,11 +78,25 @@ export function BacktestChart({ data, initialCash }: BacktestChartProps) {
               <Line
                 type="monotone"
                 dataKey="value"
+                name="Portfolio"
                 stroke="hsl(var(--primary))"
                 strokeWidth={2}
                 dot={false}
                 activeDot={{ r: 6 }}
               />
+              {hasBenchmark && (
+                <Line
+                  type="monotone"
+                  dataKey="benchmark"
+                  name={benchmarkName}
+                  stroke="hsl(var(--muted-foreground))"
+                  strokeDasharray="4 4"
+                  strokeWidth={2}
+                  dot={false}
+                  activeDot={{ r: 5 }}
+                  connectNulls
+                />
+              )}
             </LineChart>
           </ResponsiveContainer>
         </div>

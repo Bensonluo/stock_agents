@@ -77,3 +77,11 @@ export function relativeTime(iso: string | null): string | null {
   if (minutes < 60) return `${minutes} 分钟前`
   return `${Math.floor(minutes / 60)} 小时前`
 }
+
+// A chart axis label for a point in time: the day, without the time or the
+// zone a route states it with ("2022-03-04 00:00:00-05:00" is each bar of the
+// single-symbol backtest). A label that is not a timestamp passes as it is.
+export function axisDay(value: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2})[T ]/.exec(value)
+  return match ? match[1] : value
+}

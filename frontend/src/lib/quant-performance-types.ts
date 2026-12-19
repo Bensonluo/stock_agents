@@ -23,6 +23,20 @@ export interface PaperPortfolioMetrics {
   win_day_rate: number | null
   best_day: number | null
   worst_day: number | null
+  // The account's own returns re-ordered into shuffled paths; null under 20 bars, absent on a response written before it was stated.
+  monte_carlo?: Record<string, unknown> | null
+  // How firmly the account's Sharpe ratio is read; null under 20 bars, absent on a response written before it was stated.
+  tail_ratio?: number | null
+  sharpe_band?: Record<string, unknown> | null
+  stability?: number | null
+  sharpe_above_zero_prob?: number | null
+  // The drawdown readings of the account's own curve; null under 2 marks or when the curve cannot state one, absent on a response written before it was stated.
+  longest_underwater_bars?: number | null
+  ending_underwater_bars?: number | null
+  ulcer_index?: number | null
+  martin_ratio?: number | null
+  recovery_factor?: number | null
+  gain_to_pain_ratio?: number | null
 }
 
 export interface PaperBenchmarkComparison {

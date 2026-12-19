@@ -163,6 +163,17 @@ def _compute_portfolio_metrics(
         "win_day_rate": None,
         "best_day": None,
         "worst_day": None,
+        "monte_carlo": None,
+        "tail_ratio": None,
+        "sharpe_band": None,
+        "stability": None,
+        "sharpe_above_zero_prob": None,
+        "longest_underwater_bars": None,
+        "ending_underwater_bars": None,
+        "ulcer_index": None,
+        "martin_ratio": None,
+        "recovery_factor": None,
+        "gain_to_pain_ratio": None,
     }
     if len(ordered_nav) < 2:
         return base
@@ -184,6 +195,7 @@ def _compute_portfolio_metrics(
     sharpe = daily_stats.get("sharpe")
     sortino = daily_stats.get("sortino")
     calmar = daily_stats.get("calmar")
+    ulcer = daily_stats.get("ulcer_index")
 
     if abs(periods_per_year - TRADING_DAYS_PER_YEAR) > 0.5:
         scale = math.sqrt(periods_per_year / float(TRADING_DAYS_PER_YEAR))
@@ -208,6 +220,25 @@ def _compute_portfolio_metrics(
             "win_day_rate": (round(float((returns > 0.0).mean()), 4) if len(returns) > 0 else None),
             "best_day": round(float(returns.max()), 6) if len(returns) > 0 else None,
             "worst_day": round(float(returns.min()), 6) if len(returns) > 0 else None,
+            # The run's own returns re-ordered into shuffled paths, as the backtests state it.
+            "monte_carlo": daily_stats.get("monte_carlo"),
+            # How firmly the account's Sharpe ratio is read over so few bars.
+            "tail_ratio": daily_stats.get("tail_ratio"),
+            "sharpe_band": daily_stats.get("sharpe_band"),
+            "stability": daily_stats.get("stability"),
+            "sharpe_above_zero_prob": daily_stats.get("sharpe_above_zero_prob"),
+            # The drawdown readings of the account's own curve. The Martin ratio is read
+            # off the cagr stated above, so it follows the pace the account was marked at.
+            "longest_underwater_bars": daily_stats.get("longest_underwater_bars"),
+            "ending_underwater_bars": daily_stats.get("ending_underwater_bars"),
+            "ulcer_index": ulcer,
+            "martin_ratio": (
+                round(float(cagr) / float(ulcer), 6)
+                if cagr is not None and ulcer is not None and ulcer > 0
+                else None
+            ),
+            "recovery_factor": daily_stats.get("recovery_factor"),
+            "gain_to_pain_ratio": daily_stats.get("gain_to_pain_ratio"),
         }
     )
     return base

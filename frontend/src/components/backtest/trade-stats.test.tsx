@@ -25,16 +25,25 @@ describe('TradeStatsTable', () => {
           largest_win: 30,
           largest_loss: -30,
           avg_bars_held: 4.4,
+          time_in_market: 0.62,
+          sqn: 2.6,
+          sqn_trades: 30,
+          max_win_streak: 4,
+          max_loss_streak: 2,
           buy_hold_return: 0.05,
           excess_vs_buy_hold: -0.02,
         }}
       />,
     )
     const table = screen.getByRole('table', { name: 'TradeStats' })
-    expect(table.querySelectorAll('tbody tr').length).toBe(11)
+    expect(table.querySelectorAll('tbody tr').length).toBe(15)
+    expect(table.textContent).toContain('最长连续盈利4 笔')
+    expect(table.textContent).toContain('2.60')
+    expect(table.textContent).not.toContain('样本')
     expect(table.textContent).toContain('交易分析')
     expect(table.textContent).toContain('已扣除买卖两侧的成交费用')
     expect(table.textContent).toContain('未扣费用')
+    expect(table.querySelector('tbody')?.textContent).toContain('在场时间62.0%')
     expect(table.querySelector('tbody')?.textContent).toContain('盈利 / 亏损次数2 / 1')
     expect(table.querySelector('tbody')?.textContent).toContain('相对买入持有-2.00%')
   })

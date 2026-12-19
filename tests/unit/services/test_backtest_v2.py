@@ -72,6 +72,29 @@ class TestRunBacktestV2:
         assert result["metrics"]["excess_vs_benchmark"] == pytest.approx(0.0, abs=1e-9)
 
     @pytest.mark.asyncio
+    async def test_legacy_result_states_the_shuffled_return_reading(
+        self, service: BacktestService
+    ) -> None:
+        result = await service.run_backtest(
+            symbol="AAPL",
+            strategy="buy_and_hold",
+            start_date="2024-01-01",
+            end_date="2025-12-31",
+        )
+
+        reading = result["monte_carlo"]
+        assert reading is not None
+        assert reading["sims"] == 1000
+        assert 0 <= reading["max_drawdown_median"] <= reading["max_drawdown_p95"]
+        assert 1 / 1000 <= reading["run_max_drawdown_share"] <= 1.0
+        assert result["distribution"]["tail_ratio"] is not None
+        assert result["distribution"]["cvar_95_daily"] is not None
+        confidence = result["sharpe_confidence"]
+        assert confidence["sharpe_band"]["p5"] <= confidence["sharpe_band"]["p95"]
+        assert confidence["sharpe_above_zero_prob"] == pytest.approx(0.5, abs=0.5)
+        assert confidence["stability"] is not None
+
+    @pytest.mark.asyncio
     async def test_unknown_market_preset_rejected(self, service: BacktestService) -> None:
         with pytest.raises(ValueError, match="Unknown market preset"):
             await service.run_backtest_v2(
@@ -418,3 +441,119 @@ class TestLegacyRouteKeepsTheDrawdowns:
         assert body["drawdown_episodes"] == [episode]
         # The fills were always computed and never sent; the page pairs them into trades.
         assert body["trades"] == [{"action": "buy", "date": "2024-07-26 00:00:00", "price": 79.1}]
+
+
+class TestLegacyBenchmark:
+    @pytest.mark.asyncio
+    async def test_a_named_benchmark_states_its_return_and_the_run_against_it(
+        self, service: BacktestService
+    ) -> None:
+        result = await service.run_backtest(
+            symbol="AAPL",
+            strategy="buy_and_hold",
+            start_date="2024-01-01",
+            end_date="2025-12-31",
+            benchmark_symbol="^GSPC",
+        )
+
+        benchmark = result["benchmark"]
+        assert benchmark["symbol"] == "^GSPC"
+        assert benchmark["unavailable"] is False
+        # The same bars and the same rule: the run sits on its benchmark.
+        assert benchmark["total_return"] == pytest.approx(
+            result["total_return_pct"] / 100, abs=1e-6
+        )
+        assert benchmark["excess"] == pytest.approx(0.0, abs=1e-6)
+        assert set(benchmark) == {
+            "symbol",
+            "unavailable",
+            "total_return",
+            "excess",
+            "beta",
+            "alpha_annualized",
+            "upside_capture",
+            "downside_capture",
+            "tracking_error",
+            "information_ratio",
+        }
+        # The benchmark's own path, as points on the run's dates, to draw beside the equity.
+        curve = result["benchmark_equity"]
+        assert [p["date"] for p in curve] == [p["date"] for p in result["equity"]]
+        assert curve[0]["value"] == pytest.approx(result["initial_cash"])
+        assert curve[-1]["value"] == pytest.approx(
+            result["initial_cash"] * (1 + benchmark["total_return"]), rel=1e-5
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_run_without_a_benchmark_states_none(self, service: BacktestService) -> None:
+        result = await service.run_backtest(
+            symbol="AAPL",
+            strategy="buy_and_hold",
+            start_date="2024-01-01",
+            end_date="2025-12-31",
+        )
+        assert result["benchmark"] is None
+        assert result["benchmark_equity"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_benchmark_without_bars_is_said_so(self, monkeypatch) -> None:
+        svc = BacktestService()
+
+        async def fake_fetch(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+            return _ohlc() if symbol == "AAPL" else pd.DataFrame()
+
+        monkeypatch.setattr(svc, "_fetch_data", fake_fetch)
+        result = await svc.run_backtest(
+            symbol="AAPL",
+            strategy="buy_and_hold",
+            start_date="2024-01-01",
+            end_date="2025-12-31",
+            benchmark_symbol="^GSPC",
+        )
+        assert result["benchmark"] == {"symbol": "^GSPC", "unavailable": True}
+        assert result["total_return_pct"] > 0  # the run itself still answers
+        assert result["benchmark_equity"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_benchmark_the_fetchers_refuse_is_said_so(self, monkeypatch) -> None:
+        # A symbol no source serves comes back as a raised error, not an empty frame.
+        svc = BacktestService()
+
+        async def refuse(symbol, start, end):
+            if symbol == "^GSPC":
+                raise ValueError("No data available for ^GSPC")
+            return _ohlc()
+
+        monkeypatch.setattr(svc, "_fetch_data", refuse)
+        result = await svc.run_backtest(
+            symbol="AAPL",
+            strategy="buy_and_hold",
+            start_date="2024-01-01",
+            end_date="2025-12-31",
+            benchmark_symbol="^GSPC",
+        )
+        assert result["benchmark"] == {"symbol": "^GSPC", "unavailable": True}
+        assert result["total_return_pct"] > 0
+
+
+@pytest.mark.asyncio
+async def test_legacy_result_states_the_drawdown_readings_of_the_run(
+    service: BacktestService,
+) -> None:
+    result = await service.run_backtest(
+        symbol="AAPL",
+        strategy="buy_and_hold",
+        start_date="2024-01-01",
+        end_date="2025-12-31",
+    )
+
+    reading = result["drawdown_readings"]
+    assert reading["longest_underwater_bars"] > 0
+    assert reading["ulcer_index"] > 0
+    assert reading["martin_ratio"] == pytest.approx(
+        reading["cagr"] / reading["ulcer_index"], abs=1e-5
+    )
+    assert reading["recovery_factor"] == pytest.approx(
+        result["total_return_pct"] / result["max_drawdown"], abs=1e-3
+    )
+    assert reading["gain_to_pain_ratio"] is not None

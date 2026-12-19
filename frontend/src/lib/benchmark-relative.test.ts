@@ -10,8 +10,17 @@ describe('benchmark relative readings', () => {
         alpha_annualized: 0.031,
         upside_capture: 0.86,
         downside_capture: 0.62,
+        tracking_error: 0.0412,
+        information_ratio: 0.75,
       }),
-    ).toEqual({ beta: 1.12, alpha: 0.031, upsideCapture: 0.86, downsideCapture: 0.62 })
+    ).toEqual({
+      beta: 1.12,
+      alpha: 0.031,
+      upsideCapture: 0.86,
+      downsideCapture: 0.62,
+      trackingError: 0.0412,
+      informationRatio: 0.75,
+    })
   })
 
   it('keeps a reading the result leaves out as null beside the ones it states', () => {
@@ -20,6 +29,16 @@ describe('benchmark relative readings', () => {
       alpha: null,
       upsideCapture: 0.9,
       downsideCapture: null,
+      trackingError: null,
+      informationRatio: null,
+    })
+    expect(readBenchmarkRelative({ information_ratio: 1.2 })).toEqual({
+      beta: null,
+      alpha: null,
+      upsideCapture: null,
+      downsideCapture: null,
+      trackingError: null,
+      informationRatio: 1.2,
     })
   })
 

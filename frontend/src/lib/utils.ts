@@ -384,6 +384,8 @@ export interface BacktestRequest {
   slow_period?: number
   signal_period?: number
   score_threshold?: number
+  // Sent only when named; the run is then read against it.
+  benchmark_symbol?: string
 }
 
 export interface NullBenchmark {
@@ -421,6 +423,18 @@ export interface BacktestResponse {
   drawdown_episodes?: DrawdownEpisode[] | null
   // The distribution of the run's round trips; absent on a response written before it was stated.
   trade_stats?: Record<string, unknown> | null
+  // The run's bar returns re-ordered into shuffled paths; absent on a response written before it was stated.
+  monte_carlo?: Record<string, unknown> | null
+  // The shape of the run's bar returns; absent as above.
+  distribution?: Record<string, unknown> | null
+  // How firmly the run's Sharpe ratio is read; absent on a response written before it was stated.
+  sharpe_confidence?: Record<string, unknown> | null
+  // The drawdown readings of the run; absent on a response written before it was stated.
+  drawdown_readings?: Record<string, unknown> | null
+  // The run against the benchmark the request named; null when it named none.
+  benchmark?: Record<string, unknown> | null
+  // The benchmark's path on the run's dates; null when no benchmark was named or it had no data.
+  benchmark_equity?: Array<{ date: string; value: number }> | null
   // The run's fills in order (action, date, price, cost; a sell also states pnl).
   trades?: Array<Record<string, unknown>>
   execution_time: number

@@ -17,6 +17,17 @@ router = APIRouter()
 
 
 # Request/Response Models
+def _clean_benchmark_symbol(value: str | None) -> str | None:
+    # Benchmarks are indices/ETFs (^GSPC, 000300.SS), not stock symbols —
+    # the strict stock validator rejects the caret forms.
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        raise ValueError(f"Invalid benchmark symbol: {value}")
+    return cleaned
+
+
 class BacktestRequest(BaseModel):
     """Request model for backtesting."""
 
@@ -46,6 +57,9 @@ class BacktestRequest(BaseModel):
     end_date: str = Field(..., description="End date (YYYY-MM-DD)", pattern=r"^\d{4}-\d{2}-\d{2}$")
     initial_cash: float = Field(default=10000.0, ge=1000, description="Initial cash amount")
     commission: float = Field(default=0.001, ge=0, le=0.1, description="Commission rate")
+    benchmark_symbol: str | None = Field(
+        default=None, description="Optional benchmark to read the run against (e.g. '^GSPC')"
+    )
 
     # Strategy parameters
     sma_short: int = Field(default=20, ge=5, le=100)
@@ -65,6 +79,11 @@ class BacktestRequest(BaseModel):
         if not validate_stock_symbol(value):
             raise ValueError(f"Invalid stock symbol: {value}")
         return value.upper()
+
+    @field_validator("benchmark_symbol")
+    @classmethod
+    def _validate_benchmark(cls, value: str | None) -> str | None:
+        return _clean_benchmark_symbol(value)
 
     @field_validator("start_date", "end_date")
     @classmethod
@@ -129,6 +148,21 @@ class BacktestResponse(BaseModel):
     # The distribution of the run's round trips (counts, averages, the largest
     # win and loss) beside buy-and-hold; a reading a run cannot state is None.
     trade_stats: dict = Field(default_factory=dict)
+    # The reading of the run's bar returns re-ordered into shuffled paths; None
+    # when the run was too short to state it.
+    monte_carlo: dict | None = None
+    # The run read against a named benchmark; None when the request named none.
+    benchmark: dict | None = None
+    # The shape of the run's bar returns: its daily CVaR and tail ratio.
+    distribution: dict | None = None
+    # How firmly the run's Sharpe ratio is read: its resampling band, the
+    # stability of its log equity and the probability it reads above zero.
+    sharpe_confidence: dict | None = None
+    # The drawdown readings of the run: its stretches under water, the Ulcer Index,
+    # the Martin ratio, the recovery factor and the monthly gain-to-pain ratio.
+    drawdown_readings: dict | None = None
+    # The benchmark's path over the run's dates, drawn beside the equity; None as above.
+    benchmark_equity: list[dict] | None = None
     # The run's fills in order, as the engine recorded them.
     trades: list[dict] = Field(default_factory=list)
     execution_time: float
@@ -165,6 +199,7 @@ async def run_backtest(request: BacktestRequest) -> BacktestResponse:
             initial_cash=request.initial_cash,
             commission=request.commission,
             strategy_params=request.strategy_params,
+            benchmark_symbol=request.benchmark_symbol,
         )
 
         execution_time = time() - start_time
@@ -188,6 +223,12 @@ async def run_backtest(request: BacktestRequest) -> BacktestResponse:
             win_rate=result["win_rate"],
             total_trades=result["total_trades"],
             trade_stats=result.get("trade_stats") or {},
+            monte_carlo=result.get("monte_carlo"),
+            distribution=result.get("distribution"),
+            sharpe_confidence=result.get("sharpe_confidence"),
+            drawdown_readings=result.get("drawdown_readings"),
+            benchmark=result.get("benchmark"),
+            benchmark_equity=result.get("benchmark_equity"),
             equity=result["equity"],
             null_benchmark=result.get("null_benchmark"),
             drawdown_episodes=result.get("drawdown_episodes") or [],
@@ -320,14 +361,7 @@ class V2BacktestRequest(BaseModel):
     @field_validator("benchmark_symbol")
     @classmethod
     def _validate_benchmark(cls, value: str | None) -> str | None:
-        # Benchmarks are indices/ETFs (^GSPC, 000300.SS), not stock symbols —
-        # the strict stock validator rejects the caret forms.
-        if value is None:
-            return None
-        cleaned = value.strip()
-        if not cleaned or any(ch.isspace() for ch in cleaned):
-            raise ValueError(f"Invalid benchmark symbol: {value}")
-        return cleaned
+        return _clean_benchmark_symbol(value)
 
     @model_validator(mode="after")
     def _dates_in_order(self) -> "V2BacktestRequest":

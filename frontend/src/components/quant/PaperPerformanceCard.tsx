@@ -8,6 +8,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { QUANT_API, type PaperPerformanceResponse } from '@/lib/quant-api'
 import { fmtMoney, fmtNum, fmtPct } from './format'
 import { DrawdownChart, EquityBenchmarkChart } from './QuantCharts'
+import { RollingSharpeChart } from './RollingSharpeChart'
+import { MetricCardGroups } from './MetricCardGroups'
+import { sharpeConfidenceCards, tailRatioCard } from './sharpeConfidence'
+import { drawdownReadingCards } from './drawdownReadings'
+import { monteCarloCards } from './monteCarloCards'
 
 const BENCHMARK_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: '', label: 'Auto (account default)' },
@@ -285,7 +290,41 @@ export function PaperPerformanceCard({
                   title={`Paper Account NAV vs ${bm.benchmark_ticker ?? 'Benchmark'}`}
                 />
                 <DrawdownChart data={curve} />
+                <RollingSharpeChart points={curve} />
               </div>
+            )}
+
+            {(pm.sharpe_band != null || pm.stability != null || pm.sharpe_above_zero_prob != null || pm.tail_ratio != null) && (
+              <MetricCardGroups
+                columns="grid-cols-2 lg:grid-cols-3"
+                groups={[
+                  {
+                    title: '夏普比率的把握 · 账户曲线',
+                    cards: [...sharpeConfidenceCards(pm), tailRatioCard(pm.tail_ratio)],
+                  },
+                ]}
+              />
+            )}
+
+            {pm.ulcer_index != null && (
+              <MetricCardGroups
+                columns="grid-cols-2 lg:grid-cols-3"
+                groups={[
+                  { title: '回撤读数 · 账户曲线', cards: drawdownReadingCards(pm) },
+                ]}
+              />
+            )}
+
+            {pm.monte_carlo != null && (
+              <MetricCardGroups
+                columns="grid-cols-2 lg:grid-cols-3"
+                groups={[
+                  {
+                    title: '打乱顺序模拟 · 账户曲线',
+                    cards: monteCarloCards(pm.monte_carlo),
+                  },
+                ]}
+              />
             )}
 
             <div className="space-y-2">

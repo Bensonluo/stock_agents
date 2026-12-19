@@ -27,7 +27,15 @@ import { nullBenchmarkVerdict } from '@/lib/verdicts'
 import { BacktestChart } from './BacktestChart'
 import { TradeListTable } from './TradeListTable'
 import { TradeStatsTable } from './TradeStatsTable'
+import { BenchmarkSection } from './BenchmarkSection'
+import { MonteCarloSection } from './MonteCarloSection'
+import { DistributionSection } from './DistributionSection'
+import { DrawdownReadingsSection } from './DrawdownReadingsSection'
+import { SharpeConfidenceSection } from './SharpeConfidenceSection'
+import { benchmarkSymbolOf } from '@/lib/benchmark-reading'
+import { mergeBenchmarkCurve } from '@/lib/backtest-benchmark-curve'
 import { DrawdownEpisodesTable } from '@/components/quant/DrawdownEpisodesTable'
+import { RollingBetaChart } from '@/components/quant/RollingBetaChart'
 
 export function BacktestForm() {
   const [strategies, setStrategies] = useState<StrategiesResponse | null>(null)
@@ -36,6 +44,7 @@ export function BacktestForm() {
   const [startDate, setStartDate] = useState('2023-01-01')
   const [endDate, setEndDate] = useState('2024-01-01')
   const [initialCash, setInitialCash] = useState('10000')
+  const [benchmarkSymbol, setBenchmarkSymbol] = useState('')
   const [smaShort, setSmaShort] = useState('20')
   const [smaLong, setSmaLong] = useState('50')
   const [rsiPeriod, setRsiPeriod] = useState('14')
@@ -71,6 +80,8 @@ export function BacktestForm() {
         end_date: end,
         initial_cash: requireNumberField('初始资金', initialCash),
       }
+      const benchmark = benchmarkSymbol.trim()
+      if (benchmark) request.benchmark_symbol = benchmark
       if (selectedStrategy === 'sma_crossover') {
         const short = requireIntField('sma_short', smaShort)
         const long = requireIntField('sma_long', smaLong)
@@ -178,6 +189,17 @@ export function BacktestForm() {
                   disabled={loading}
                   min="1000"
                   step="1000"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="benchmark_symbol">基准代码（选填）</Label>
+                <Input
+                  id="benchmark_symbol"
+                  value={benchmarkSymbol}
+                  onChange={(e) => setBenchmarkSymbol(e.target.value)}
+                  disabled={loading}
+                  placeholder="例如 ^GSPC"
                 />
               </div>
 
@@ -303,7 +325,23 @@ function BacktestResult({ result }: BacktestResultProps) {
         </CardHeader>
         <CardContent className="space-y-6">
           {/* Chart */}
-          <BacktestChart data={result.equity} initialCash={result.initial_cash} />
+          <BacktestChart
+            data={result.equity}
+            initialCash={result.initial_cash}
+            benchmarkSymbol={benchmarkSymbolOf(result.benchmark)}
+            benchmark={result.benchmark_equity}
+          />
+
+          {result.benchmark_equity && (
+            <RollingBetaChart
+              title={`Rolling Beta to ${benchmarkSymbolOf(result.benchmark) ?? 'Benchmark'}`}
+              points={mergeBenchmarkCurve(result.equity, result.benchmark_equity).map((row) => ({
+                date: row.date,
+                equity: row.value,
+                benchmark: row.benchmark,
+              }))}
+            />
+          )}
 
           <DrawdownEpisodesTable episodes={result.drawdown_episodes} />
 
@@ -348,6 +386,14 @@ function BacktestResult({ result }: BacktestResultProps) {
               <div className="text-xl font-bold">{result.total_trades}</div>
             </div>
           </div>
+
+          <MonteCarloSection reading={result.monte_carlo} />
+
+          <DistributionSection distribution={result.distribution} />
+          <SharpeConfidenceSection reading={result.sharpe_confidence} />
+          <DrawdownReadingsSection reading={result.drawdown_readings} />
+
+          <BenchmarkSection benchmark={result.benchmark} />
 
           <TradeStatsTable stats={result.trade_stats} />
 

@@ -14,6 +14,11 @@ export interface TradeStats {
   largestWin: number | null
   largestLoss: number | null
   avgBarsHeld: number | null
+  timeInMarket: number | null
+  sqn: number | null
+  sqnTrades: number
+  maxWinStreak: number | null
+  maxLossStreak: number | null
   buyHoldReturn: number | null
   excessVsBuyHold: number | null
 }
@@ -41,6 +46,11 @@ export function readTradeStats(payload: unknown): TradeStats | null {
     largestWin: finite(raw.largest_win),
     largestLoss: finite(raw.largest_loss),
     avgBarsHeld: finite(raw.avg_bars_held),
+    timeInMarket: finite(raw.time_in_market),
+    sqn: finite(raw.sqn),
+    sqnTrades: finite(raw.sqn_trades) ?? 0,
+    maxWinStreak: finite(raw.max_win_streak),
+    maxLossStreak: finite(raw.max_loss_streak),
     buyHoldReturn: finite(raw.buy_hold_return),
     excessVsBuyHold: finite(raw.excess_vs_buy_hold),
   }
@@ -55,9 +65,20 @@ const ratio = (value: number): string => value.toFixed(2)
 
 const held = (value: number): string => `${value.toFixed(1)} bar`
 
+const share = (value: number): string => `${(value * 100).toFixed(1)}%`
+
 const DASH = '—'
 
-/** The readings as a strategy report's trade analysis lists them: 11 rows. */
+const trades = (value: number): string => `${value} 笔`
+
+// Under SQN_MIN_TRADES closed trades the number has little to stand on, so
+// the row names how many it was read off.
+const SQN_MIN_TRADES = 30
+
+const sqnReading = (sqn: number, trades: number): string =>
+  `${sqn.toFixed(2)}${trades < SQN_MIN_TRADES ? ` · 样本 ${trades} 笔` : ''}`
+
+/** The readings as a strategy report's trade analysis lists them. */
 export function tradeStatReadings(stats: TradeStats | null): TradeStatReading[] {
   if (!stats) return []
   const count = stats.wonTrades + stats.lostTrades
@@ -81,6 +102,26 @@ export function tradeStatReadings(stats: TradeStats | null): TradeStatReading[] 
     { label: '单笔最大盈利', value: stats.largestWin === null ? DASH : money(stats.largestWin) },
     { label: '单笔最大亏损', value: stats.largestLoss === null ? DASH : money(stats.largestLoss) },
     { label: '平均持有', value: stats.avgBarsHeld === null ? DASH : held(stats.avgBarsHeld) },
+    {
+      label: '在场时间',
+      value: stats.timeInMarket === null ? DASH : share(stats.timeInMarket),
+      title: '持有仓位的 bar 数占回测 bar 数的比例,按各笔平仓记录的持有 bar 数相加',
+    },
+    {
+      label: 'SQN 系统质量数',
+      value: stats.sqn === null ? DASH : sqnReading(stats.sqn, stats.sqnTrades),
+      title: '平仓笔数的平方根乘以各笔盈亏的均值,再除以各笔盈亏的总体标准差;平仓不足 30 笔时读数不稳,行内标注样本笔数',
+    },
+    {
+      label: '最长连续盈利',
+      value: stats.maxWinStreak === null ? DASH : trades(stats.maxWinStreak),
+      title: '按平仓顺序数出的最长一段连续盈利回合;只抵掉成本的回合计为亏损',
+    },
+    {
+      label: '最长连续亏损',
+      value: stats.maxLossStreak === null ? DASH : trades(stats.maxLossStreak),
+      title: '按平仓顺序数出的最长一段连续亏损回合;只抵掉成本的回合计为亏损',
+    },
     {
       label: '买入持有收益',
       value: stats.buyHoldReturn === null ? DASH : pct(stats.buyHoldReturn),

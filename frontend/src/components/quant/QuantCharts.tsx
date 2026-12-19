@@ -18,7 +18,7 @@ import type { EquityPoint } from '@/lib/quant-api'
 // Fixed slot ordering — never cycled; always paired with explicit legends and data tables.
 export const QUANT_SERIES_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600'] as const
 
-const TOOLTIP_STYLE = {
+export const TOOLTIP_STYLE = {
   backgroundColor: 'hsl(var(--card))',
   border: '1px solid hsl(var(--border))',
   borderRadius: '0.5rem',

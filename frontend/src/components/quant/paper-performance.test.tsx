@@ -44,6 +44,16 @@ const samplePerf: PaperPerformanceResponse = {
     win_day_rate: 0.625,
     best_day: 0.016,
     worst_day: -0.009,
+    monte_carlo: { sims: 1000, max_drawdown_median: 0.011, max_drawdown_p95: 0.017, run_max_drawdown_share: 0.8 },
+    tail_ratio: 1.37,
+    sharpe_band: { samples: 1000, p5: 0.9, median: 1.8, p95: 2.6 },
+    stability: 0.9,
+    sharpe_above_zero_prob: 0.995,
+    longest_underwater_bars: 12,
+    ulcer_index: 0.0312,
+    martin_ratio: null,
+    recovery_factor: 1.95,
+    gain_to_pain_ratio: 1.37,
   },
   benchmark_comparison: {
     status: 'ok',
@@ -177,6 +187,84 @@ describe('PaperPerformanceCard', () => {
     expect(screen.getByText('MSFT')).toBeInTheDocument()
     expect(screen.getByText('open')).toBeInTheDocument()
     expect(screen.getByText('closed')).toBeInTheDocument()
+  })
+
+  it('states the drawdowns of the shuffled paths beside the equity curve', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="25:14:2:1042500" />)
+
+    expect(await screen.findByText('Shuffled Max Drawdown (95th)')).toBeInTheDocument()
+    const region = screen.getByRole('region', { name: /打乱顺序模拟/ })
+    expect(region.textContent).toContain('Shuffled Max Drawdown1.10%')
+    expect(region.textContent).toContain('Shuffled Max Drawdown (95th)1.70%')
+    expect(region.textContent).toContain("Shuffled Paths Drawing This Run's80.00%")
+  })
+
+  it('states how firmly the account Sharpe is read', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    const region = await screen.findByRole('region', { name: /夏普比率的把握/ })
+    expect(region.textContent).toContain('Sharpe 95% Band0.90 – 2.60')
+    expect(region.textContent).toContain('Prob. Sharpe > 099.5%')
+    expect(region.textContent).toContain('Stability0.90')
+    expect(region.textContent).toContain('Tail Ratio 95/51.37x')
+  })
+
+  it('shows no Sharpe confidence section when the account states none', async () => {
+    const { portfolio_metrics, ...rest } = samplePerf
+    const { tail_ratio, sharpe_band, stability, sharpe_above_zero_prob, ...metrics } = portfolio_metrics
+    mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    await screen.findByText('Benchmark: ^GSPC')
+    expect(screen.queryByRole('region', { name: /夏普比率的把握/ })).toBeNull()
+  })
+
+  it('states the drawdown readings of the account curve', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    const region = await screen.findByRole('region', { name: /回撤读数/ })
+    expect(region.textContent).toContain('Longest Underwater12 bars')
+    expect(region.textContent).toContain('Ulcer Index3.12%')
+    expect(region.textContent).toContain('Martin—')
+    expect(region.textContent).toContain('Recovery Factor1.95')
+  })
+
+  it('shows no drawdown reading section when the account states none', async () => {
+    const { portfolio_metrics, ...rest } = samplePerf
+    const {
+      tail_ratio,
+      sharpe_band,
+      stability,
+      sharpe_above_zero_prob,
+      longest_underwater_bars,
+      ulcer_index,
+      martin_ratio,
+      recovery_factor,
+      gain_to_pain_ratio,
+      ...metrics
+    } = portfolio_metrics
+    mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    await screen.findByText('Benchmark: ^GSPC')
+    expect(screen.queryByRole('region', { name: /回撤读数/ })).toBeNull()
+  })
+
+  it('shows no shuffled-path section when the account states no reading', async () => {
+    const { portfolio_metrics, ...rest } = samplePerf
+    const { monte_carlo, ...metrics } = portfolio_metrics
+    mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+
+    await screen.findByText('曲线不足 126 根 bar,不画滚动夏普比率')
+    expect(screen.queryByRole('region', { name: /打乱顺序模拟/ })).toBeNull()
+  })
+
+  it('says so when the account curve is short for a rolling Sharpe', async () => {
+    render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
+    expect(
+      (await screen.findByText('曲线不足 126 根 bar,不画滚动夏普比率')).tagName,
+    ).toBe('P')
   })
 
   it('refetches with the selected benchmark override when the operator switches benchmarks', async () => {

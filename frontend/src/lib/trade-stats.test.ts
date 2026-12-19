@@ -15,6 +15,11 @@ describe('readTradeStats', () => {
         largest_win: 30,
         largest_loss: -30,
         avg_bars_held: 4.4,
+        time_in_market: 0.62,
+        sqn: 1.34,
+        sqn_trades: 5,
+        max_win_streak: 2,
+        max_loss_streak: 0,
         buy_hold_return: 0.05,
         excess_vs_buy_hold: -0.02,
       }),
@@ -29,6 +34,11 @@ describe('readTradeStats', () => {
       largestWin: 30,
       largestLoss: -30,
       avgBarsHeld: 4.4,
+      timeInMarket: 0.62,
+      sqn: 1.34,
+      sqnTrades: 5,
+      maxWinStreak: 2,
+      maxLossStreak: 0,
       buyHoldReturn: 0.05,
       excessVsBuyHold: -0.02,
     })
@@ -60,11 +70,17 @@ describe('tradeStatReadings', () => {
         largest_win: 30,
         largest_loss: -30,
         avg_bars_held: 4.4,
+        time_in_market: 0.62,
+        sqn: 1.34,
+        sqn_trades: 5,
+        max_win_streak: 2,
+        max_loss_streak: 0,
         buy_hold_return: 0.05,
         excess_vs_buy_hold: -0.02,
       }),
     )
-    expect(rows.length).toBe(11)
+    expect(rows.length).toBe(15)
+    expect(rows[10]).toMatchObject({ label: 'SQN 系统质量数', value: '1.34 · 样本 5 笔' })
     expect(rows.map((row) => `${row.label}|${row.value}`)).toEqual([
       '盈利 / 亏损次数|2 / 1',
       '盈亏比|3.50',
@@ -75,6 +91,10 @@ describe('tradeStatReadings', () => {
       '单笔最大盈利|+$30.00',
       '单笔最大亏损|-$30.00',
       '平均持有|4.4 bar',
+      '在场时间|62.0%',
+      'SQN 系统质量数|1.34 · 样本 5 笔',
+      '最长连续盈利|2 笔',
+      '最长连续亏损|0 笔',
       '买入持有收益|+5.00%',
       '相对买入持有|-2.00%',
     ])

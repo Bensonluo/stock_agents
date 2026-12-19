@@ -22,6 +22,7 @@ from app.backtest import (
 from app.backtest import (
     walk_forward as walk_forward_engine,
 )
+from app.backtest.engine import BacktestResult
 from app.backtest.metrics import TRADE_STAT_KEYS, drawdown_episodes
 from app.backtest.null_benchmark import NULL_ITERATIONS
 from app.config import settings
@@ -57,6 +58,68 @@ def _series_to_points(series: pd.Series | None) -> list[dict[str, float | str]] 
     return [{"date": str(date), "value": round(float(value), 6)} for date, value in series.items()]
 
 
+def _distribution_reading(metrics: dict[str, Any]) -> dict[str, Any]:
+    """The shape of the run's bar returns: what a run cannot state reads None."""
+    return {
+        "cvar_95_daily": metrics.get("cvar_95_daily"),
+        "tail_ratio": metrics.get("tail_ratio"),
+    }
+
+
+def _drawdown_readings(metrics: dict[str, Any]) -> dict[str, Any]:
+    """How long and how deep a run stayed under water, and what it earned against it."""
+    keys = (
+        "cagr",
+        "longest_underwater_bars",
+        "ending_underwater_bars",
+        "ulcer_index",
+        "martin_ratio",
+        "recovery_factor",
+        "gain_to_pain_ratio",
+    )
+    return {key: metrics.get(key) for key in keys}
+
+
+def _sharpe_confidence_reading(metrics: dict[str, Any]) -> dict[str, Any]:
+    """How firmly the run's Sharpe ratio is read; what it cannot state reads None."""
+    return {
+        "sharpe_band": metrics.get("sharpe_band"),
+        "stability": metrics.get("stability"),
+        "sharpe_above_zero_prob": metrics.get("sharpe_above_zero_prob"),
+    }
+
+
+def _benchmark_reading(
+    symbol: str | None, data: pd.DataFrame | None, result: BacktestResult
+) -> dict[str, Any] | None:
+    """What a run says about its benchmark: its return and the run against it.
+
+    The benchmark's return is its own buy-and-hold through the engine, on the
+    bars the two share and with the same costs; the readings that place the
+    run against it are `compute_metrics`', `None` when the overlap is short.
+    """
+    if symbol is None:
+        return None
+    if data is None or result.benchmark_equity is None:
+        return {"symbol": symbol, "unavailable": True}
+    equity = result.benchmark_equity.dropna()
+    metrics = result.metrics
+    return {
+        "symbol": symbol,
+        "unavailable": False,
+        "total_return": (
+            round(float(equity.iloc[-1] / equity.iloc[0] - 1), 6) if len(equity) else None
+        ),
+        "excess": metrics.get("excess_vs_benchmark"),
+        "beta": metrics.get("beta"),
+        "alpha_annualized": metrics.get("alpha_annualized"),
+        "upside_capture": metrics.get("upside_capture"),
+        "downside_capture": metrics.get("downside_capture"),
+        "tracking_error": metrics.get("tracking_error"),
+        "information_ratio": metrics.get("information_ratio"),
+    }
+
+
 class BacktestService:
     """Service for backtesting trading strategies.
 
@@ -82,6 +145,7 @@ class BacktestService:
         initial_cash: float = 10000.0,
         commission: float = 0.001,
         strategy_params: dict | None = None,
+        benchmark_symbol: str | None = None,
     ) -> dict[str, Any]:
         """Run a backtest via the V2 deterministic engine (legacy response shape).
 
@@ -97,6 +161,7 @@ class BacktestService:
             initial_cash: Initial cash amount
             commission: Commission rate (per side)
             strategy_params: Optional strategy parameters
+            benchmark_symbol: Optional benchmark the run is read against
 
         Returns:
             Backtest results dictionary (legacy field names)
@@ -108,6 +173,18 @@ class BacktestService:
             raise ValueError(f"No data available for {symbol}")
 
         selected_params = self._get_strategy_params(strategy, strategy_params)
+        benchmark_data = None
+        if benchmark_symbol:
+            # A benchmark that answers with nothing is stated below; the run
+            # itself goes ahead without one.
+            try:
+                benchmark_data = await self._fetch_data(benchmark_symbol, start_date, end_date)
+            except (ValueError, OSError) as exc:
+                # The fetchers answer a symbol that is not served by raising.
+                logger.warning(f"[backtest] benchmark {benchmark_symbol} unavailable: {exc}")
+                benchmark_data = None
+            if benchmark_data is not None and benchmark_data.empty:
+                benchmark_data = None
         result = await _run_engine(
             run_v2_engine,
             data,
@@ -115,12 +192,12 @@ class BacktestService:
             cost_model=CostModel(commission_rate=commission),
             initial_cash=initial_cash,
             null_iterations=NULL_ITERATIONS,
+            benchmark_data=benchmark_data,
             **selected_params,
         )
 
         final_value = float(result.equity.iloc[-1])
         total_return = final_value - initial_cash
-        metrics = result.metrics
         metrics = result.metrics
         cagr = metrics.get("cagr")
         years = max(len(result.equity) / 252, 1e-9)
@@ -146,6 +223,16 @@ class BacktestService:
             "drawdown_episodes": drawdown_episodes(result.equity),
             "equity": _series_to_points(result.equity) or [],
             "null_benchmark": result.null_benchmark,
+            "monte_carlo": metrics.get("monte_carlo"),
+            "distribution": _distribution_reading(metrics),
+            "sharpe_confidence": _sharpe_confidence_reading(metrics),
+            "drawdown_readings": _drawdown_readings(metrics),
+            "benchmark": _benchmark_reading(benchmark_symbol, benchmark_data, result),
+            "benchmark_equity": (
+                _series_to_points(result.benchmark_equity)
+                if benchmark_symbol and result.benchmark_equity is not None
+                else None
+            ),
         }
 
     async def run_backtest_v2(

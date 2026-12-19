@@ -13,6 +13,11 @@ TRADE_STAT_KEYS = (
     "largest_win",
     "largest_loss",
     "avg_bars_held",
+    "time_in_market",
+    "sqn",
+    "sqn_trades",
+    "max_win_streak",
+    "max_loss_streak",
     "buy_hold_return",
     "excess_vs_buy_hold",
 )
@@ -70,3 +75,55 @@ def test_the_route_hands_the_service_trade_stats_to_the_client(monkeypatch) -> N
         )
     )
     assert response.trade_stats["won_trades"] == 1
+
+
+def test_the_legacy_request_takes_an_optional_benchmark() -> None:
+    from pydantic import ValidationError
+
+    from app.api.routes.backtest import BacktestRequest
+
+    def request(**updates: object) -> BacktestRequest:
+        fields = {
+            "symbol": "AAPL",
+            "strategy": "buy_and_hold",
+            "start_date": "2024-01-01",
+            "end_date": "2024-06-30",
+        }
+        return BacktestRequest(**{**fields, **updates})
+
+    assert request().benchmark_symbol is None
+    assert request(benchmark_symbol=" ^GSPC ").benchmark_symbol == "^GSPC"
+    for bad in ("", "   ", "a b"):
+        try:
+            request(benchmark_symbol=bad)
+        except ValidationError:
+            continue
+        raise AssertionError(f"benchmark_symbol {bad!r} should be refused")
+
+
+def test_the_route_passes_a_named_benchmark_both_ways(monkeypatch) -> None:
+    import asyncio
+
+    from app.api.routes import backtest as route
+
+    seen: dict[str, object] = {}
+
+    class Service:
+        async def run_backtest(self, **kwargs: object) -> dict:
+            seen.update(kwargs)
+            return {**_service_result(), "benchmark": {"symbol": kwargs["benchmark_symbol"]}}
+
+    monkeypatch.setattr(route, "BacktestService", Service)
+    response = asyncio.run(
+        route.run_backtest(
+            route.BacktestRequest(
+                symbol="AAPL",
+                strategy="buy_and_hold",
+                start_date="2024-01-01",
+                end_date="2024-06-30",
+                benchmark_symbol="^GSPC",
+            )
+        )
+    )
+    assert seen["benchmark_symbol"] == "^GSPC"
+    assert response.benchmark == {"symbol": "^GSPC"}

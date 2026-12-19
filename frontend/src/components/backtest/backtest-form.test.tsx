@@ -124,6 +124,102 @@ describe('BacktestForm result', () => {
     ],
   }
 
+  it('states the reading of the shuffled paths, and nothing when the run stated none', async () => {
+    runBacktest.mockResolvedValue({
+      ...result,
+      monte_carlo: { sims: 1000, max_drawdown_median: 0.12, run_max_drawdown_share: 0.37 },
+    })
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    const section = await screen.findByRole('region', { name: /打乱顺序模拟/ })
+    expect(section.textContent).toContain('Path Max Drawdown12.00%')
+    expect(section.textContent).toContain("Paths Drawing This Run's37.00%")
+    expect(section.textContent).toContain('Path Ending Return (5th)—')
+  })
+
+  it('shows no shuffled-path section when the result states none', async () => {
+    runBacktest.mockResolvedValue(result)
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    expect(screen.queryByRole('region', { name: /打乱顺序模拟/ })).not.toBeInTheDocument()
+  })
+
+  it('states the shape of the returns, and nothing when the result states none', async () => {
+    runBacktest.mockResolvedValue({ ...result, distribution: { cvar_95_daily: -0.012, tail_ratio: 1.4 } })
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    const section = await screen.findByRole('region', { name: 'Distribution' })
+    expect(section.textContent).toContain('Daily CVaR 95%-1.20%')
+    expect(section.textContent).toContain('Tail Ratio 95/51.40x')
+  })
+
+  it('states how firmly the Sharpe ratio is read', async () => {
+    runBacktest.mockResolvedValue({
+      ...result,
+      sharpe_confidence: { sharpe_band: { samples: 1000, p5: -0.4, median: 0.5, p95: 1.2 }, stability: null, sharpe_above_zero_prob: 0.71 },
+    })
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    const section = await screen.findByRole('region', { name: 'Sharpe Confidence' })
+    expect(section.textContent).toContain('Sharpe 95% Band-0.40 – 1.20')
+    expect(section.textContent).toContain('Prob. Sharpe > 071.0%')
+    expect(section.textContent).toContain('Stability—')
+  })
+
+  it('shows no Sharpe confidence section when the result states none', async () => {
+    runBacktest.mockResolvedValue(result)
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    expect(screen.queryByRole('region', { name: 'Sharpe Confidence' })).not.toBeInTheDocument()
+  })
+
+  it('states the drawdown readings of the run', async () => {
+    runBacktest.mockResolvedValue({
+      ...result,
+      drawdown_readings: { longest_underwater_bars: 76, ulcer_index: 0.0225, martin_ratio: null, recovery_factor: 0.2345 },
+    })
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    const section = await screen.findByRole('region', { name: 'Drawdown Reading' })
+    expect(section.textContent).toContain('Longest Underwater76 bars')
+    expect(section.textContent).toContain('Ulcer Index2.25%')
+    expect(section.textContent).toContain('Martin—')
+    expect(section.textContent).toContain('Recovery Factor0.23')
+  })
+
+  it('shows no drawdown reading section when the result states none', async () => {
+    runBacktest.mockResolvedValue(result)
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    expect(screen.queryByRole('region', { name: 'Drawdown Reading' })).not.toBeInTheDocument()
+  })
+
+  it('shows no distribution section when the result states none', async () => {
+    runBacktest.mockResolvedValue(result)
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    expect(screen.queryByRole('region', { name: 'Distribution' })).not.toBeInTheDocument()
+  })
+
   it('lists the deepest drawdowns of the run', async () => {
     runBacktest.mockResolvedValue(result)
     render(<BacktestForm />)
@@ -148,6 +244,49 @@ describe('BacktestForm result', () => {
     const table = await screen.findByRole('table', { name: 'TradeStats' })
     expect(table.textContent).toContain('平均每笔盈亏+$200.00')
     expect(table.textContent).toContain('买入持有收益+3.00%')
+  })
+
+  it('sends the benchmark only when one is named and states the run against it', async () => {
+    runBacktest.mockResolvedValue({
+      ...result,
+      benchmark: { symbol: '^GSPC', unavailable: false, total_return: 0.2, excess: -0.05, beta: 1.1 },
+      benchmark_equity: [{ date: '2024-01-01', value: 100 }],
+    })
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.change(screen.getByLabelText(/基准代码/), { target: { value: ' ^GSPC ' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    const section = await screen.findByRole('region', { name: 'vs ^GSPC' })
+    expect(section.textContent).toContain('Benchmark Return+20.00%')
+    expect(section.textContent).toContain('Excess-5.00%')
+    expect(section.textContent).toContain('Beta1.10')
+    expect(section.textContent).toContain('Upside Capture—')
+    expect(runBacktest.mock.lastCall?.[0].benchmark_symbol).toBe('^GSPC')
+    // A benchmark path this short has no whole window of beta to read.
+    expect(screen.getByText('与基准共享的 bar 不足 126 根,不画滚动 beta')).toBeInTheDocument()
+  })
+
+  it('leaves the benchmark out of the request and the result when none is named', async () => {
+    runBacktest.mockResolvedValue(result)
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.change(screen.getByLabelText(/基准代码/), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    await screen.findByRole('table', { name: 'Deepest Drawdowns' })
+    expect(runBacktest.mock.lastCall?.[0]).not.toHaveProperty('benchmark_symbol')
+    expect(screen.queryByText(/^vs /)).toBeNull()
+    expect(screen.queryByText(/滚动 beta/)).toBeNull()
+  })
+
+  it('says so when the named benchmark has no data', async () => {
+    runBacktest.mockResolvedValue({ ...result, benchmark: { symbol: 'SPY', unavailable: true } })
+    render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
+
+    expect(await screen.findByText(/基准 SPY 没有取到行情/)).toBeInTheDocument()
   })
 
   it('shows no trade analysis when the result states none', async () => {

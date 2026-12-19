@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   FactorEvalResponse,
@@ -149,11 +149,16 @@ const mockBacktestRes: QuantBacktestResponse = {
     longest_underwater_bars: 38,
     ending_underwater_bars: 12,
     ulcer_index: 0.0312,
+    recovery_factor: 0.33,
+    gain_to_pain_ratio: 1.12,
     martin_ratio: 4.42,
     rolling_windows_63: 180,
     rolling_positive_share_63: 0.611111,
     min_track_record_bars: 268.2,
     track_record_bars: 504,
+    stability: 0.91,
+    sharpe_above_zero_prob: 0.9341,
+    tail_ratio: 1.37,
     beta: 1.12,
     alpha_annualized: 0.031,
     upside_capture: 0.86,
@@ -587,6 +592,13 @@ describe('Quant Workbench panels', () => {
   })
 
   it('MultiStrategyPanel states the rolling windows that made money', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: {
+        ...mockBacktestRes.metrics,
+        rolling_extremes: { '63': { best: 0.061, best_end: '2024-03-28', worst: -0.0423, worst_end: '2024-06-14' }, '252': null },
+      },
+    })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
 
@@ -594,6 +606,9 @@ describe('Quant Workbench panels', () => {
       (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
     expect(await read('Positive 3M Windows')).toBe('61.1% of 180')
     expect(await read('Positive 1Y Windows')).toBe('—')
+    expect(await read('Best 3M Window')).toBe('+6.10% (2024-03-28)')
+    expect(await read('Worst 3M Window')).toBe('-4.23% (2024-06-14)')
+    expect(await read('Best 1Y Window')).toBe('—')
   })
 
   it('WalkForwardPanel states the rolling year windows of the out-of-sample equity', async () => {
@@ -604,6 +619,8 @@ describe('Quant Workbench panels', () => {
       (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
     expect(await read('OOS Positive 1Y Windows')).toBe('42.5% of 40')
     expect(await read('OOS Positive 3M Windows')).toBe('—')
+    expect(await read('OOS Best 1Y Window')).toBe('—')
+    expect(await read('OOS Worst 1Y Window')).toBe('—')
   })
 
   it('MultiStrategyPanel states the track record the Sharpe needs', async () => {
@@ -632,6 +649,103 @@ describe('Quant Workbench panels', () => {
     const read = async (label: string) =>
       (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
     expect(await read('OOS Min Track Record')).toBe('481 needed, 285 run')
+  })
+
+  const PERIOD_EXTREMES = {
+    D: { best: 0.0123, best_period: '2025-01-03', worst: -0.0201, worst_period: '2025-02-28', benchmark: null },
+    W: {
+      best: 0.03,
+      best_period: '2025-W01',
+      worst: -0.0485,
+      worst_period: '2025-W05',
+      benchmark: {
+        best: 0.011,
+        best_period: '2025-W02',
+        worst: -0.0119,
+        worst_period: '2025-W05',
+      },
+    },
+    M: { best: 0.028, best_period: '2025-01', worst: -0.0485, worst_period: '2025-02', benchmark: null },
+    Q: null,
+    Y: null,
+  }
+
+  it('MultiStrategyPanel states the best and worst calendar period of the run and its benchmark', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, period_extremes: PERIOD_EXTREMES },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    const table = await screen.findByRole('table', { name: 'Best / Worst Period' })
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => row.textContent)
+    expect(rows).toEqual([
+      'Day+1.23% (2025-01-03)-2.01% (2025-02-28)——',
+      'Week+3.00% (2025-W01)-4.85% (2025-W05)+1.10% (2025-W02)-1.19% (2025-W05)',
+      'Month+2.80% (2025-01)-4.85% (2025-02)——',
+    ])
+  })
+
+  const WIN_PERIODS = {
+    D: { wins: 112, periods: 240, benchmark: { wins: 120, periods: 240 } },
+    W: { wins: 28, periods: 49, benchmark: null },
+  }
+
+  it('MultiStrategyPanel states the share of calendar periods that made money', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, win_periods: WIN_PERIODS },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    const table = await screen.findByRole('table', { name: 'Winning Period' })
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => row.textContent)
+    expect(rows).toEqual(['Day46.7% (112 of 240)50.0% (120 of 240)', 'Week57.1% (28 of 49)—'])
+  })
+
+  it('MultiStrategyPanel states no winning-period table when the result carries none', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('Min Track Record', { exact: true })
+
+    expect(screen.queryByRole('table', { name: 'Winning Period' })).not.toBeInTheDocument()
+  })
+
+  it('WalkForwardPanel states the share of out-of-sample periods that made money', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, win_periods: WIN_PERIODS },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    const table = await screen.findByRole('table', { name: 'OOS Winning Period' })
+    expect(within(table).getAllByRole('row')[2].textContent).toBe('Week57.1% (28 of 49)—')
+  })
+
+  it('MultiStrategyPanel states no period table when the result carries none', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('Min Track Record', { exact: true })
+
+    expect(screen.queryByRole('table', { name: 'Best / Worst Period' })).not.toBeInTheDocument()
+  })
+
+  it('WalkForwardPanel states the best and worst period of the out-of-sample equity', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, period_extremes: PERIOD_EXTREMES },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    const table = await screen.findByRole('table', { name: 'OOS Best / Worst Period' })
+    const rows = within(table).getAllByRole('row').slice(1).map((row) => row.textContent)
+    expect(rows).toHaveLength(3)
+    expect(rows[1]).toContain('+3.00% (2025-W01)')
+    expect(rows[1]).toContain('-1.19% (2025-W05)')
   })
 
   it('MultiStrategyPanel states calendar month and year returns off the equity curve', async () => {
@@ -682,6 +796,8 @@ describe('Quant Workbench panels', () => {
       'Alpha (Annual) 3.10%',
       'Upside Capture 0.86x',
       'Downside Capture 0.62x',
+      'Tracking Error —',
+      'Information Ratio —',
     ])
   })
 
@@ -692,6 +808,19 @@ describe('Quant Workbench panels', () => {
     await screen.findByText('Min Track Record', { exact: true })
 
     expect(screen.queryByRole('heading', { name: 'vs Benchmark' })).not.toBeInTheDocument()
+    // The curve still carries a benchmark path, so the beta chart says it is short.
+    expect(screen.getByText('与基准共享的 bar 不足 126 根,不画滚动 beta')).toBeInTheDocument()
+  })
+
+  it('MultiStrategyPanel draws no rolling beta when the curve carries no benchmark path', async () => {
+    Object.assign(mockBacktestRes, {
+      equity_curve: mockBacktestRes.equity_curve.map(({ benchmark: _benchmark, ...point }) => point),
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('Min Track Record', { exact: true })
+
+    expect(screen.queryByText(/滚动 beta/)).toBeNull()
   })
 
   it('WalkForwardPanel states the out-of-sample run against its benchmark and its deepest drawdown', async () => {
@@ -709,6 +838,8 @@ describe('Quant Workbench panels', () => {
       'OOS Alpha (Annual) 4.80%',
       'OOS Upside Capture 0.58x',
       'OOS Downside Capture 0.44x',
+      'OOS Tracking Error —',
+      'OOS Information Ratio —',
     ])
     const table = await screen.findByRole('table', { name: 'Deepest Drawdowns' })
     expect(within(table).getAllByRole('row')[1].textContent).toBe(
@@ -738,6 +869,19 @@ describe('Quant Workbench panels', () => {
     expect(screen.queryByText(/WF Efficiency/)).not.toBeInTheDocument()
   })
 
+  it('MultiStrategyPanel and WalkForwardPanel say so when the curve is short for a rolling Sharpe', async () => {
+    const { unmount } = render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    const backtest = await screen.findByText('曲线不足 126 根 bar,不画滚动夏普比率')
+    expect(backtest.tagName).toBe('P')
+    unmount()
+
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+    const note = await screen.findByText('曲线不足 126 根 bar,不画样本外滚动夏普比率')
+    expect(note.tagName).toBe('P')
+  })
+
   it('WalkForwardPanel states the consistency of its folds', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
@@ -762,9 +906,170 @@ describe('Quant Workbench panels', () => {
       'CAGR',
       'Positive 3M Windows',
       'Positive 1Y Windows',
+      'Best 3M Window',
+      'Worst 3M Window',
+      'Best 1Y Window',
+      'Worst 1Y Window',
     ])
-    expect(await section('Risk-Adjusted')).toEqual(['Sharpe', 'Sortino', 'Martin', 'Min Track Record'])
-    expect(await section('Drawdown')).toEqual(['Max Drawdown', 'Longest Underwater', 'Ulcer Index'])
+    expect(await section('Risk-Adjusted')).toEqual([
+      'Sharpe',
+      'Sortino',
+      'Omega',
+      'Kelly Fraction',
+      'Martin',
+      'Min Track Record',
+      'Prob. Sharpe > 0',
+      'Stability',
+      'Tail Ratio 95/5',
+    ])
+    expect(await section('Drawdown')).toEqual(['Max Drawdown', 'Longest Underwater', 'Ulcer Index', 'Recovery Factor', 'Gain-to-Pain (Monthly)'])
+  })
+
+  it('MultiStrategyPanel states the Sharpe ratio with its autocorrelation penalty', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, smart_sharpe: 0.84, smart_sortino: 1.1, autocorr_penalty: 1.09 },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    const read = async (label: string) =>
+      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+    expect(await read('Smart Sharpe')).toBe('0.84')
+    expect(await read('Smart Sortino')).toBe('1.10')
+    expect(await read('Autocorr Penalty')).toBe('1.09x')
+  })
+
+  it('WalkForwardPanel states the out-of-sample Sharpe ratio with its autocorrelation penalty', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, smart_sharpe: 0.5, smart_sortino: 0.55, autocorr_penalty: 1.2 },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    const read = async (label: string) =>
+      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+    expect(await read('OOS Smart Sharpe')).toBe('0.50')
+    expect(await read('OOS Smart Sortino')).toBe('0.55')
+    expect(await read('OOS Autocorr Penalty')).toBe('1.20x')
+  })
+
+  it('MultiStrategyPanel states the Sortino ratio with its autocorrelation penalty', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, smart_sortino: 1.1, autocorr_penalty: 1.09 },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    expect(await screen.findByText('Smart Sortino', { exact: true })).toBeInTheDocument()
+  })
+
+  it('WalkForwardPanel states the out-of-sample Sortino ratio with its autocorrelation penalty', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, smart_sortino: 0.62, autocorr_penalty: 1.2 },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    expect((await screen.findByText('OOS Smart Sortino', { exact: true })).nextElementSibling?.textContent).toBe('0.62')
+  })
+
+  it('a result that states no penalty adds no card', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('Sortino', { exact: true })
+
+    expect(screen.queryByText('Smart Sharpe', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('Smart Sortino', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('Autocorr Penalty', { exact: true })).not.toBeInTheDocument()
+  })
+
+  it('MultiStrategyPanel states the omega ratio of the run', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, omega_ratio: 1.37 },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    expect((await screen.findByText('Omega', { exact: true })).nextElementSibling?.textContent).toBe('1.37x')
+  })
+
+  it('WalkForwardPanel states the omega ratio of the out-of-sample equity', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, omega_ratio: 0.62 },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    expect((await screen.findByText('OOS Omega', { exact: true })).nextElementSibling?.textContent).toBe('0.62x')
+  })
+
+  it('a run that never lost states no omega and the card reads a dash', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    expect((await screen.findByText('Omega', { exact: true })).nextElementSibling?.textContent).toBe('—')
+  })
+
+  it('MultiStrategyPanel draws the omega curve of the run beside its benchmark', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: {
+        ...mockBacktestRes.metrics,
+        omega_curve: { run: [[0, 1.08], [0.025, 0.9]], benchmark: [[0, 1.2], [0.05, 0.8]] },
+      },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    await screen.findByRole('heading', { name: 'Omega Curve' })
+    expect(screen.getByText(/橙色虚线为基准/)).toBeInTheDocument()
+  })
+
+  it('WalkForwardPanel states the out-of-sample omega curve in words when it holds one point', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, omega_curve: { run: [[0, 0.62]], benchmark: null } },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    expect(await screen.findByText(/OOS Omega Curve: Omega 0.62x at a 0% threshold/)).toBeInTheDocument()
+  })
+
+  it('a result that states no omega curve draws none', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('Sortino', { exact: true })
+
+    expect(screen.queryByRole('heading', { name: 'Omega Curve' })).not.toBeInTheDocument()
+  })
+
+  it('MultiStrategyPanel states the Kelly fraction of the run', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, kelly_fraction: 0.37 },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    expect((await screen.findByText('Kelly Fraction', { exact: true })).nextElementSibling?.textContent).toBe('37.0%')
+  })
+
+  it('WalkForwardPanel states a negative out-of-sample Kelly fraction with its sign and a dash when none', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, kelly_fraction: -0.12 },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    expect((await screen.findByText('OOS Kelly Fraction', { exact: true })).nextElementSibling?.textContent).toBe('-12.0%')
   })
 
   it('WalkForwardPanel groups its out-of-sample cards under titled headings', async () => {
@@ -780,11 +1085,16 @@ describe('Quant Workbench panels', () => {
           ) ?? []),
         ],
       ].map((el) => el.textContent)
-    expect(labels('Out-of-Sample Performance')).toEqual(['OOS Return', 'OOS Sharpe', 'IS → OOS Degradation'])
+    expect(labels('Out-of-Sample Performance')).toEqual(['OOS Return', 'OOS Sharpe', 'OOS Stability', 'OOS Tail Ratio 95/5', 'OOS Omega', 'OOS Kelly Fraction', 'IS → OOS Degradation'])
     expect(labels('Out-of-Sample Evidence')).toEqual([
       'OOS Min Track Record',
+      'OOS Prob. Sharpe > 0',
       'OOS Positive 3M Windows',
       'OOS Positive 1Y Windows',
+      'OOS Best 3M Window',
+      'OOS Worst 3M Window',
+      'OOS Best 1Y Window',
+      'OOS Worst 1Y Window',
     ])
   })
 
@@ -817,6 +1127,120 @@ describe('Quant Workbench panels', () => {
     expect(mocks.runWalkForward).toHaveBeenCalledTimes(1)
   })
 
+  it('the backtest result and the walk-forward panel state the Sharpe band', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, sharpe_band: { samples: 1000, p5: 1.2, median: 1.6, p95: 1.85 } },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+
+    expect((await screen.findByText('Sharpe 95% Band', { exact: true })).nextElementSibling?.textContent).toBe('1.20 – 1.85')
+  })
+
+  it('WalkForwardPanel states the band of the out-of-sample Sharpe', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, sharpe_band: { samples: 980, p5: 0.4, median: 0.9, p95: 1.3 } },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    expect((await screen.findByText('OOS Sharpe 95% Band', { exact: true })).nextElementSibling?.textContent).toBe('0.40 – 1.30')
+  })
+
+  it('the backtest result states the return against its losses', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, recovery_factor: 0.846123, gain_to_pain_ratio: -0.5 },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+
+    const read = async (label: string) =>
+      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+    expect(await read('Recovery Factor')).toBe('0.85')
+    expect(await read('Gain-to-Pain (Monthly)')).toBe('-0.50')
+  })
+
+  it('the backtest result states its stability, and a dash without the reading', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+
+    expect((await screen.findByText('Stability', { exact: true })).nextElementSibling?.textContent).toBe('0.91')
+
+    mocks.runBacktest.mockResolvedValue({ ...mockBacktestRes, metrics: { ...mockBacktestRes.metrics, stability: undefined } })
+    cleanup()
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+
+    expect((await screen.findByText('Stability', { exact: true })).nextElementSibling?.textContent).toBe('—')
+  })
+
+  it('WalkForwardPanel states the stability of the stitched out-of-sample curve', async () => {
+    mocks.runWalkForward.mockResolvedValue({ ...mockWalkForwardRes, oos_metrics: { ...mockWalkForwardRes.oos_metrics, stability: 0.88 } })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    expect((await screen.findByText('OOS Stability', { exact: true })).nextElementSibling?.textContent).toBe('0.88')
+  })
+
+  it('the backtest result and the walk-forward panel state the probability the Sharpe is above zero', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+
+    expect((await screen.findByText('Prob. Sharpe > 0', { exact: true })).nextElementSibling?.textContent).toBe('93.4%')
+
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, sharpe_above_zero_prob: undefined },
+    })
+    cleanup()
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    expect((await screen.findByText('Prob. Sharpe > 0', { exact: true })).nextElementSibling?.textContent).toBe('—')
+  })
+
+  it('WalkForwardPanel states the probability over its stitched out-of-sample curve', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: { ...mockWalkForwardRes.oos_metrics, sharpe_above_zero_prob: 0.6402 },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    expect((await screen.findByText('OOS Prob. Sharpe > 0', { exact: true })).nextElementSibling?.textContent).toBe('64.0%')
+  })
+
+  it('the backtest result states its tail ratio', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: { ...mockBacktestRes.metrics, tail_ratio: 1.37 },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+
+    expect((await screen.findByText('Tail Ratio 95/5', { exact: true })).nextElementSibling?.textContent).toBe('1.37x')
+  })
+
+  it('the backtest result states the drawdowns of the shuffled paths', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      metrics: {
+        ...mockBacktestRes.metrics,
+        monte_carlo: { sims: 1000, max_drawdown_median: 0.09, max_drawdown_p95: 0.14, run_max_drawdown_share: 0.4 },
+      },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+
+    const read = async (label: string) =>
+      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+    expect(await read('Shuffled Max Drawdown')).toBe('9.00%')
+    expect(await read('Shuffled Max Drawdown (95th)')).toBe('14.00%')
+    expect(await read("Shuffled Paths Drawing This Run's")).toBe('40.00%')
+  })
+
   it('WalkForwardPanel states the drawdown readings of the stitched out-of-sample equity', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
@@ -826,6 +1250,26 @@ describe('Quant Workbench panels', () => {
     expect(await read('OOS Max Drawdown')).toBe('-3.10%')
     expect(await read('OOS Longest Underwater')).toBe('41 bars')
     expect(await read('OOS Ulcer Index')).toBe('2.10%')
+    expect(await read('OOS Recovery Factor')).toBe('—')
+    expect(await read('OOS Gain-to-Pain (Monthly)')).toBe('—')
+  })
+
+  it('WalkForwardPanel states the drawdowns of the shuffled out-of-sample paths', async () => {
+    mocks.runWalkForward.mockResolvedValue({
+      ...mockWalkForwardRes,
+      oos_metrics: {
+        ...mockWalkForwardRes.oos_metrics,
+        monte_carlo: { sims: 1000, max_drawdown_median: 0.05, max_drawdown_p95: 0.08, run_max_drawdown_share: 0.6 },
+      },
+    })
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    const read = async (label: string) =>
+      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+    expect(await read('OOS Shuffled Max Drawdown')).toBe('5.00%')
+    expect(await read('OOS Shuffled Max Drawdown (95th)')).toBe('8.00%')
+    expect(await read("OOS Shuffled Paths Drawing This Run's")).toBe('60.00%')
   })
 
   it('WalkForwardPanel sends the cadence it is given and restates it from the result', async () => {

@@ -6,6 +6,10 @@ export type BenchmarkRelative = {
   alpha: number | null
   upsideCapture: number | null
   downsideCapture: number | null
+  /** Annualized standard deviation of the active return; null when the run stated none. */
+  trackingError: number | null
+  /** Active return annualized over the tracking error; null when the run stated none. */
+  informationRatio: number | null
 }
 
 function readNumber(metrics: Metrics, key: string): number | null {
@@ -22,10 +26,26 @@ export function readBenchmarkRelative(metrics: Metrics): BenchmarkRelative | nul
   const alpha = readNumber(metrics, 'alpha_annualized')
   const upsideCapture = readNumber(metrics, 'upside_capture')
   const downsideCapture = readNumber(metrics, 'downside_capture')
-  if (beta === null && alpha === null && upsideCapture === null && downsideCapture === null) {
+  const trackingError = readNumber(metrics, 'tracking_error')
+  const informationRatio = readNumber(metrics, 'information_ratio')
+  if (
+    beta === null &&
+    alpha === null &&
+    upsideCapture === null &&
+    downsideCapture === null &&
+    trackingError === null &&
+    informationRatio === null
+  ) {
     return null
   }
-  return { beta, alpha, upsideCapture, downsideCapture }
+  return {
+    beta,
+    alpha,
+    upsideCapture,
+    downsideCapture,
+    trackingError,
+    informationRatio,
+  }
 }
 
 /** A share of the benchmark's move, stated as a multiple; — when it was not read. */

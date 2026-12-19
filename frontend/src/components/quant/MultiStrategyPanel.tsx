@@ -30,7 +30,16 @@ import { DrawdownEpisodesTable } from './DrawdownEpisodesTable'
 import { EndOfRunNote } from './EndOfRunNote'
 import { benchmarkGroups } from './benchmarkGroups'
 import { MetricCardGroups } from './MetricCardGroups'
+import { OmegaCurveChart } from './OmegaCurveChart'
+import { PeriodExtremesTable } from './PeriodExtremesTable'
+import { WinPeriodsTable } from './WinPeriodsTable'
 import { PeriodReturnTable } from './PeriodReturnTable'
+import { RollingBetaChart } from './RollingBetaChart'
+import { monteCarloCards } from './monteCarloCards'
+import { sharpeBandCard } from './sharpeBand'
+import { kellyCard, omegaCard } from './sharpeConfidence'
+import { smartSharpeCards } from './smartSharpe'
+import { RollingSharpeChart } from './RollingSharpeChart'
 import { RebalanceNeighboursNote } from './RebalanceNeighboursNote'
 import { SleeveSignalNote } from './SleeveSignalNote'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
@@ -43,6 +52,7 @@ import { UnpricedTailNote } from './UnpricedTailNote'
 import { RunRulesNote } from './RunRulesNote'
 import { SelectionBufferNote } from './SelectionBufferNote'
 import { trackRecordReading } from '@/lib/track-record'
+import { extremeReading, readRollingExtremes } from '@/lib/rolling-extremes'
 import { readRollingQuarter, readRollingYear, rollingReading } from '@/lib/rolling-windows'
 import {
   SELECTION_BUFFER_BOUNDS,
@@ -478,6 +488,23 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                     label: 'Positive 1Y Windows',
                     value: rollingReading(readRollingYear(result.metrics)),
                   },
+                  // The best and the worst quarter-length window, each with the day it ended.
+                  {
+                    label: 'Best 3M Window',
+                    value: extremeReading(readRollingExtremes(result.metrics, 63), 'best'),
+                  },
+                  {
+                    label: 'Worst 3M Window',
+                    value: extremeReading(readRollingExtremes(result.metrics, 63), 'worst'),
+                  },
+                  {
+                    label: 'Best 1Y Window',
+                    value: extremeReading(readRollingExtremes(result.metrics, 252), 'best'),
+                  },
+                  {
+                    label: 'Worst 1Y Window',
+                    value: extremeReading(readRollingExtremes(result.metrics, 252), 'worst'),
+                  },
                 ],
               },
               {
@@ -485,8 +512,23 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 cards: [
                   { label: 'Sharpe', value: fmtNum(result.metrics.sharpe, 2) },
                   { label: 'Sortino', value: fmtNum(result.metrics.sortino, 2) },
+                  omegaCard(result.metrics.omega_ratio),
+                  kellyCard(result.metrics.kelly_fraction),
+                  // The 5th to the 95th percentile of the Sharpe read over resamples of the run.
+                  ...sharpeBandCard(result.metrics.sharpe_band),
+                  ...smartSharpeCards(result.metrics),
                   { label: 'Martin', value: fmtNum(result.metrics.martin_ratio, 2) },
                   { label: 'Min Track Record', value: trackRecordReading(result.metrics) },
+                  // The probability the Sharpe reads above zero over the bars the run has.
+                  { label: 'Prob. Sharpe > 0', value: fmtPct(result.metrics.sharpe_above_zero_prob, 1) },
+                  // The R-squared of a line fitted to the log equity; a run that cannot state it reads a dash.
+                  { label: 'Stability', value: fmtNum(result.metrics.stability, 2) },
+                  {
+                    // The 95th percentile return over the size of the 5th percentile one; a run
+                    // whose 5th percentile does not lose states none.
+                    label: 'Tail Ratio 95/5',
+                    value: result.metrics.tail_ratio != null ? `${result.metrics.tail_ratio.toFixed(2)}x` : '—',
+                  },
                 ],
               },
               {
@@ -501,6 +543,10 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                         ? fmtPct(result.metrics.ulcer_index, 2)
                         : '—',
                   },
+                  ...monteCarloCards(result.metrics.monte_carlo),
+                  // The return over the deepest fall, and over the losing months; not annualized.
+                  { label: 'Recovery Factor', value: fmtNum(result.metrics.recovery_factor, 2) },
+                  { label: 'Gain-to-Pain (Monthly)', value: fmtNum(result.metrics.gain_to_pain_ratio, 2) },
                 ],
               },
               {
@@ -525,7 +571,12 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
             <CardContent className="p-6 space-y-6">
               <EquityBenchmarkChart data={result.equity_curve} />
               <DrawdownChart data={result.equity_curve} />
+              <RollingSharpeChart points={result.equity_curve} />
+              <RollingBetaChart points={result.equity_curve} />
               <PeriodReturnTable points={result.equity_curve} />
+              <WinPeriodsTable metrics={result.metrics} />
+              <PeriodExtremesTable metrics={result.metrics} />
+              <OmegaCurveChart metrics={result.metrics} />
               {result.sleeve_weights_history.length > 0 && (
                 <SleeveWeightsChart
                   history={result.sleeve_weights_history}

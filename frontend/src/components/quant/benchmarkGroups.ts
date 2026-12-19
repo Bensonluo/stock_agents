@@ -23,6 +23,8 @@ export function benchmarkGroups(
         { label: `${prefix}Alpha (Annual)`, value: fmtPct(relative.alpha, 2) },
         { label: `${prefix}Upside Capture`, value: captureReading(relative.upsideCapture) },
         { label: `${prefix}Downside Capture`, value: captureReading(relative.downsideCapture) },
+        { label: `${prefix}Tracking Error`, value: fmtPct(relative.trackingError, 2) },
+        { label: `${prefix}Information Ratio`, value: fmtNum(relative.informationRatio, 2) },
       ],
     },
   ]

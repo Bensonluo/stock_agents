@@ -29,8 +29,12 @@ import { MAX_WALKFORWARD_CANDIDATES, expandCandidates, readBufferList } from '@/
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { benchmarkGroups } from './benchmarkGroups'
 import { DrawdownEpisodesTable } from './DrawdownEpisodesTable'
+import { OmegaCurveChart } from './OmegaCurveChart'
+import { PeriodExtremesTable } from './PeriodExtremesTable'
+import { WinPeriodsTable } from './WinPeriodsTable'
 import { MetricCardGroups } from './MetricCardGroups'
 import { trackRecordReading } from '@/lib/track-record'
+import { extremeReading, readRollingExtremes } from '@/lib/rolling-extremes'
 import { readRollingQuarter, readRollingYear, rollingReading } from '@/lib/rolling-windows'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
@@ -42,6 +46,11 @@ import { readWalkForwardEfficiency, wfeLabel } from '../../lib/walk-forward-effi
 import { PboNote } from './PboNote'
 import { sr0HurdleLabel } from '@/lib/walkforward-readout'
 import { UniverseSelect } from './UniverseSelect'
+import { RollingSharpeChart } from './RollingSharpeChart'
+import { monteCarloCards } from './monteCarloCards'
+import { sharpeBandCard } from './sharpeBand'
+import { smartSharpeCards } from './smartSharpe'
+import { kellyCard, omegaCard, tailRatioCard } from './sharpeConfidence'
 import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtNum, fmtPct } from './format'
 
@@ -455,6 +464,12 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 cards: [
                   { label: 'OOS Return', value: fmtPct(result.oos_metrics.total_return, 2) },
                   { label: 'OOS Sharpe', value: fmtNum(result.oos_metrics.sharpe, 2) },
+                  { label: 'OOS Stability', value: fmtNum(result.oos_metrics.stability, 2) },
+                  tailRatioCard(result.oos_metrics.tail_ratio, 'OOS '),
+                  omegaCard(result.oos_metrics.omega_ratio, 'OOS '),
+                  kellyCard(result.oos_metrics.kelly_fraction, 'OOS '),
+                  ...sharpeBandCard(result.oos_metrics.sharpe_band, 'OOS '),
+                  ...smartSharpeCards(result.oos_metrics, 'OOS '),
                   {
                     label: 'IS → OOS Degradation',
                     value: fmtNum(result.is_vs_oos_degradation, 2),
@@ -492,12 +507,20 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                         : '—',
                   },
                   { label: 'OOS Ulcer Index', value: fmtPct(result.oos_metrics.ulcer_index, 2) },
+                  ...monteCarloCards(result.oos_metrics.monte_carlo, 'OOS '),
+                  { label: 'OOS Recovery Factor', value: fmtNum(result.oos_metrics.recovery_factor, 2) },
+                  { label: 'OOS Gain-to-Pain (Monthly)', value: fmtNum(result.oos_metrics.gain_to_pain_ratio, 2) },
                 ],
               },
               {
                 title: 'Out-of-Sample Evidence',
                 cards: [
                   { label: 'OOS Min Track Record', value: trackRecordReading(result.oos_metrics) },
+                  // The probability the out-of-sample Sharpe reads above zero over its bars.
+                  {
+                    label: 'OOS Prob. Sharpe > 0',
+                    value: fmtPct(result.oos_metrics.sharpe_above_zero_prob, 1),
+                  },
                   {
                     label: 'OOS Positive 3M Windows',
                     value: rollingReading(readRollingQuarter(result.oos_metrics)),
@@ -505,6 +528,22 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   {
                     label: 'OOS Positive 1Y Windows',
                     value: rollingReading(readRollingYear(result.oos_metrics)),
+                  },
+                  {
+                    label: 'OOS Best 3M Window',
+                    value: extremeReading(readRollingExtremes(result.oos_metrics, 63), 'best'),
+                  },
+                  {
+                    label: 'OOS Worst 3M Window',
+                    value: extremeReading(readRollingExtremes(result.oos_metrics, 63), 'worst'),
+                  },
+                  {
+                    label: 'OOS Best 1Y Window',
+                    value: extremeReading(readRollingExtremes(result.oos_metrics, 252), 'best'),
+                  },
+                  {
+                    label: 'OOS Worst 1Y Window',
+                    value: extremeReading(readRollingExtremes(result.oos_metrics, 252), 'worst'),
                   },
                 ],
               },
@@ -518,6 +557,16 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 data={result.oos_equity}
                 title="Stitched Strictly Out-of-Sample Equity"
               />
+
+              <RollingSharpeChart
+                points={result.oos_equity}
+                title="OOS Rolling Sharpe"
+                subject="样本外滚动夏普比率"
+              />
+
+              <OmegaCurveChart metrics={result.oos_metrics} title="OOS Omega Curve" />
+              <WinPeriodsTable metrics={result.oos_metrics} prefix="OOS " />
+              <PeriodExtremesTable metrics={result.oos_metrics} prefix="OOS " />
 
               <FoldConsistencyNote folds={result.folds} />
 
