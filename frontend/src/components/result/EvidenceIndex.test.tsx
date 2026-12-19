@@ -51,6 +51,8 @@ describe('EvidenceIndexSection', () => {
   it('names the columns and keeps its heading once a record is open', () => {
     render(<EvidenceIndexSection evidenceIndex={index} title="证据" />)
     expect(screen.getByRole('heading', { name: '证据' })).toBeInTheDocument()
+    // The icon sits beside the title, as on the other cards, and leaves the heading's name.
+    expect(screen.getByRole('heading', { name: '证据' }).querySelector('svg')).toBeInTheDocument()
     fireEvent.click(screen.getByText('AAPL · 2 条证据'))
     expect(screen.getByRole('columnheader', { name: '截至' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '截至' }).textContent).toBe('截至')

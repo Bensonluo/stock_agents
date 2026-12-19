@@ -55,8 +55,17 @@ def test_fetch_statements_is_off_with_the_yfinance_gate(monkeypatch) -> None:
     assert statements.fetch_statements("AAPL") is None
 
 
-def test_fetch_statements_leaves_a_share_symbols_to_akshare() -> None:
-    assert statements.fetch_statements("600000") is None
+def test_fetch_statements_hands_an_a_share_symbol_to_the_akshare_tables(monkeypatch) -> None:
+    # The A-share download has its own module and its own tests; the seam only routes to it.
+    block = {"income_statement": {"dates": ["2025-12-31"], "data": {}}}
+    monkeypatch.setattr(statements, "fetch_cn_statements", lambda symbol: block)
+
+    def refuse(self, s):
+        raise AssertionError("yfinance must not be asked for an A-share symbol")
+
+    monkeypatch.setattr(statements.yf, "Ticker", refuse)
+
+    assert statements.fetch_statements("600000") is block
 
 
 def test_a_raising_download_states_none(monkeypatch) -> None:

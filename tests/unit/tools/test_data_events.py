@@ -732,6 +732,7 @@ async def test_cn_wire_attaches_via_async_seam(monkeypatch: pytest.MonkeyPatch) 
         lambda *args, **kwargs: {"metrics": {"pe_ratio": 5.0}},
     )
     monkeypatch.setattr(data_agent_mod.DataCollectionAgent, "_fetch_cn_event_calendar", _fake_seam)
+    monkeypatch.setattr(data_agent_mod, "fetch_cn_statements", lambda symbol: None)
 
     agent = data_agent_mod.DataCollectionAgent(name="data_collection")
     result = await agent._fetch_financial_data("600000")
@@ -753,6 +754,7 @@ async def test_cn_wire_toggle_off_skips_the_seam(monkeypatch: pytest.MonkeyPatch
         lambda *args, **kwargs: {"metrics": {"pe_ratio": 5.0}},
     )
     monkeypatch.setattr(data_agent_mod.DataCollectionAgent, "_fetch_cn_event_calendar", _spy_seam)
+    monkeypatch.setattr(data_agent_mod, "fetch_cn_statements", lambda symbol: None)
     monkeypatch.setattr(get_settings(), "events_enabled", False)
 
     agent = data_agent_mod.DataCollectionAgent(name="data_collection")
@@ -775,11 +777,70 @@ async def test_cn_events_survive_provider_chain_fallback(monkeypatch: pytest.Mon
     monkeypatch.setattr(data_agent_mod, "_sync_fetch_financial_data", lambda *args, **kwargs: {})
     monkeypatch.setattr(data_agent_mod, "fetch_stock_data", _fake_fallback)
     monkeypatch.setattr(data_agent_mod.DataCollectionAgent, "_fetch_cn_event_calendar", _fake_seam)
+    monkeypatch.setattr(data_agent_mod, "fetch_cn_statements", lambda symbol: None)
 
     agent = data_agent_mod.DataCollectionAgent(name="data_collection")
     result = await agent._fetch_financial_data("600000")
     assert result["metrics"] == {"pe_ratio": 6.0}
     assert result["event_calendar"] == _EVENT_BLOCK
+
+
+_STATEMENT_BLOCK = {"income_statement": {"dates": ["2025-12-31"], "data": {}}}
+
+
+@pytest.mark.asyncio
+async def test_cn_statements_attach_to_a_block_that_carries_none(monkeypatch) -> None:
+    """A six-digit symbol's block states empty statements; the Sina tables fill them."""
+
+    def _fake_download(symbol: str):
+        return _STATEMENT_BLOCK
+
+    monkeypatch.setattr(
+        data_agent_mod,
+        "_sync_fetch_financial_data",
+        lambda *args, **kwargs: {"metrics": {"pe_ratio": 5.0}},
+    )
+    monkeypatch.setattr(data_agent_mod, "fetch_cn_statements", _fake_download)
+
+    agent = data_agent_mod.DataCollectionAgent(name="data_collection")
+    result = await agent._fetch_financial_data("600519")
+
+    assert result["income_statement"] == _STATEMENT_BLOCK["income_statement"]
+
+
+@pytest.mark.asyncio
+async def test_a_block_with_its_own_statements_is_not_downloaded_over(monkeypatch) -> None:
+    own = {"dates": ["2025-12-31"], "data": {"Total Revenue": [1.0]}}
+    monkeypatch.setattr(
+        data_agent_mod,
+        "_sync_fetch_financial_data",
+        lambda *args, **kwargs: {"metrics": {"pe_ratio": 5.0}, "income_statement": own},
+    )
+
+    def refuse(symbol: str):
+        raise AssertionError("statements already present")
+
+    monkeypatch.setattr(data_agent_mod, "fetch_cn_statements", refuse)
+
+    agent = data_agent_mod.DataCollectionAgent(name="data_collection")
+    result = await agent._fetch_financial_data("600519")
+
+    assert result["income_statement"] == own
+
+
+@pytest.mark.asyncio
+async def test_a_failed_download_leaves_the_block_as_it_was(monkeypatch) -> None:
+    monkeypatch.setattr(
+        data_agent_mod,
+        "_sync_fetch_financial_data",
+        lambda *args, **kwargs: {"metrics": {"pe_ratio": 5.0}},
+    )
+    monkeypatch.setattr(data_agent_mod, "fetch_cn_statements", lambda symbol: None)
+
+    agent = data_agent_mod.DataCollectionAgent(name="data_collection")
+    result = await agent._fetch_financial_data("600519")
+
+    assert "income_statement" not in result
 
 
 # ── Live smoke (deselected by default: addopts -m 'not network') ────

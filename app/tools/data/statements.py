@@ -13,6 +13,7 @@ import pandas as pd
 import yfinance as yf
 
 from app.config import get_settings
+from app.tools.data.cn_statements import fetch_cn_statements
 from app.tools.data.fetcher_common import _convert_to_yahoo_symbol
 from app.utils.logging import get_logger
 
@@ -57,9 +58,9 @@ def fetch_statements(symbol: str) -> dict[str, Any]:
     Runs the download on the calling thread; an event loop should hand it to
     ``asyncio.to_thread``.
     """
-    if not get_settings().yfinance_enabled:
-        return None
     if symbol.isdigit() and len(symbol) == 6:
+        return fetch_cn_statements(symbol)
+    if not get_settings().yfinance_enabled:
         return None
     try:
         return _sync_fetch_statements(_convert_to_yahoo_symbol(symbol))

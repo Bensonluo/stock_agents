@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { ListChecks } from 'lucide-react'
+
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 // 一条证据记录：一个指标当次的数值、量纲、时间、来源与公式。
@@ -92,7 +94,10 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center gap-2">{title}</CardTitle>
+        <CardTitle className="text-base flex items-center gap-2">
+          <ListChecks className="h-4 w-4" />
+          {title}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         {list}

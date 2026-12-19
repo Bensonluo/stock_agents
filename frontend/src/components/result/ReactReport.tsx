@@ -435,6 +435,9 @@ export function ReactReport({ answer, report: structuredReport }: {
                     )}
                     <ScoreBreakdown f={f} />
                     <div className="flex justify-between"><span className="text-slate-500">建议</span><span className="font-medium">{actionZh(f.recommendation)}</span></div>
+                    {f.quality?.status === 'insufficient_data' && (
+                      <p className="text-xs text-slate-500">报表质量：数据不足，未读出</p>
+                    )}
                     {qualityReading(f.quality).length > 0 && (
                       <div>
                         <p className="mb-1 text-xs text-slate-500">报表质量</p>

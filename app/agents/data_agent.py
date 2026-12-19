@@ -30,6 +30,7 @@ _akshare_semaphore = asyncio.Semaphore(5)
 # provider chain emits the same metrics); the three pure re-exports
 # (F401-suppressed) keep this module the single import point for the
 # agent's call sites and its existing tests.
+from app.tools.data.cn_statements import fetch_cn_statements  # noqa: E402
 from app.tools.data.consensus import (  # noqa: E402
     fetch_cn_consensus,
     fetch_us_consensus,
@@ -798,6 +799,22 @@ class DataCollectionAgent(BaseAgent):
                 events = await self._fetch_cn_event_calendar(symbol)
                 if events is not None:
                     result["event_calendar"] = events
+
+            # CN statements (AkShare's Sina report tables): a six-digit
+            # symbol's yfinance block carries empty statements, so its
+            # statement quality read 数据不足 on the pipeline page. The
+            # download has its own gate and back-off leg; attached after
+            # the fallback resolution like the calendar, and a block that
+            # already carries statements is left as it is.
+            if (
+                result
+                and benchmark_ticker_for(symbol) == BENCHMARK_TICKERS["cn"]
+                and not result.get("income_statement")
+            ):
+                async with _akshare_semaphore:
+                    statements = await asyncio.to_thread(fetch_cn_statements, symbol)
+                if statements:
+                    result = {**result, **statements}
 
             # US quarterly trend depth (East Money fill-only): the deploy
             # host is Yahoo-rate-limited on every endpoint (verified

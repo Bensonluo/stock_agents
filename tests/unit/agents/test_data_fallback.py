@@ -256,6 +256,7 @@ class TestRaisingPrimaryDegradation:
         monkeypatch.setattr(data_agent_module, "_sync_fetch_financial_data", _raise)
         calendar_mock = AsyncMock(return_value={"events": [{"type": "earnings_forecast"}]})
         monkeypatch.setattr(agent, "_fetch_cn_event_calendar", calendar_mock)
+        monkeypatch.setattr(data_agent_module, "fetch_cn_statements", lambda symbol: None)
 
         result = await agent._fetch_financial_data("600519")
 

@@ -120,6 +120,22 @@ describe('ReactResultPage', () => {
     expect(within(card).getByText('四项之中，盈利能力得分较高（71 / 100），估值得分较低（30 / 100）。')).toBeInTheDocument()
   })
 
+  it('says when a symbol\'s statement quality could not be read for lack of data', async () => {
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      report: {
+        sections: {
+          fundamental_analysis: {
+            overall_rating: 'buy',
+            by_symbol: { '600519': { recommendation: 'buy', quality: { status: 'insufficient_data' } } },
+          },
+        },
+      },
+    } as never)
+    render(<ReactResultPage threadId="react-1" />)
+    expect(await screen.findByText('报表质量：数据不足，未读出')).toBeInTheDocument()
+  })
+
   it('says under the title what was asked, not the id of the run', async () => {
     vi.spyOn(API, 'getReactResult').mockResolvedValue({
       ...RESULT,
