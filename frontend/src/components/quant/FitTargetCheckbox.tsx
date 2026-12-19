@@ -8,7 +8,7 @@ interface FitTargetCheckboxProps {
 
 // What the switch does, in the words every form that takes it uses.
 export const FIT_TARGET_HINT =
-  "With the fit on, a rebalance keeps the names the equity can hold in whole lots and scales them up to carry the target's total weight."
+  '开启后,调仓只保留资金买得起整手的股票,并按比例放大它们,使仓位合计仍达到目标的总体重量。'
 
 /**
  * The switch of the capital fit on a form that plans to one target: a backtest in the
@@ -25,7 +25,7 @@ export function FitTargetCheckbox({ id, checked, onChecked, hint }: FitTargetChe
           checked={checked}
           onChange={(event) => onChecked(event.target.checked)}
         />
-        Fit target to capital
+        按资金适配目标
       </label>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>

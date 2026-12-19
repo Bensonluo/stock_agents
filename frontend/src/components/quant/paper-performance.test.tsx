@@ -215,10 +215,10 @@ describe('PaperPerformanceCard', () => {
   it('states the drawdowns of the shuffled paths beside the equity curve', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="25:14:2:1042500" />)
 
-    expect(await screen.findByText('Shuffled Max Drawdown (95th)')).toBeInTheDocument()
+    expect(await screen.findByText('打乱顺序后的最大回撤(95 分位)')).toBeInTheDocument()
     const region = screen.getByRole('region', { name: /打乱顺序模拟/ })
-    expect(region.textContent).toContain('Shuffled Max Drawdown1.10%')
-    expect(region.textContent).toContain('Shuffled Max Drawdown (95th)1.70%')
+    expect(region.textContent).toContain('打乱顺序后的最大回撤1.10%')
+    expect(region.textContent).toContain('打乱顺序后的最大回撤(95 分位)1.70%')
     expect(region.textContent).toContain("Shuffled Paths Drawing This Run's80.00%")
   })
 
@@ -226,14 +226,14 @@ describe('PaperPerformanceCard', () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
     const region = await screen.findByRole('region', { name: /夏普比率的把握/ })
-    expect(region.textContent).toContain('Sharpe 95% Band0.90 – 2.60')
-    expect(region.textContent).toContain('Prob. Sharpe > 099.5%')
-    expect(region.textContent).toContain('Skew-0.42')
-    expect(region.textContent).toContain('Kurtosis (excess)3.10')
-    expect(region.textContent).toContain('Stability0.90')
-    expect(region.textContent).toContain('Tail Ratio 95/51.37x')
-    expect(region.textContent).toContain('VaR 95% (Daily)-0.60%')
-    expect(region.textContent).toContain('CVaR 95% (Daily)-1.10%')
+    expect(region.textContent).toContain('夏普 95% 区间0.90 – 2.60')
+    expect(region.textContent).toContain('夏普高于零的概率99.5%')
+    expect(region.textContent).toContain('偏度-0.42')
+    expect(region.textContent).toContain('超额峰度3.10')
+    expect(region.textContent).toContain('曲线稳定性0.90')
+    expect(region.textContent).toContain('尾部比率 95/51.37x')
+    expect(region.textContent).toContain('VaR 95%(日度)-0.60%')
+    expect(region.textContent).toContain('CVaR 95%(日度)-1.10%')
   })
 
   it('shows no Sharpe confidence section when the account states none', async () => {
@@ -249,37 +249,37 @@ describe('PaperPerformanceCard', () => {
   it('states the winning periods of the account curve', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    const table = await screen.findByRole('table', { name: 'Winning Period' })
-    expect(within(table).getAllByRole('row')[1].textContent).toBe('Day62.5% (10 of 16)')
+    const table = await screen.findByRole('table', { name: '各周期赚钱占比' })
+    expect(within(table).getAllByRole('row')[1].textContent).toBe('日62.5% (10 / 16)')
   })
 
   it('states the risk-adjusted readings of the account curve', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
     const region = await screen.findByRole('region', { name: /风险调整读数/ })
-    expect(region.textContent).toContain('Autocorr Penalty1.05x')
-    expect(region.textContent).toContain('Smart Sharpe0.84')
-    expect(region.textContent).toContain('Smart Sortino1.10')
-    expect(region.textContent).toContain('Omega1.37x')
-    expect(region.textContent).toContain('Kelly Fraction37.0%')
-    expect(region.textContent).toContain('Common Sense Ratio1.86x')
+    expect(region.textContent).toContain('自相关惩罚1.05x')
+    expect(region.textContent).toContain('自相关调整后夏普0.84')
+    expect(region.textContent).toContain('自相关调整后索提诺1.10')
+    expect(region.textContent).toContain('Omega 比率1.37x')
+    expect(region.textContent).toContain('凯利比例37.0%')
+    expect(region.textContent).toContain('常识比率1.86x')
   })
 
   it('states the rolling windows of the account curve', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
     const region = await screen.findByRole('region', { name: /滚动窗口 · 账户曲线/ })
-    expect(region.textContent).toContain('Positive 3M Windows61.0% of 200')
-    expect(region.textContent).toContain('Best 3M Window+12.05% (2024-06-28)')
-    expect(region.textContent).not.toContain('Positive 1Y Windows')
+    expect(region.textContent).toContain('近 3 月窗口赚钱占比61.0% / 200')
+    expect(region.textContent).toContain('最好 3 月窗口+12.05% (2024-06-28)')
+    expect(region.textContent).not.toContain('近 1 年窗口赚钱占比')
   })
 
   it('states the rolling windows of the benchmark beside the account curve', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
     const region = (await screen.findAllByRole('region', { name: /滚动窗口/ })).pop()!
-    expect(region.textContent).toContain('Benchmark Positive 3M Windows54.0% of 180')
-    expect(region.textContent).not.toContain('Benchmark Positive 1Y Windows')
+    expect(region.textContent).toContain('基准 近 3 月窗口赚钱占比54.0% / 180')
+    expect(region.textContent).not.toContain('基准 近 1 年窗口赚钱占比')
   })
 
   it('shows no benchmark rolling-window group when the account states none', async () => {
@@ -322,10 +322,10 @@ describe('PaperPerformanceCard', () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
     const region = await screen.findByRole('region', { name: /回撤读数/ })
-    expect(region.textContent).toContain('Longest Underwater12 bars')
-    expect(region.textContent).toContain('Ulcer Index3.12%')
-    expect(region.textContent).toContain('Martin—')
-    expect(region.textContent).toContain('Recovery Factor1.95')
+    expect(region.textContent).toContain('最长水下时间12 根')
+    expect(region.textContent).toContain('溃疡指数3.12%')
+    expect(region.textContent).toContain('马丁比率—')
+    expect(region.textContent).toContain('修复系数1.95')
   })
 
   it('shows no drawdown reading section when the account states none', async () => {

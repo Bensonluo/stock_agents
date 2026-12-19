@@ -21,13 +21,13 @@ function isCount(value: unknown): value is number {
 }
 
 function count(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`
+  return `${n} ${noun}`
 }
 
 /** ` (+N more)`, appended to a list that was cut at `MAX_NAMED`. */
 function moreSuffix(total: number, named: number): string {
   const more = total - named
-  return more > 0 ? ` (+${more} more)` : ''
+  return more > 0 ? ` (另有 ${more} 个)` : ''
 }
 
 /** The first `MAX_NAMED` of a list that reads, each through `read`; one that does not is left out. */
@@ -45,11 +45,11 @@ function dataMetaIn(signalMeta: Record<string, unknown> | null | undefined): Rec
   return isObject(dataMeta) ? dataMeta : null
 }
 
-/** ` · 485 bars to 2026-12-04`: each part only where the load reported it. */
+/** ` · 485 根 · 截至 2026-12-04`: each part only where the load reported it. */
 function span(dataMeta: Record<string, unknown>): string {
-  const bars = isCount(dataMeta.bars) ? ` ${count(dataMeta.bars, 'bar')}` : ''
-  const end = typeof dataMeta.end === 'string' ? ` to ${dataMeta.end}` : ''
-  return bars === '' && end === '' ? '' : ` ·${bars}${end}`
+  const bars = isCount(dataMeta.bars) ? ` · ${count(dataMeta.bars, '根')}` : ''
+  const end = typeof dataMeta.end === 'string' ? ` · 截至 ${dataMeta.end}` : ''
+  return bars === '' && end === '' ? '' : `${bars}${end}`
 }
 
 /** The names that were not loaded: how many against every name asked, then a few with their reasons. */
@@ -57,13 +57,13 @@ function notLoadedLines(dataMeta: Record<string, unknown>): string[] {
   const loaded = dataMeta.loaded_count
   const failed = dataMeta.failed_count
   if (!isCount(loaded) || !isCount(failed) || failed === 0) return []
-  const lines = [`History loaded for ${loaded} of ${count(loaded + failed, 'name')}${span(dataMeta)}`]
+  const lines = [`已加载 ${loaded} / ${count(loaded + failed, '')}只股票的历史行情${span(dataMeta)}`]
   const examples = named(dataMeta.failed_examples, (item) => {
     if (!isObject(item) || typeof item.symbol !== 'string' || typeof item.reason !== 'string') return null
-    return `${item.symbol} (${item.reason})`
+    return `${item.symbol}(${item.reason})`
   })
   if (examples.length > 0) {
-    lines.push(`Not loaded: ${examples.join(', ')}${moreSuffix(failed, examples.length)}`)
+    lines.push(`未加载:${examples.join('、')}${moreSuffix(failed, examples.length)}`)
   }
   return lines
 }
@@ -81,9 +81,9 @@ function backoffLine(backoff: unknown): string {
   const more = legs.length - namedLegs.length
   const list = namedLegs.map((leg) => `${leg.name} ${leg.skipped}`).join(', ')
   return (
-    `Provider back-off: ${count(skipped, 'attempt')} skipped in this load (${list}` +
-    `${more > 0 ? `; +${count(more, 'more leg')}` : ''}); ` +
-    'for those symbols the history chain went on to its later legs.'
+    `数据源退避:本次加载跳过 ${count(skipped, '次')} (${list}` +
+    `${more > 0 ? `;另有 ${more} 条` : ''}); ` +
+    '这些股票的历史行情改由后面的数据源提供。'
   )
 }
 
@@ -101,10 +101,10 @@ function auditLine(dataMeta: Record<string, unknown>): string {
   const audit = readBarAudit(dataMeta.bar_audit)
   if (audit === null) return ''
   const named = audit.examples.slice(0, MAX_NAMED).map(auditExampleText)
-  const list = named.length > 0 ? ` (${named.join(', ')}${moreSuffix(audit.beyondLimit, named.length)})` : ''
+  const list = named.length > 0 ? ` (${named.join('、')}${moreSuffix(audit.beyondLimit, named.length)})` : ''
   return (
-    `Price moves beyond the board's daily limit: ${count(audit.beyondLimit, 'bar')} in ` +
-    `${count(audit.symbols, 'name')}${list}; nothing was changed on the audit's word.`
+    `超出板块涨跌停价的行情:${count(audit.beyondLimit, '根')},涉及 ${count(audit.symbols, '只')}${list}; ` +
+    '审计只做陈述,未做修改。'
   )
 }
 
@@ -117,19 +117,18 @@ function fundamentalsLine(dataMeta: Record<string, unknown>): string {
   if (!isCount(loaded) || !isCount(failed)) return ''
   if (loaded === 0) {
     return (
-      "No CN fundamental filings matched this account's universe; " +
-      'fundamental-only sleeves stay in cash rather than falling back to price signals.'
+      '本账户的股票池没有匹配到 A 股财报; 只用基本面的策略保持空仓,不退回价格信号。'
     )
   }
   const total = loaded + failed
   const caps = raw.market_caps_count
   const capsShort = isCount(caps) && caps < total
   if (failed === 0 && !capsShort) return ''
-  const parts = [`filings for ${loaded} of ${count(total, 'name')}`]
-  if (isCount(caps)) parts.push(`market caps for ${caps} of ${count(total, 'name')}`)
+  const parts = [`财报 ${loaded} / ${count(total, '只')}`]
+  if (isCount(caps)) parts.push(`市值 ${caps} / ${count(total, '只')}`)
   const without = named(raw.failed_examples, (item) => (typeof item === 'string' ? item : null))
-  if (without.length > 0) parts.push(`none for: ${without.join(', ')}${moreSuffix(failed, without.length)}`)
-  return `CN fundamentals: ${parts.join(' · ')}`
+  if (without.length > 0) parts.push(`缺失:${without.join('、')}${moreSuffix(failed, without.length)}`)
+  return `A 股基本面:${parts.join(' · ')}`
 }
 
 /**
@@ -142,16 +141,16 @@ function staleLines(signalMeta: Record<string, unknown> | null | undefined): str
   const lines: string[] = []
   if (membership.members_stale) {
     lines.push(
-      `The member list could not be refreshed (${membership.stale_reason}); ` +
-        `the copy used is ${membership.cache_age_hours} hours old.`
+      `成分股名单未能刷新(${membership.stale_reason}); ` +
+        `使用的副本已是 ${membership.cache_age_hours} 小时前的。`
     )
   }
   if (membership.sectors_stale) {
-    lines.push(`The industry classification could not be refreshed (${membership.sector_stale_reason}).`)
+    lines.push(`行业分类未能刷新(${membership.sector_stale_reason})。`)
   }
   const missing = readSectorMissingReason(membership)
   if (membership.sector_source === null && missing !== null) {
-    lines.push(`No industry classification was available (${missing}).`)
+    lines.push(`没有可用的行业分类(${missing})。`)
   }
   return lines
 }

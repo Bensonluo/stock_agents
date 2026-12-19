@@ -17,15 +17,15 @@ describe('DistributionSection', () => {
         distribution={{ cvar_95_daily: -0.012, tail_ratio: 1.4, var_95_daily: -0.006 }}
       />,
     )
-    const text = screen.getByRole('region', { name: 'Distribution' }).textContent
-    expect(text).toContain('Daily VaR 95%-0.60%')
-    expect(text).toContain('Daily CVaR 95%-1.20%')
-    expect(text).toContain('Tail Ratio 95/51.40x')
+    const text = screen.getByRole('region', { name: '收益分布' }).textContent
+    expect(text).toContain('VaR 95%(日度)-0.60%')
+    expect(text).toContain('CVaR 95%(日度)-1.20%')
+    expect(text).toContain('尾部比率 95/51.40x')
   })
 
   it('reads a missing reading as a dash', () => {
     render(<DistributionSection distribution={{ cvar_95_daily: -0.012, tail_ratio: null }} />)
-    const text = screen.getByRole('region', { name: 'Distribution' }).textContent
-    expect(text).toContain('Tail Ratio 95/5—')
+    const text = screen.getByRole('region', { name: '收益分布' }).textContent
+    expect(text).toContain('尾部比率 95/5—')
   })
 })

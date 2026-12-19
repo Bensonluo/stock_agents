@@ -34,29 +34,29 @@ describe('BenchmarkSection', () => {
         }}
       />,
     )
-    const text = screen.getByRole('region', { name: 'vs ^GSPC' }).textContent
-    expect(text).toContain('vs ^GSPC')
+    const text = screen.getByRole('region', { name: '相对 ^GSPC' }).textContent
+    expect(text).toContain('相对 ^GSPC')
     expect(text).toContain('Benchmark Return+20.00%')
-    expect(text).toContain('Excess-5.00%')
+    expect(text).toContain('超额收益-5.00%')
     expect(text).toContain('Beta1.10')
-    expect(text).toContain('Upside Capture0.90x')
-    expect(text).toContain('Downside Capture1.20x')
-    expect(text).toContain('Tracking Error14.00%')
-    expect(text).toContain('Information Ratio-0.30')
-    expect(text).toContain('Capture Ratio0.75x')
-    expect(text).toContain('Batting Average46.0%')
-    expect(text).toContain('Correlation0.80')
+    expect(text).toContain('上行捕获0.90x')
+    expect(text).toContain('下行捕获1.20x')
+    expect(text).toContain('跟踪误差14.00%')
+    expect(text).toContain('信息比率-0.30')
+    expect(text).toContain('捕获比率0.75x')
+    expect(text).toContain('跑赢基准占比46.0%')
+    expect(text).toContain('相关性0.80')
     expect(text).toContain('R²0.64')
     expect(text).not.toContain('Benchmark Max Drawdown')
     // The fall against the benchmark is a group of its own, named after the benchmark.
     const fall = screen.getByRole('region', { name: '^GSPC Fall' }).textContent
-    expect(fall).toContain('Benchmark Max Drawdown15.00%')
-    expect(fall).toContain('Drawdown Reduction-2.00%')
+    expect(fall).toContain('基准 最大回撤15.00%')
+    expect(fall).toContain('回撤缩减-2.00%')
   })
 
   it('says so when the benchmark data did not arrive', () => {
     render(<BenchmarkSection benchmark={{ symbol: '^GSPC', unavailable: true }} />)
     expect(screen.getByText(/基准 \^GSPC 没有取到行情/)).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'vs ^GSPC' })).toBeNull()
+    expect(screen.queryByRole('region', { name: '相对 ^GSPC' })).toBeNull()
   })
 })

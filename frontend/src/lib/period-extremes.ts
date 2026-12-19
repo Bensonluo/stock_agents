@@ -16,11 +16,11 @@ export type PeriodExtremeRow = {
 }
 
 const LENGTHS: [string, string][] = [
-  ['D', 'Day'],
-  ['W', 'Week'],
-  ['M', 'Month'],
-  ['Q', 'Quarter'],
-  ['Y', 'Year'],
+  ['D', '日'],
+  ['W', '周'],
+  ['M', '月'],
+  ['Q', '季'],
+  ['Y', '年'],
 ]
 
 type Reading = { best: number; worst: number; bestPeriod: string; worstPeriod: string }

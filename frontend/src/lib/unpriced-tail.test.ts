@@ -28,15 +28,14 @@ describe('readUnpricedTail', () => {
 describe('unpricedTailLines', () => {
   it('counts the names and the bars apart and names the latest date', () => {
     expect(unpricedTailLines(readUnpricedTail(DAY)!)).toEqual([
-      'Unpriced Tail Bars · 300 names · 301 bars',
-      'The source ended those histories with a bar as late as 2026-12-18 that carries no price. ' +
-        'The bars were left out, and the panel ends on the last bar that has one.',
+      '未定价行情 · 300 只 · 301 根',
+      '数据源在这些股票的行情末尾给出了最晚到 2026-12-18 的 bar,但其中没有价格。这些 bar 已被留下,行情截至最后一根有价格的 bar。',
     ])
   })
 
   it('uses the singular for one name and one bar', () => {
     expect(unpricedTailLines({ names: 1, bars: 1, last: '2026-06-18' })[0]).toBe(
-      'Unpriced Tail Bars · 1 name · 1 bar',
+      '未定价行情 · 1 只 · 1 根',
     )
   })
 })
@@ -44,8 +43,7 @@ describe('unpricedTailLines', () => {
 describe('unpricedTailLine', () => {
   it('states the bars in one line', () => {
     expect(unpricedTailLine({ unpriced_tail_bars: DAY })).toBe(
-      'Unpriced tail bars: 301 bars in 300 names, as late as 2026-12-18, were left out; ' +
-        'the panel ends on the last bar that has a price.',
+      '未定价行情:301 根 / 300 只,最晚到 2026-12-18,已被留下; 行情截至最后一根有价格的 bar。',
     )
   })
 

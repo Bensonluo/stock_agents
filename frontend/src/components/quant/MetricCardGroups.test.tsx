@@ -16,7 +16,7 @@ describe('MetricCardGroups', () => {
     const { container } = render(<MetricCardGroups columns="grid-cols-2" groups={groups} />)
 
     expect(screen.queryByRole('button', { name: /导出指标/ })).toBeNull()
-    expect(container.querySelector('[data-metric-label]')?.textContent).toBe('Total Return')
+    expect(container.querySelector('[data-metric-label]')?.textContent).toBe('累计收益')
   })
 
   it('exports its cards as a CSV named for the surface', () => {

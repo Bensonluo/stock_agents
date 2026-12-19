@@ -5,6 +5,7 @@ import { BarChart3, Loader2, Play } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { AdvancedSection } from './AdvancedSection'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -67,6 +68,7 @@ import {
   SELECTION_BUFFER_BOUNDS,
   readSelectionBuffer,
 } from '@/lib/selection-buffer'
+import { ResearchLinks } from './ResearchLinks'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
 import {
@@ -231,10 +233,10 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <BarChart3 className="h-4 w-4 text-primary" />
-            Multi-Strategy Portfolio Backtest &amp; Attribution Studio
+            组合回测
           </CardTitle>
           <CardDescription>
-            Causal t-close signal to t+1 open execution with lot rounding, CN T+1/limit-lock rules, square-root market impact, and sleeve diversification attribution.
+            在一个股票池上把几个策略组合起来跑:收盘出信号、下一根开盘成交,计入整手、T+1 与涨跌停限制和冲击成本,并拆出每个策略的贡献。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -242,14 +244,14 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <UniverseSelect
                 id="ms-universe"
-                label="Universe"
+                label="股票池"
                 value={universe}
                 onValue={setUniverse}
                 catalog={catalog}
                 showMarket
               />
               <div className="space-y-1.5">
-                <Label htmlFor="ms-symbols">Custom Symbols (optional)</Label>
+                <Label htmlFor="ms-symbols">自定义代码(选填)</Label>
                 <Input
                   id="ms-symbols"
                   placeholder="XLK, XLF, TLT, GLD..."
@@ -258,7 +260,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-allocator">Meta-Allocator</Label>
+                <Label htmlFor="ms-allocator">资金分配方式</Label>
                 <select
                   id="ms-allocator"
                   value={allocationMethod}
@@ -273,7 +275,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 </select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-freq">Rebalance Cadence</Label>
+                <Label htmlFor="ms-freq">调仓频率</Label>
                 <select
                   id="ms-freq"
                   value={rebalanceFreq}
@@ -282,30 +284,30 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   }
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="biweekly">Biweekly</option>
-                  <option value="monthly">Monthly</option>
+                  <option value="daily">每日</option>
+                  <option value="weekly">每周</option>
+                  <option value="biweekly">双周</option>
+                  <option value="monthly">每月</option>
                 </select>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="ms-period">History Window</Label>
+                <Label htmlFor="ms-period">历史窗口</Label>
                 <select
                   id="ms-period"
                   value={period}
                   onChange={(e) => setPeriod(e.target.value as '6mo' | '1y' | '2y' | '5y')}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
-                  <option value="1y">1 Year</option>
-                  <option value="2y">2 Years</option>
-                  <option value="5y">5 Years</option>
+                  <option value="1y">近 1 年</option>
+                  <option value="2y">近 2 年</option>
+                  <option value="5y">近 5 年</option>
                 </select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-cash">Initial Capital</Label>
+                <Label htmlFor="ms-cash">初始资金</Label>
                 <Input
                   id="ms-cash"
                   type="number"
@@ -315,8 +317,12 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   onChange={(e) => setInitialCash(e.target.value)}
                 />
               </div>
+            </div>
+
+            <AdvancedSection summary="波动率目标、冲击成本与下单规则">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="ms-vol">Target Volatility (ann.)</Label>
+                <Label htmlFor="ms-vol">目标波动率(年化)</Label>
                 <Input
                   id="ms-vol"
                   type="number"
@@ -328,7 +334,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-impact">Market Impact Coeff (Y)</Label>
+                <Label htmlFor="ms-impact">冲击系数</Label>
                 <Input
                   id="ms-impact"
                   type="number"
@@ -343,7 +349,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="ms-deadband">Turnover Deadband (0.01 = 1%)</Label>
+                <Label htmlFor="ms-deadband">换手死区 (0.01 = 1%)</Label>
                 <Input
                   id="ms-deadband"
                   type="number"
@@ -355,7 +361,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-min-trade">Minimum Trade Amount</Label>
+                <Label htmlFor="ms-min-trade">最小交易金额</Label>
                 <Input
                   id="ms-min-trade"
                   type="number"
@@ -366,7 +372,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-cash-buffer">Cash Buffer (0.01 = 1%)</Label>
+                <Label htmlFor="ms-cash-buffer">现金缓冲 (0.01 = 1%)</Label>
                 <Input
                   id="ms-cash-buffer"
                   type="number"
@@ -380,7 +386,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="ms-selection-buffer">Selection Buffer (0.1 = 10%)</Label>
+              <Label htmlFor="ms-selection-buffer">选股缓冲 (0.1 = 10%)</Label>
               <Input
                 id="ms-selection-buffer"
                 type="number"
@@ -407,18 +413,19 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   checked={rebalanceNeighbours}
                   onChange={(event) => setRebalanceNeighbours(event.target.checked)}
                 />
-                Read the other rebalance frequencies too
+                同时对比其他调仓频率
               </label>
               <p className="text-xs text-muted-foreground">
-                Runs the same backtest at the three other frequencies and shows each Sharpe beside this one.
-                It takes longer; the daily run is the slowest.
+                按另外三个调仓频率各跑一次同一组合,把各自的夏普比率并排给出。耗时更长,每日调仓最慢。
               </p>
             </div>
+
+            </AdvancedSection>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium leading-none">
-                  Strategy Sleeves ({selectedStrategies.length} active)
+                  策略组合({selectedStrategies.length} 个启用)
                 </span>
                 <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
                   <input
@@ -426,7 +433,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                     checked={regimeTilts}
                     onChange={(e) => setRegimeTilts(e.target.checked)}
                   />
-                  Apply smooth market-regime tilts
+                  按市场状态做平滑倾斜
                 </label>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -460,7 +467,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <Button type="submit" disabled={loading}>
               {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
-              Run Portfolio Backtest
+              开始组合回测
             </Button>
           </form>
         </CardContent>
@@ -608,19 +615,19 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
             {result.sleeve_attribution && (
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Sleeve Attribution</CardTitle>
+                  <CardTitle className="text-base">各策略的贡献</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="overflow-x-auto rounded-lg border border-border">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/50">
                         <tr>
-                          <th className="px-3 py-2 text-left font-medium">Sleeve</th>
-                          <th className="px-2.5 py-2 text-right font-medium">Avg Wt</th>
-                          <th className="px-2.5 py-2 text-right font-medium">Ann Ret</th>
-                          <th className="px-2.5 py-2 text-right font-medium">Ann Vol</th>
-                          <th className="px-2.5 py-2 text-right font-medium">Sharpe</th>
-                          <th className="px-2.5 py-2 text-right font-medium">Contrib</th>
+                          <th className="px-3 py-2 text-left font-medium">策略</th>
+                          <th className="px-2.5 py-2 text-right font-medium">平均权重</th>
+                          <th className="px-2.5 py-2 text-right font-medium">年化收益</th>
+                          <th className="px-2.5 py-2 text-right font-medium">年化波动</th>
+                          <th className="px-2.5 py-2 text-right font-medium">夏普比率</th>
+                          <th className="px-2.5 py-2 text-right font-medium">贡献</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -642,7 +649,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   <SleeveSignalNote sleeves={result.sleeve_attribution.sleeves} />
                   <CorrelationMatrixTable
                     matrix={result.sleeve_attribution.correlation_matrix}
-                    title="Sleeve Return Correlation"
+                    title="各策略收益的相关性"
                   />
                 </CardContent>
               </Card>
@@ -650,12 +657,12 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Friction Decomposition &amp; Latest Weights</CardTitle>
+                <CardTitle className="text-base">摩擦成本与期末持仓</CardTitle>
               </CardHeader>
               <CardContent className="space-y-5">
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div className="rounded-md border border-border p-3">
-                    <div className="text-muted-foreground">Commission &amp; Tax</div>
+                    <div className="text-muted-foreground">佣金与税费</div>
                     <div className="mt-1 text-sm font-mono font-semibold">
                       {result.cost_attribution.total_commission_and_tax.toLocaleString(undefined, {
                         maximumFractionDigits: 2,
@@ -663,7 +670,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                     </div>
                   </div>
                   <div className="rounded-md border border-border p-3">
-                    <div className="text-muted-foreground">Slippage + Impact</div>
+                    <div className="text-muted-foreground">滑点与冲击成本</div>
                     <div className="mt-1 text-sm font-mono font-semibold">
                       {(
                         result.cost_attribution.total_slippage_cost +
@@ -672,15 +679,15 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                     </div>
                   </div>
                   <div className="rounded-md border border-border p-3">
-                    <div className="text-muted-foreground">Total Friction Drag</div>
+                    <div className="text-muted-foreground">摩擦成本占期初资金</div>
                     <div className="mt-1 text-sm font-mono font-semibold">
                       {result.cost_attribution.friction_bps_of_initial_equity.toFixed(1)} bps
                     </div>
                   </div>
                   <div className="rounded-md border border-border p-3">
-                    <div className="text-muted-foreground">Executed / Blocked</div>
+                    <div className="text-muted-foreground">成交与被拦截</div>
                     <div className="mt-1 text-sm font-mono font-semibold">
-                      {result.trades_total} sides / {result.blocked_orders_total} blocked
+                      {result.trades_total} 笔成交 / {result.blocked_orders_total} 笔被拦截
                     </div>
                   </div>
                 </div>
@@ -688,13 +695,16 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 {sortedWeights.length > 0 && (
                   <div className="space-y-2">
                     <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Latest Realized Weights
+                      期末持仓权重
                     </h4>
                     <div className="flex flex-wrap gap-1.5">
                       {sortedWeights.map(([sym, wt]) => (
-                        <Badge key={sym} variant="secondary" className="font-mono">
-                          {sym} {(wt * 100).toFixed(1)}%
-                        </Badge>
+                        <span key={sym} className="inline-flex items-center gap-1.5">
+                          <Badge variant="secondary" className="font-mono">
+                            {sym} {(wt * 100).toFixed(1)}%
+                          </Badge>
+                          <ResearchLinks symbol={sym} />
+                        </span>
                       ))}
                     </div>
                   </div>
@@ -702,13 +712,13 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
 
                 <div className="rounded-md bg-muted/40 p-3 text-xs font-mono text-muted-foreground space-y-1">
                   <div>
-                    SHA-256:{' '}
+                    数据指纹(SHA-256):
                     <span className="text-foreground break-all">
                       {String(result.manifest.data_sha256 || '—')}
                     </span>
                   </div>
                   <div>
-                    Commit: <span className="text-foreground">{String(result.manifest.code_commit || '—')}</span>
+                    代码版本: <span className="text-foreground">{String(result.manifest.code_commit || '—')}</span>
                   </div>
                 </div>
               </CardContent>

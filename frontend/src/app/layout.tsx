@@ -2,11 +2,12 @@ import type { Metadata, Viewport } from 'next'
 import Link from 'next/link'
 import { LineChart } from 'lucide-react'
 import { SiteNav } from '@/components/layout/SiteNav'
+import { navDescription } from '@/components/layout/nav-labels'
 import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Stock Agent · 智能股票研究平台',
-  description: '多 Agent 股票研究平台:数据、技术面、基本面、市场情绪与风险分析。',
+  description: '量化投研工作台:个股的多 Agent 研究报告与单股回测,选股策略的因子检验、组合回测与滚动前推检验,以及模拟盘。',
 }
 
 export const viewport: Viewport = {
@@ -30,8 +31,8 @@ export default function RootLayout({
                     <LineChart className="h-5 w-5 text-white" />
                   </div>
                   <div>
-                    <h1 className="text-lg font-bold tracking-tight">Stock Agent</h1>
-                    <p className="text-[11px] text-muted-foreground -mt-0.5">证据约束的多 Agent 研究</p>
+                    <p className="text-lg font-bold tracking-tight leading-none">Stock Agent</p>
+                    <p className="hidden sm:block whitespace-nowrap text-[11px] text-muted-foreground -mt-0.5">{navDescription}</p>
                   </div>
                 </Link>
                 <SiteNav />

@@ -16,24 +16,23 @@ export function IndexMembershipNote({ membership }: IndexMembershipNoteProps) {
   return (
     <div
       role="note"
-      aria-label="Index membership"
+      aria-label="指数成分股"
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">
-        Index Universe · {membership.members} members of {membership.index_code} · list dated{' '}
-        {membership.as_of ?? 'not published'}
+        指数股票池 · {membership.members} 只成分股 · 指数 {membership.index_code} · 名单日期{' '}
+        {membership.as_of ?? '未公布'}
       </div>
       <div>{sectorLine(membership)}</div>
       <div>{membership.caveat}</div>
       {membership.members_stale && (
         <div>
-          The member list could not be refreshed ({membership.stale_reason}); the copy used is{' '}
-          {membership.cache_age_hours} hours old.
+          成分股名单未能刷新({membership.stale_reason}); 使用的副本已是 {membership.cache_age_hours} 小时前的。
         </div>
       )}
       {membership.sectors_stale && (
         <div>
-          The industry classification could not be refreshed ({membership.sector_stale_reason}).
+          行业分类未能刷新({membership.sector_stale_reason})。
         </div>
       )}
     </div>
@@ -44,12 +43,11 @@ function sectorLine(membership: QuantMembershipMeta): string {
   if (membership.sector_source === null || membership.sector_coverage === null) {
     const reason = readSectorMissingReason(membership)
     return reason === null
-      ? 'No industry classification was available.'
-      : `No industry classification was available (${reason}).`
+      ? '没有可用的行业分类。'
+      : `没有可用的行业分类(${reason})。`
   }
-  const industries = membership.sector_count === 1 ? 'industry' : 'industries'
   return (
-    `Industry classification: ${Math.round(membership.sector_coverage * 100)}% of them classified ` +
-    `into ${membership.sector_count} ${industries}.`
+    `行业分类:${Math.round(membership.sector_coverage * 100)}% 的成分股有分类,` +
+    `共 ${membership.sector_count} 个行业。`
   )
 }

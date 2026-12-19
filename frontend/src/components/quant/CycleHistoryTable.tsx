@@ -13,12 +13,12 @@ function formatDuration(durationMs: number): string {
 }
 
 function outcomeSummary(run: PaperCycleRunRecord): string {
-  if (run.error) return `Error: ${run.error}`
+  if (run.error) return `出错:${run.error}`
   const { total, rebalanced, marked, failed } = run.summary
-  const parts = [`${total} acct`]
-  if (rebalanced > 0) parts.push(`${rebalanced} reb`)
-  if (marked > 0) parts.push(`${marked} mk`)
-  if (failed > 0) parts.push(`${failed} fail`)
+  const parts = [`${total} 个账户`]
+  if (rebalanced > 0) parts.push(`${rebalanced} 个调仓`)
+  if (marked > 0) parts.push(`${marked} 个估值`)
+  if (failed > 0) parts.push(`${failed} 个失败`)
   return parts.join(' · ')
 }
 
@@ -37,25 +37,25 @@ export function CycleHistoryTable({
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Recent Cycle Runs
+          最近的每日循环
         </h4>
         {selectedRunId !== null && (
           <Button type="button" size="sm" variant="ghost" onClick={() => onSelect(null)}>
-            Back to latest
+            回到最新一次
           </Button>
         )}
       </div>
       <div className="overflow-x-auto rounded-lg border border-border text-xs">
-        <table className="w-full" aria-label="Recent daily cycle runs">
+        <table className="w-full" aria-label="最近的每日循环">
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Ran at</th>
-              <th className="px-2.5 py-2 text-left font-medium">Trigger</th>
-              <th className="px-2.5 py-2 text-left font-medium">Scope</th>
-              <th className="px-2.5 py-2 text-left font-medium">As of</th>
-              <th className="px-2.5 py-2 text-right font-medium">Duration</th>
-              <th className="px-2.5 py-2 text-left font-medium">Outcome</th>
-              <th className="px-2.5 py-2 text-right font-medium">Report</th>
+              <th className="px-3 py-2 text-left font-medium">运行时间</th>
+              <th className="px-2.5 py-2 text-left font-medium">触发</th>
+              <th className="px-2.5 py-2 text-left font-medium">范围</th>
+              <th className="px-2.5 py-2 text-left font-medium">截至</th>
+              <th className="px-2.5 py-2 text-right font-medium">耗时</th>
+              <th className="px-2.5 py-2 text-left font-medium">结果</th>
+              <th className="px-2.5 py-2 text-right font-medium">报告</th>
             </tr>
           </thead>
           <tbody>
@@ -68,11 +68,11 @@ export function CycleHistoryTable({
                   </td>
                   <td className="px-2.5 py-2">
                     <Badge variant={run.trigger_source === 'scheduled' ? 'secondary' : 'outline'}>
-                      {run.trigger_source}
+                      {run.trigger_source === 'scheduled' ? '定时' : '手动'}
                     </Badge>
                   </td>
                   <td className="px-2.5 py-2 font-mono">
-                    {run.account_filter ?? 'all'}
+                    {run.account_filter ?? '全部账户'}
                   </td>
                   <td className="px-2.5 py-2 font-mono whitespace-nowrap">
                     {run.as_of ?? '—'}
@@ -93,7 +93,7 @@ export function CycleHistoryTable({
                       aria-pressed={isSelected}
                       onClick={() => onSelect(isSelected ? null : run.run_id)}
                     >
-                      {isSelected ? 'Viewing' : 'Inspect'}
+                      {isSelected ? '查看中' : '查看'}
                     </Button>
                   </td>
                 </tr>

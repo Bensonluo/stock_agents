@@ -57,9 +57,10 @@ function rollingPoints(result: { equity: Array<{ date: string; value: number }>;
   }))
 }
 
-export function BacktestForm() {
+// `defaultSymbol` is the code a link named; a form opened on its own starts on the sample stock.
+export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {}) {
   const [strategies, setStrategies] = useState<StrategiesResponse | null>(null)
-  const [symbol, setSymbol] = useState('AAPL')
+  const [symbol, setSymbol] = useState(defaultSymbol ?? 'AAPL')
   const [strategy, setStrategy] = useState('sma_crossover')
   const [startDate, setStartDate] = useState('2023-01-01')
   const [endDate, setEndDate] = useState('2024-01-01')

@@ -155,10 +155,10 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const section = await screen.findByRole('region', { name: 'Distribution' })
-    expect(section.textContent).toContain('Daily VaR 95%-0.60%')
-    expect(section.textContent).toContain('Daily CVaR 95%-1.20%')
-    expect(section.textContent).toContain('Tail Ratio 95/51.40x')
+    const section = await screen.findByRole('region', { name: '收益分布' })
+    expect(section.textContent).toContain('VaR 95%(日度)-0.60%')
+    expect(section.textContent).toContain('CVaR 95%(日度)-1.20%')
+    expect(section.textContent).toContain('尾部比率 95/51.40x')
   })
 
   it('states how firmly the Sharpe ratio is read', async () => {
@@ -170,12 +170,12 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const section = await screen.findByRole('region', { name: 'Sharpe Confidence' })
-    expect(section.textContent).toContain('Sharpe 95% Band-0.40 – 1.20')
-    expect(section.textContent).toContain('Prob. Sharpe > 071.0%')
-    expect(section.textContent).toContain('Stability—')
-    expect(section.textContent).toContain('Skew-0.30')
-    expect(section.textContent).toContain('Kurtosis (excess)2.10')
+    const section = await screen.findByRole('region', { name: '夏普比率的把握' })
+    expect(section.textContent).toContain('夏普 95% 区间-0.40 – 1.20')
+    expect(section.textContent).toContain('夏普高于零的概率71.0%')
+    expect(section.textContent).toContain('曲线稳定性—')
+    expect(section.textContent).toContain('偏度-0.30')
+    expect(section.textContent).toContain('超额峰度2.10')
   })
 
   it('shows no Sharpe confidence section when the result states none', async () => {
@@ -184,7 +184,7 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
     await screen.findByRole('table', { name: 'Deepest Drawdowns' })
-    expect(screen.queryByRole('region', { name: 'Sharpe Confidence' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '夏普比率的把握' })).not.toBeInTheDocument()
   })
 
   it('states the winning periods and the best and worst periods of the run', async () => {
@@ -198,10 +198,10 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const win = await screen.findByRole('table', { name: 'Winning Period' })
-    expect(within(win).getAllByRole('row')[1].textContent).toBe('Month60.9% (14 of 23)52.2% (12 of 23)')
-    const extremes = screen.getByRole('table', { name: 'Best / Worst Period' })
-    expect(within(extremes).getAllByRole('row')[1].textContent).toBe('Month+2.80% (2025-01)-4.85% (2025-02)')
+    const win = await screen.findByRole('table', { name: '各周期赚钱占比' })
+    expect(within(win).getAllByRole('row')[1].textContent).toBe('月60.9% (14 / 23)52.2% (12 / 23)')
+    const extremes = screen.getByRole('table', { name: '各周期最好与最差收益' })
+    expect(within(extremes).getAllByRole('row')[1].textContent).toBe('月+2.80% (2025-01)-4.85% (2025-02)')
   })
 
   it('shows no period tables when the result carries none', async () => {
@@ -210,8 +210,8 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
     await screen.findByRole('table', { name: 'Deepest Drawdowns' })
-    expect(screen.queryByRole('table', { name: 'Winning Period' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: 'Best / Worst Period' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '各周期赚钱占比' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '各周期最好与最差收益' })).not.toBeInTheDocument()
   })
 
   it('states the risk-adjusted readings of the run', async () => {
@@ -223,13 +223,13 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const section = await screen.findByRole('region', { name: 'Risk-Adjusted Readings' })
-    expect(section.textContent).toContain('Autocorr Penalty1.05x')
-    expect(section.textContent).toContain('Smart Sharpe0.84')
-    expect(section.textContent).toContain('Smart Sortino1.10')
-    expect(section.textContent).toContain('Omega1.37x')
-    expect(section.textContent).toContain('Kelly Fraction37.0%')
-    expect(section.textContent).toContain('Common Sense Ratio1.86x')
+    const section = await screen.findByRole('region', { name: '风险调整读数' })
+    expect(section.textContent).toContain('自相关惩罚1.05x')
+    expect(section.textContent).toContain('自相关调整后夏普0.84')
+    expect(section.textContent).toContain('自相关调整后索提诺1.10')
+    expect(section.textContent).toContain('Omega 比率1.37x')
+    expect(section.textContent).toContain('凯利比例37.0%')
+    expect(section.textContent).toContain('常识比率1.86x')
   })
 
   it('shows no risk-adjusted section when the result states none', async () => {
@@ -238,7 +238,7 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
     await screen.findByRole('table', { name: 'Deepest Drawdowns' })
-    expect(screen.queryByRole('region', { name: 'Risk-Adjusted Readings' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '风险调整读数' })).not.toBeInTheDocument()
   })
 
   it('states the drawdown readings of the run', async () => {
@@ -250,11 +250,11 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const section = await screen.findByRole('region', { name: 'Drawdown Reading' })
-    expect(section.textContent).toContain('Longest Underwater76 bars')
-    expect(section.textContent).toContain('Ulcer Index2.25%')
-    expect(section.textContent).toContain('Martin—')
-    expect(section.textContent).toContain('Recovery Factor0.23')
+    const section = await screen.findByRole('region', { name: '回撤读数' })
+    expect(section.textContent).toContain('最长水下时间76 根')
+    expect(section.textContent).toContain('溃疡指数2.25%')
+    expect(section.textContent).toContain('马丁比率—')
+    expect(section.textContent).toContain('修复系数0.23')
   })
 
   it('shows no drawdown reading section when the result states none', async () => {
@@ -264,7 +264,7 @@ describe('BacktestForm result', () => {
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
     await screen.findByRole('table', { name: 'Deepest Drawdowns' })
-    expect(screen.queryByRole('region', { name: 'Drawdown Reading' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '回撤读数' })).not.toBeInTheDocument()
   })
 
   it('shows no distribution section when the result states none', async () => {
@@ -274,7 +274,7 @@ describe('BacktestForm result', () => {
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
     await screen.findByRole('table', { name: 'Deepest Drawdowns' })
-    expect(screen.queryByRole('region', { name: 'Distribution' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '收益分布' })).not.toBeInTheDocument()
   })
 
   it('lists the deepest drawdowns of the run', async () => {
@@ -314,11 +314,11 @@ describe('BacktestForm result', () => {
     fireEvent.change(screen.getByLabelText(/基准代码/), { target: { value: ' ^GSPC ' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const section = await screen.findByRole('region', { name: 'vs ^GSPC' })
+    const section = await screen.findByRole('region', { name: '相对 ^GSPC' })
     expect(section.textContent).toContain('Benchmark Return+20.00%')
-    expect(section.textContent).toContain('Excess-5.00%')
+    expect(section.textContent).toContain('超额收益-5.00%')
     expect(section.textContent).toContain('Beta1.10')
-    expect(section.textContent).toContain('Upside Capture—')
+    expect(section.textContent).toContain('上行捕获—')
     expect(runBacktest.mock.lastCall?.[0].benchmark_symbol).toBe('^GSPC')
     // A benchmark path this short has no whole window of beta to read.
     expect(screen.getByText('与基准共享的 bar 不足 126 根,不画滚动 beta')).toBeInTheDocument()
@@ -395,12 +395,12 @@ describe('BacktestForm result', () => {
     fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
-    const region = await screen.findByRole('region', { name: /Rolling Window/ })
-    expect(region.textContent).toContain('Positive 3M Windows61.0% of 200')
+    const region = await screen.findByRole('region', { name: '滚动窗口' })
+    expect(region.textContent).toContain('近 3 月窗口赚钱占比61.0% / 200')
     // The benchmark's own windows follow the run's, only the lengths it can hold.
-    expect(region.textContent).toContain('Benchmark Positive 3M Windows54.0% of 180')
-    expect(region.textContent).toContain('Worst 3M Window-8.01% (2024-08-30)')
-    expect(region.textContent).not.toContain('Positive 1Y Windows')
+    expect(region.textContent).toContain('基准 近 3 月窗口赚钱占比54.0% / 180')
+    expect(region.textContent).toContain('最差 3 月窗口-8.01% (2024-08-30)')
+    expect(region.textContent).not.toContain('近 1 年窗口赚钱占比')
   })
 
   it('leaves the benchmark out of the request and the result when none is named', async () => {
@@ -466,3 +466,10 @@ describe('BacktestForm result', () => {
   })
 })
 
+
+describe('BacktestForm opened from a link', () => {
+  it('starts on the stock the link named', () => {
+    render(<BacktestForm defaultSymbol="600000" />)
+    expect(screen.getByLabelText('股票代码')).toHaveValue('600000')
+  })
+})

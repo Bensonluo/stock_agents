@@ -20,17 +20,16 @@ export function ProviderBackoffNote({ backoff }: ProviderBackoffNoteProps) {
   return (
     <div
       role="note"
-      aria-label="Provider back-off"
+      aria-label="数据源退避"
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">
-        Provider Back-off · {count(skipped, 'attempt')} skipped by this load ·{' '}
-        {count(held, 'leg')} held when it ended
+        数据源退避 · 本次加载跳过 {count(skipped, '次')} · {count(held, '条')}仍暂停
       </div>
       <ul className="space-y-0.5">
         {legs.map((leg) => (
           <li key={leg.name}>
-            <span className="font-mono">{leg.name}</span>: {count(leg.skipped, 'attempt')} skipped
+            <span className="font-mono">{leg.name}</span>: 跳过 {count(leg.skipped, '次')}
             {' · '}
             {viewText(leg.view)}
           </li>
@@ -38,8 +37,7 @@ export function ProviderBackoffNote({ backoff }: ProviderBackoffNoteProps) {
       </ul>
       {skipped > 0 && (
         <div>
-          A skipped attempt was never made: for that symbol the history chain went on to its
-          later legs, and a symbol no leg served is among the failed ones.
+          被跳过的请求没有发出:这些股票的历史行情改由后面的数据源提供,没有数据源提供行情的股票计入未加载。
         </div>
       )}
     </div>
@@ -47,10 +45,10 @@ export function ProviderBackoffNote({ backoff }: ProviderBackoffNoteProps) {
 }
 
 function viewText(view: BackoffLegView): string {
-  if (view === 'probing') return 'one probe call in flight when the load ended'
-  return view === 'paused' ? 'paused when the load ended' : 'open again when the load ended'
+  if (view === 'probing') return '结束时正在试探一次'
+  return view === 'paused' ? '结束时仍暂停' : '结束时已恢复'
 }
 
 function count(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`
+  return `${n} ${noun}`
 }

@@ -198,7 +198,7 @@ describe('Panel disclosure wiring', () => {
     vi.spyOn(QUANT_API, 'evaluateFactors').mockResolvedValue(FACTOR_RESPONSE)
     render(<FactorLabPanel catalog={CATALOG} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /evaluate factors/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始检验' }))
 
     await waitFor(() => {
       expect(screen.getByRole('status').textContent).toContain('5/12 symbols pooled')
@@ -213,10 +213,10 @@ describe('Panel disclosure wiring', () => {
     })
     render(<FactorLabPanel catalog={CATALOG} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /evaluate factors/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始检验' }))
 
     await waitFor(() => {
-      expect(screen.getByText(/Factor Tearsheets/i)).toBeTruthy()
+      expect(screen.getByText(/因子报告/i)).toBeTruthy()
     })
     expect(screen.queryByRole('status')).toBeNull()
   })
@@ -225,7 +225,7 @@ describe('Panel disclosure wiring', () => {
     vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue(BACKTEST_RESPONSE)
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /run portfolio backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     await waitFor(() => {
       expect(screen.getByRole('status').textContent).toContain('5/12 symbols pooled')
@@ -263,10 +263,10 @@ describe('Index universe membership disclosure', () => {
     })
     render(<FactorLabPanel catalog={CATALOG} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /evaluate factors/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始检验' }))
 
-    const note = await screen.findByRole('note', { name: /index membership/i })
-    expect(note.textContent).toContain('300 members')
+    const note = await screen.findByRole('note', { name: '指数成分股' })
+    expect(note.textContent).toContain('300 只成分股')
     expect(note.textContent).toContain('not point-in-time')
     // Each disclosure keeps its own role, so neither hides the other.
     expect(screen.getAllByRole('status')).toHaveLength(1)
@@ -280,10 +280,10 @@ describe('Index universe membership disclosure', () => {
     })
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /run portfolio backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    const note = await screen.findByRole('note', { name: /index membership/i })
-    expect(note.textContent).toContain('300 members')
+    const note = await screen.findByRole('note', { name: '指数成分股' })
+    expect(note.textContent).toContain('300 只成分股')
     expect(screen.getAllByRole('status')).toHaveLength(1)
   })
 
@@ -291,9 +291,9 @@ describe('Index universe membership disclosure', () => {
     vi.spyOn(QUANT_API, 'evaluateFactors').mockResolvedValue(FACTOR_RESPONSE)
     render(<FactorLabPanel catalog={CATALOG} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /evaluate factors/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始检验' }))
 
-    await screen.findByText(/Factor Tearsheets/i)
+    await screen.findByText(/因子报告/i)
     expect(screen.queryByRole('note')).toBeNull()
   })
 })

@@ -13,17 +13,17 @@ import {
   readPaperBlockedOrders,
 } from '@/lib/blocked-orders'
 import { paperLotFitLine, paperMinimumTradeLine, readPaperLotFit } from '@/lib/lot-fit'
-import { cycleSummaryLine, describeCycleReason } from './automation-format'
+import { cycleSummaryLine, describeCycleReason, describeCycleStatus } from './automation-format'
 import { cycleDataLines } from './cycle-data'
 import { fmtMoney, fmtPct } from './format'
 
 export function describeCorporateAction(action: AppliedCorporateActionSummary): string {
   if (action.action_type === 'split') {
     const shareSign = action.share_delta >= 0 ? '+' : ''
-    const cil = action.cash_delta > 0 ? `, +${fmtMoney(action.cash_delta)} cash-in-lieu` : ''
-    return `Corporate action: ${action.symbol} split ${action.value}x (${shareSign}${action.share_delta} shares${cil})`
+    const cil = action.cash_delta > 0 ? `, +${fmtMoney(action.cash_delta)} 零股现金` : ''
+    return `公司行为:${action.symbol} 拆股 ${action.value} 倍(${shareSign}${action.share_delta} 股${cil})`
   }
-  return `Corporate action: ${action.symbol} dividend ${action.value.toFixed(4)}/sh (+${fmtMoney(action.cash_delta)} cash)`
+  return `公司行为:${action.symbol} 每股分红 ${action.value.toFixed(4)}(+${fmtMoney(action.cash_delta)} 现金)`
 }
 
 // A report with many accounts is cut rather than scrolled through; the summary line
@@ -50,9 +50,9 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   const notes: string[] = []
   const reason = describeCycleReason(report.reason)
   if (reason !== '') notes.push(reason)
-  if (report.as_of !== null) notes.push(`as of ${report.as_of}`)
+  if (report.as_of !== null) notes.push(`截至 ${report.as_of}`)
   if (report.fills > 0 || report.rejected > 0) {
-    notes.push(`${report.fills} filled, ${report.rejected} blocked by the pre-trade risk gate`)
+    notes.push(`成交 ${report.fills} 笔,${report.rejected} 笔被交易前风控拦下`)
   }
   // The fit ran before the lot reading was taken, so its line comes first.
   const capitalFit = paperCapitalFitLine(readPaperCapitalFit(report.capital_fit))
@@ -70,33 +70,33 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   const heldBackListed = paperBlockedOrdersListedLine(heldBack)
   if (heldBackListed !== '') notes.push(heldBackListed)
   if (report.rebalance_trigger === 'mandate_saved') {
-    notes.push('Built to match the saved mandate, outside its rebalance schedule.')
+    notes.push('为对齐刚保存的委托而建仓,不在委托的调仓计划内。')
   }
   if (report.nav !== null) {
-    notes.push(`equity ${fmtMoney(report.nav.equity)} · drawdown ${fmtPct(report.nav.drawdown)}`)
+    notes.push(`权益 ${fmtMoney(report.nav.equity)} · 回撤 ${fmtPct(report.nav.drawdown)}`)
   }
   const scale = report.signal_meta.drawdown_scale
   if (typeof scale === 'number' && Number.isFinite(scale) && scale < 1) {
-    notes.push(`risk scaled to ${fmtPct(scale, 0)} of target`)
+    notes.push(`风险降至目标的 ${fmtPct(scale, 0)}`)
   }
   if (report.stale_symbols.length > 0) {
-    notes.push(`Valued from an older close: ${report.stale_symbols.join(', ')}`)
+    notes.push(`按较早收盘价估值:${report.stale_symbols.join(', ')}`)
   }
   if (report.missing_symbols.length > 0) {
     notes.push(
-      `No market mark, kept at the last stored price: ${report.missing_symbols.join(', ')}`
+      `没有收盘价,沿用上次存下的价格:${report.missing_symbols.join(', ')}`
     )
   }
   if (report.blocked_symbols.length > 0) {
-    notes.push(`Left untraded, no execution price: ${report.blocked_symbols.join(', ')}`)
+    notes.push(`没有成交价,本次未交易:${report.blocked_symbols.join(', ')}`)
   }
   for (const action of report.corporate_actions ?? []) {
     notes.push(describeCorporateAction(action))
   }
   if (report.corporate_actions_unavailable) {
-    notes.push('Corporate-action feed unavailable during this cycle.')
+    notes.push('本次循环公司行为数据读取失败。')
   }
-  if (report.drawdown_breach) notes.push('Drawdown reached the mandate kill-switch level.')
+  if (report.drawdown_breach) notes.push('回撤已到委托的熔断线。')
   // Last: what the day was built on is read once the account's own outcome is.
   notes.push(...cycleDataLines(report.signal_meta))
   return notes
@@ -104,8 +104,8 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
 
 export function CycleReport({
   result,
-  headingPrefix = 'Last cycle',
-  ariaLabel = 'Last daily cycle report',
+  headingPrefix = '上次循环',
+  ariaLabel = '上次每日循环报告',
 }: {
   result: PaperCycleResult
   headingPrefix?: string
@@ -115,7 +115,7 @@ export function CycleReport({
   const hidden = result.accounts.length - rows.length
   const heading =
     result.as_of !== null
-      ? `${headingPrefix} ${timestamp(result.ran_at)} · as of ${result.as_of}`
+      ? `${headingPrefix} ${timestamp(result.ran_at)} · 截至 ${result.as_of}`
       : `${headingPrefix} ${timestamp(result.ran_at)}`
 
   return (
@@ -133,9 +133,9 @@ export function CycleReport({
           <table className="w-full">
             <thead className="bg-muted/50">
               <tr>
-                <th className="px-3 py-2 text-left font-medium">Account</th>
-                <th className="px-2.5 py-2 text-left font-medium">Status</th>
-                <th className="px-2.5 py-2 text-left font-medium">Detail</th>
+                <th className="px-3 py-2 text-left font-medium">账户</th>
+                <th className="px-2.5 py-2 text-left font-medium">状态</th>
+                <th className="px-2.5 py-2 text-left font-medium">明细</th>
               </tr>
             </thead>
             <tbody>
@@ -143,7 +143,7 @@ export function CycleReport({
                 <tr key={report.account_id} className="border-t border-border align-top">
                   <td className="px-3 py-2 font-mono">{report.account_id}</td>
                   <td className="px-2.5 py-2">
-                    <Badge variant={STATUS_VARIANT[report.status] ?? 'outline'}>{report.status}</Badge>
+                    <Badge variant={STATUS_VARIANT[report.status] ?? 'outline'}>{describeCycleStatus(report.status)}</Badge>
                   </td>
                   <td className="px-2.5 py-2">
                     <ul className="space-y-1">
@@ -155,7 +155,7 @@ export function CycleReport({
                       )}
                       {report.rejected_orders.map((order, index) => (
                         <li key={`${index}:${order.symbol}`} className="font-mono text-destructive">
-                          BLOCKED {order.side.toUpperCase()} {order.shares} {order.symbol}:{' '}
+                          已拦截 {order.side.toUpperCase()} {order.shares} {order.symbol}:{' '}
                           {order.violations.join('; ')}
                         </li>
                       ))}
@@ -169,7 +169,7 @@ export function CycleReport({
       )}
       {hidden > 0 && (
         <div className="text-muted-foreground">
-          Showing {rows.length} of {result.accounts.length} accounts.
+          显示 {rows.length} / {result.accounts.length} 个账户。
         </div>
       )}
     </section>

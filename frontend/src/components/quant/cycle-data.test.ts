@@ -83,11 +83,11 @@ const STALE: QuantMembershipMeta = {
 }
 
 const MEMBER_STALE_LINE =
-  'The member list could not be refreshed (source failed (TimeoutError)); the copy used is 30.5 hours old.'
+  '成分股名单未能刷新(source failed (TimeoutError)); 使用的副本已是 30.5 小时前的。'
 const SECTORS_STALE_LINE =
-  'The industry classification could not be refreshed (swsresearch.com unreachable).'
+  '行业分类未能刷新(swsresearch.com unreachable)。'
 const ZERO_FILINGS_LINE =
-  "No CN fundamental filings matched this account's universe; fundamental-only sleeves stay in cash rather than falling back to price signals."
+  "本账户的股票池没有匹配到 A 股财报; 只用基本面的策略保持空仓,不退回价格信号。"
 
 /** The lines for a report whose signal metadata carries `dataMeta` under `data_meta`. */
 function lines(dataMeta: unknown) {
@@ -117,7 +117,7 @@ describe('cycleDataLines', () => {
       sector_missing_reason: reason,
     }
     expect(lines({ ...DAY, membership: withoutSectors })).toContain(
-      `No industry classification was available (${reason}).`
+      `没有可用的行业分类(${reason})。`
     )
   })
 
@@ -137,10 +137,9 @@ describe('cycleDataLines', () => {
     const stated = lines({ ...QUIET_DAY, bar_audit: audit })
 
     const auditLineText =
-      'Price moves beyond the board\'s daily limit: 7 bars in 5 names ' +
+      '超出板块涨跌停价的行情:7 根,涉及 5 只 ' +
       // The report names two of the seven; the count covers the rest.
-      '(600009 2024-05-06 close -52.1%, 000002 2024-08-01 low -33.3% (+5 more)); ' +
-      'nothing was changed on the audit\'s word.'
+      '(600009 2024-05-06 close -52.1%、000002 2024-08-01 low -33.3% (另有 5 个)); 审计只做陈述,未做修改。'
     // The quiet day's one line is about the member list; the audit's line comes before it.
     expect(stated).toEqual([auditLineText, ...quiet])
     // A clean load, a load without an audit and one whose audit does not read state nothing.
@@ -159,7 +158,7 @@ describe('cycleDataLines', () => {
 
     for (const membership of [older, mistyped]) {
       const stated = lines({ ...DAY, membership })
-      expect(stated).not.toContain('industry classification')
+      expect(stated).not.toContain('行业分类')
       expect(stated.length).toBe(lines({ ...DAY, membership: MEMBERSHIP }).length)
     }
   })
@@ -170,13 +169,10 @@ describe('cycleDataLines', () => {
 
   it('states the data a day was built on, most important first', () => {
     expect(lines({ ...DAY, membership: STALE })).toEqual([
-      'History loaded for 300 of 307 names · 485 bars to 2026-12-04',
-      'Not loaded: 688000 (All providers failed for 688000), 688001 (All providers failed for 688001), ' +
-        '688002 (All providers failed for 688002), 688003 (All providers failed for 688003) (+3 more)',
-      'Provider back-off: 309 attempts skipped in this load (yfinance-hist 297, akshare-cn-hist 12); ' +
-        'for those symbols the history chain went on to its later legs.',
-      'CN fundamentals: filings for 280 of 300 names · market caps for 290 of 300 names · none for: ' +
-        '600280, 600281, 600282, 600283 (+16 more)',
+      '已加载 300 / 307 只股票的历史行情 · 485 根 · 截至 2026-12-04',
+      '未加载:688000(All providers failed for 688000)、688001(All providers failed for 688001)、688002(All providers failed for 688002)、688003(All providers failed for 688003) (另有 3 个)',
+      '数据源退避:本次加载跳过 309 次 (yfinance-hist 297, akshare-cn-hist 12); 这些股票的历史行情改由后面的数据源提供。',
+      'A 股基本面:财报 280 / 300 只 · 市值 290 / 300 只 · 缺失:600280、600281、600282、600283 (另有 16 个)',
       MEMBER_STALE_LINE,
       SECTORS_STALE_LINE,
     ])
@@ -202,13 +198,13 @@ describe('cycleDataLines', () => {
 
   describe('the names that were not loaded', () => {
     it('counts them against every name asked', () => {
-      expect(lines({ loaded_count: 299, failed_count: 1 })).toEqual(['History loaded for 299 of 300 names'])
+      expect(lines({ loaded_count: 299, failed_count: 1 })).toEqual(['已加载 299 / 300 只股票的历史行情'])
     })
 
     it('uses the singular for one name and for one bar', () => {
-      expect(lines({ loaded_count: 0, failed_count: 1 })).toEqual(['History loaded for 0 of 1 name'])
+      expect(lines({ loaded_count: 0, failed_count: 1 })).toEqual(['已加载 0 / 1 只股票的历史行情'])
       expect(lines({ loaded_count: 9, failed_count: 1, bars: 1 })).toEqual([
-        'History loaded for 9 of 10 names · 1 bar',
+        '已加载 9 / 10 只股票的历史行情 · 1 根',
       ])
     })
 
@@ -223,17 +219,17 @@ describe('cycleDataLines', () => {
           ],
         })
       ).toEqual([
-        'History loaded for 298 of 300 names',
-        'Not loaded: 688001 (All providers failed for 688001), 688000 (All providers failed for 688000)',
+        '已加载 298 / 300 只股票的历史行情',
+        '未加载:688001(All providers failed for 688001)、688000(All providers failed for 688000)',
       ])
     })
 
     it('states the bars and the last bar only where the load reported them', () => {
       expect(lines({ loaded_count: 300, failed_count: 7, bars: 485 })).toEqual([
-        'History loaded for 300 of 307 names · 485 bars',
+        '已加载 300 / 307 只股票的历史行情 · 485 根',
       ])
       expect(lines({ loaded_count: 300, failed_count: 7, end: '2026-12-04' })).toEqual([
-        'History loaded for 300 of 307 names · to 2026-12-04',
+        '已加载 300 / 307 只股票的历史行情 · 截至 2026-12-04',
       ])
     })
 
@@ -242,7 +238,7 @@ describe('cycleDataLines', () => {
       expect(lines({ loaded_count: 300, failed_count: -1 })).toEqual([])
       // No examples: the count stands alone, and none are invented for it.
       expect(lines({ loaded_count: 300, failed_count: 7, failed_examples: '688000' })).toEqual([
-        'History loaded for 300 of 307 names',
+        '已加载 300 / 307 只股票的历史行情',
       ])
       expect(
         lines({
@@ -255,8 +251,8 @@ describe('cycleDataLines', () => {
           ],
         })
       ).toEqual([
-        'History loaded for 300 of 303 names',
-        'Not loaded: 688000 (All providers failed for 688000) (+2 more)',
+        '已加载 300 / 303 只股票的历史行情',
+        '未加载:688000(All providers failed for 688000) (另有 2 个)',
       ])
     })
   })
@@ -264,8 +260,7 @@ describe('cycleDataLines', () => {
   describe('the provider back-off', () => {
     it('counts a leg only for the attempts this load skipped', () => {
       expect(lines({ provider_backoff: DAY.provider_backoff })).toEqual([
-        'Provider back-off: 309 attempts skipped in this load (yfinance-hist 297, akshare-cn-hist 12); ' +
-          'for those symbols the history chain went on to its later legs.',
+        '数据源退避:本次加载跳过 309 次 (yfinance-hist 297, akshare-cn-hist 12); 这些股票的历史行情改由后面的数据源提供。',
       ])
     })
 
@@ -276,8 +271,7 @@ describe('cycleDataLines', () => {
 
     it('uses the singular for one attempt', () => {
       expect(lines({ provider_backoff: { 'akshare-cn-hist': leg('closed', 1) } })).toEqual([
-        'Provider back-off: 1 attempt skipped in this load (akshare-cn-hist 1); ' +
-          'for those symbols the history chain went on to its later legs.',
+        '数据源退避:本次加载跳过 1 次 (akshare-cn-hist 1); 这些股票的历史行情改由后面的数据源提供。',
       ])
     })
 
@@ -286,8 +280,7 @@ describe('cycleDataLines', () => {
       const backoff = Object.fromEntries(names.map((name) => [name, leg('closed', 2)]))
 
       expect(lines({ provider_backoff: backoff })).toEqual([
-        'Provider back-off: 12 attempts skipped in this load (a-hist 2, b-hist 2, c-hist 2, d-hist 2; +2 more legs); ' +
-          'for those symbols the history chain went on to its later legs.',
+        '数据源退避:本次加载跳过 12 次 (a-hist 2, b-hist 2, c-hist 2, d-hist 2;另有 2 条); 这些股票的历史行情改由后面的数据源提供。',
       ])
     })
   })
@@ -297,8 +290,7 @@ describe('cycleDataLines', () => {
       expect(
         lines({ unpriced_tail_bars: { names: 300, bars: 301, last: '2026-12-18' } })
       ).toEqual([
-        'Unpriced tail bars: 301 bars in 300 names, as late as 2026-12-18, were left out; ' +
-          'the panel ends on the last bar that has a price.',
+        '未定价行情:301 根 / 300 只,最晚到 2026-12-18,已被留下; 行情截至最后一根有价格的 bar。',
       ])
     })
 
@@ -311,8 +303,7 @@ describe('cycleDataLines', () => {
   describe('the CN fundamentals', () => {
     it('counts the filings and the market caps against every name asked', () => {
       expect(lines({ fundamentals: DAY.fundamentals })).toEqual([
-        'CN fundamentals: filings for 280 of 300 names · market caps for 290 of 300 names · none for: ' +
-          '600280, 600281, 600282, 600283 (+16 more)',
+        'A 股基本面:财报 280 / 300 只 · 市值 290 / 300 只 · 缺失:600280、600281、600282、600283 (另有 16 个)',
       ])
     })
 
@@ -321,15 +312,14 @@ describe('cycleDataLines', () => {
         lines({
           fundamentals: { loaded_count: 300, failed_count: 0, market_caps_count: 290 },
         })
-      ).toEqual(['CN fundamentals: filings for 300 of 300 names · market caps for 290 of 300 names'])
+      ).toEqual(['A 股基本面:财报 300 / 300 只 · 市值 290 / 300 只'])
     })
 
     it('names four and counts the rest', () => {
       const without = ['600296', '600297', '600298', '600299', '600295']
 
       expect(lines({ fundamentals: { ...FUNDAMENTALS, failed_examples: without } })).toEqual([
-        'CN fundamentals: filings for 280 of 300 names · market caps for 290 of 300 names · none for: ' +
-          '600296, 600297, 600298, 600299 (+16 more)',
+        'A 股基本面:财报 280 / 300 只 · 市值 290 / 300 只 · 缺失:600296、600297、600298、600299 (另有 16 个)',
       ])
     })
 

@@ -366,7 +366,7 @@ describe('fundamental strategy defaults and UI wiring', () => {
     fireEvent.click(fundBtn)
     expect(fundBtn).toHaveAttribute('aria-pressed', 'true')
 
-    fireEvent.click(screen.getByRole('button', { name: /run portfolio backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     await waitFor(() => expect(runSpy).toHaveBeenCalledTimes(1))
     expect(runSpy.mock.calls[0]?.[0].strategies).toEqual([
@@ -431,7 +431,7 @@ describe('fundamental strategy defaults and UI wiring', () => {
     expect(fundBtn).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.click(fundBtn)
-    fireEvent.click(screen.getByRole('button', { name: /execute signal rebalance/i }))
+    fireEvent.click(screen.getByRole('button', { name: /按最新信号调仓/ }))
 
     await waitFor(() => expect(rebSpy).toHaveBeenCalledTimes(1))
     expect(rebSpy.mock.calls[0]?.[1].strategies).toEqual([
@@ -455,9 +455,9 @@ describe('fundamental strategy defaults and UI wiring', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /run purged walk-forward/i }))
 
-    const note = await screen.findByRole('note', { name: /index membership/i })
-    expect(note.textContent).toContain('300 members')
-    expect(note.textContent).toContain('list dated 2026-11-28')
+    const note = await screen.findByRole('note', { name: '指数成分股' })
+    expect(note.textContent).toContain('300 只成分股')
+    expect(note.textContent).toContain('名单日期 2026-11-28')
   })
 
   it('PaperOMSPanel rebalances on a picked index universe and then states its membership', async () => {
@@ -483,17 +483,17 @@ describe('fundamental strategy defaults and UI wiring', () => {
       signal_meta: { data_meta: { ...BACKTEST_RESPONSE.data_meta, membership: MEMBERSHIP } },
     })
     render(<PaperOMSPanel catalog={{ ...CATALOG, index_universes: { cn_csi300_index: CSI300 } }} />)
-    await screen.findByRole('button', { name: /execute signal rebalance/i })
+    await screen.findByRole('button', { name: /按最新信号调仓/ })
     // Its neighbours in this form keep a tighter label gap than the research panels do.
-    expect(screen.getByLabelText('Signal Universe').parentElement?.className).toBe('space-y-1')
+    expect(screen.getByLabelText('信号股票池').parentElement?.className).toBe('space-y-1')
 
-    fireEvent.change(screen.getByLabelText('Signal Universe'), { target: { value: 'cn_csi300_index' } })
-    fireEvent.click(screen.getByRole('button', { name: /execute signal rebalance/i }))
+    fireEvent.change(screen.getByLabelText('信号股票池'), { target: { value: 'cn_csi300_index' } })
+    fireEvent.click(screen.getByRole('button', { name: /按最新信号调仓/ }))
 
     await waitFor(() => expect(rebSpy).toHaveBeenCalledTimes(1))
     expect(rebSpy.mock.calls[0]?.[1]).toMatchObject({ universe: 'cn_csi300_index' })
-    const note = await screen.findByRole('note', { name: /index membership/i })
-    expect(note.textContent).toContain('300 members')
+    const note = await screen.findByRole('note', { name: '指数成分股' })
+    expect(note.textContent).toContain('300 只成分股')
   })
 
   it('PaperOMSPanel states what the back-off skipped during a rebalance', async () => {
@@ -520,10 +520,10 @@ describe('fundamental strategy defaults and UI wiring', () => {
     })
     render(<PaperOMSPanel catalog={CATALOG} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /execute signal rebalance/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
 
-    const note = await screen.findByRole('note', { name: /provider back-off/i })
-    expect(note.textContent).toContain('234 attempts skipped by this load · 1 leg held when it ended')
-    expect(note.textContent).toContain('yfinance-hist: 234 attempts skipped · paused when the load ended')
+    const note = await screen.findByRole('note', { name: '数据源退避' })
+    expect(note.textContent).toContain('数据源退避 · 本次加载跳过 234 次 · 1 条仍暂停')
+    expect(note.textContent).toContain('yfinance-hist: 跳过 234 次 · 结束时仍暂停')
   })
 })

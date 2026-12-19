@@ -79,13 +79,13 @@ export function PaperAutomationCard({
       setStatus(statusOutcome.value)
       setStatusError(null)
     } else {
-      setStatusError(describeError(statusOutcome.reason, 'Failed to load the daily-cycle status'))
+      setStatusError(describeError(statusOutcome.reason, '每日循环状态读取失败'))
     }
     if (historyOutcome.status === 'fulfilled') {
       setHistory(historyOutcome.value.runs)
       setHistoryError(null)
     } else {
-      setHistoryError(describeError(historyOutcome.reason, 'Failed to load daily-cycle history'))
+      setHistoryError(describeError(historyOutcome.reason, '每日循环历史读取失败'))
     }
   }, [])
 
@@ -117,14 +117,14 @@ export function PaperAutomationCard({
       // longer describes the account.
       setLiveMark(null)
       await Promise.all([onChanged(), refreshCycleTelemetry(() => false)])
-    }, 'Daily cycle failed')
+    }, '每日循环运行失败')
 
   const handleLiveMark = () =>
     onBusy(async () => {
       const snapshot = await QUANT_API.markToMarketLive(accountId, {})
       setLiveMark(snapshot)
       await onChanged()
-    }, 'Live mark-to-market failed')
+    }, '按最新收盘价估值失败')
 
   // Runs inside the panel's write surface, so a rejected form is reported exactly like
   // a rejected request instead of through a second, competing error area.
@@ -135,21 +135,21 @@ export function PaperAutomationCard({
       const saved = await QUANT_API.setMandate(accountId, outcome.request)
       onMandateSaved(saved.mandate)
       await onChanged()
-    }, 'Failed to save the trading mandate')
+    }, '交易委托保存失败')
 
   const handleRemoveMandate = () =>
     onBusy(async () => {
       const removed = await QUANT_API.deleteMandate(accountId)
       onMandateSaved(removed.mandate)
       await onChanged()
-    }, 'Failed to remove the trading mandate')
+    }, '交易委托删除失败')
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <CalendarClock className="h-4 w-4 text-primary" />
-          Paper Trading Automation
+          每日自动运行
         </CardTitle>
         <CardDescription>
           The daily cycle values every mandated account at its latest close and, on the
@@ -160,7 +160,7 @@ export function PaperAutomationCard({
       <CardContent className="space-y-6">
         <section aria-labelledby="pa-cycle-heading" className="space-y-3">
           <h3 id="pa-cycle-heading" className={SECTION_HEADING}>
-            Daily Cycle
+            每日循环
           </h3>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -174,7 +174,7 @@ export function PaperAutomationCard({
               ) : (
                 <Play className="mr-2 h-4 w-4" />
               )}
-              Run Daily Cycle
+              运行每日循环
             </Button>
             <Button
               type="button"
@@ -183,30 +183,30 @@ export function PaperAutomationCard({
               disabled={busy || running}
               onClick={() => void handleRunCycle({ account_id: accountId })}
             >
-              Run for This Account
+              只运行本账户
             </Button>
           </div>
           <div className="space-y-1 text-sm text-muted-foreground">
-            {status === null && statusError === null && <p>Loading scheduler status…</p>}
+            {status === null && statusError === null && <p>正在读取定时运行状态…</p>}
             {status !== null && <p>{schedulerLine(status.scheduler)}</p>}
             {statusError !== null && (
-              <p className="text-destructive">Scheduler status unavailable: {statusError}</p>
+              <p className="text-destructive">定时运行状态读取失败:{statusError}</p>
             )}
-            {running && <p className="text-foreground">A cycle is running.</p>}
+            {running && <p className="text-foreground">每日循环正在运行。</p>}
             {displayedReport === null && status !== null && (
-              <p>No daily cycle has been recorded yet.</p>
+              <p>还没有运行过每日循环。</p>
             )}
             {historyError !== null && (
               <p className="text-xs text-muted-foreground">
-                Cycle audit history unavailable: {historyError}
+                循环历史读取失败:{historyError}
               </p>
             )}
           </div>
           {displayedReport !== null && (
             <CycleReport
               result={displayedReport}
-              headingPrefix={selectedRun ? 'Selected cycle' : 'Last cycle'}
-              ariaLabel={selectedRun ? 'Selected daily cycle report' : 'Last daily cycle report'}
+              headingPrefix={selectedRun ? '选中的循环' : '上次循环'}
+              ariaLabel={selectedRun ? '选中的每日循环报告' : '上次每日循环报告'}
             />
           )}
           <CycleHistoryTable
@@ -218,7 +218,7 @@ export function PaperAutomationCard({
 
         <section aria-labelledby="pa-mark-heading" className="space-y-3">
           <h3 id="pa-mark-heading" className={SECTION_HEADING}>
-            Live Mark-to-Market
+            按最新收盘价估值
           </h3>
           <p className="text-sm text-muted-foreground">
             Value every holding at its latest published close and record the snapshot. It is
@@ -236,22 +236,22 @@ export function PaperAutomationCard({
             ) : (
               <RefreshCw className="mr-2 h-4 w-4" />
             )}
-            Mark to Market (Live)
+            按最新收盘价估值
           </Button>
           {!hasPositions && (
-            <p className="text-xs text-muted-foreground">Nothing to mark — this account holds no positions.</p>
+            <p className="text-xs text-muted-foreground">没有可估值的持仓,本账户目前空仓。</p>
           )}
           {liveMark !== null && (
             <div role="status" className="space-y-1 text-sm">
               <p>
-                Marked as of {liveMark.as_of} · equity {fmtMoney(liveMark.equity)} · drawdown{' '}
+                已按 {liveMark.as_of} 估值 · 权益 {fmtMoney(liveMark.equity)} · 回撤{' '}
                 {fmtPct(liveMark.drawdown)}
               </p>
               {liveMark.stale_symbols.length > 0 && (
                 <ul className="text-xs text-muted-foreground">
                   {liveMark.stale_symbols.map((symbol) => (
                     <li key={symbol}>
-                      Valued from an older close: {symbol} ({liveMark.mark_dates[symbol] ?? 'no date'})
+                      按较早收盘价估值:{symbol}({liveMark.mark_dates[symbol] ?? '无日期'})
                     </li>
                   ))}
                 </ul>
@@ -267,7 +267,7 @@ export function PaperAutomationCard({
               )}
               {liveMark.corporate_actions_unavailable && (
                 <p className="text-xs text-muted-foreground">
-                  Corporate-action lookup unavailable during live mark.
+                  估值时公司行为数据读取失败。
                 </p>
               )}
             </div>
@@ -276,7 +276,7 @@ export function PaperAutomationCard({
 
         <section aria-labelledby="pa-mandate-heading" className="space-y-3">
           <h3 id="pa-mandate-heading" className={SECTION_HEADING}>
-            Trading Mandate
+            交易委托
           </h3>
           <p className="text-sm text-muted-foreground">{mandateStatusLine(detail.mandate)}</p>
           <p className="text-sm text-muted-foreground">

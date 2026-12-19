@@ -228,7 +228,7 @@ describe('PaperOMSPanel', () => {
     stubDesk(rebalanceResponse(HELD_BACK))
     render(<PaperOMSPanel catalog={CATALOG} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /execute signal rebalance/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
 
     const note = await screen.findByRole('note', { name: 'Orders held back at the last rebalance' })
     expect(note.textContent).toContain('3 orders below the minimum trade amount of 500')
@@ -239,7 +239,7 @@ describe('PaperOMSPanel', () => {
     stubDesk(rebalanceResponse(null))
     render(<PaperOMSPanel catalog={CATALOG} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /execute signal rebalance/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
 
     await screen.findByText(/Rebalance reb-cn-4:/)
     await waitFor(() => expect(QUANT_API.rebalanceAccount).toHaveBeenCalledTimes(1))
@@ -250,7 +250,7 @@ describe('PaperOMSPanel', () => {
     stubDesk(rebalanceResponse(undefined))
     render(<PaperOMSPanel catalog={CATALOG} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /execute signal rebalance/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
 
     await screen.findByText(/Rebalance reb-cn-4:/)
     await waitFor(() => expect(QUANT_API.rebalanceAccount).toHaveBeenCalledTimes(1))

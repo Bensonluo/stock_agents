@@ -43,9 +43,9 @@ export function readFoldConsistency(result: unknown): FoldConsistency | null {
 /** The one line the note shows. */
 export function foldConsistencyLine(reading: FoldConsistency): string {
   const share = (reading.share * 100).toFixed(1)
-  let line = `Fold Consistency · ${reading.profitable} of ${reading.total} folds made money (${share}%)`
+  let line = `折一致性 · ${reading.total} 折中 ${reading.profitable} 折赚钱 (${share}%)`
   if (reading.dispersion !== null) {
-    line += `; fold returns spread ${(reading.dispersion * 100).toFixed(2)} percentage points (sample std)`
+    line += `;各折收益的离散度 ${(reading.dispersion * 100).toFixed(2)} 个百分点(样本标准差)`
   }
   return line
 }

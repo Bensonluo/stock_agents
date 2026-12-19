@@ -108,7 +108,7 @@ const BACKTEST_RESPONSE: QuantBacktestResponse = {
   manifest: {},
 }
 
-const note = () => screen.getByRole('note', { name: /provider back-off/i })
+const note = () => screen.getByRole('note', { name: '数据源退避' })
 const rows = () => within(note()).getAllByRole('listitem').map((item) => item.textContent ?? '')
 
 afterEach(() => {
@@ -131,7 +131,7 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={BACKOFF} />)
 
     expect(note().textContent).toContain(
-      'Provider Back-off · 294 attempts skipped by this load · 1 leg held when it ended'
+      '数据源退避 · 本次加载跳过 294 次 · 1 条仍暂停'
     )
   })
 
@@ -139,8 +139,8 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={BACKOFF} />)
 
     expect(rows()).toEqual([
-      'yfinance-hist: 147 attempts skipped · paused when the load ended',
-      'akshare-cn-hist: 147 attempts skipped · open again when the load ended',
+      'yfinance-hist: 跳过 147 次 · 结束时仍暂停',
+      'akshare-cn-hist: 跳过 147 次 · 结束时已恢复',
     ])
   })
 
@@ -148,7 +148,7 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={BACKOFF} />)
 
     expect(note().textContent).toContain(
-      'A skipped attempt was never made: for that symbol the history chain went on to its later legs, and a symbol no leg served is among the failed ones.'
+      '被跳过的请求没有发出:这些股票的历史行情改由后面的数据源提供,没有数据源提供行情的股票计入未加载。'
     )
   })
 
@@ -156,7 +156,7 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={{ 'akshare-cn-hist': row(PROBING) }} />)
 
     expect(rows()).toEqual([
-      'akshare-cn-hist: 147 attempts skipped · one probe call in flight when the load ended',
+      'akshare-cn-hist: 跳过 147 次 · 结束时正在试探一次',
     ])
   })
 
@@ -164,9 +164,9 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={{ 'yfinance-hist': row({ skipped: 1 }) }} />)
 
     expect(note().textContent).toContain(
-      'Provider Back-off · 1 attempt skipped by this load · 1 leg held when it ended'
+      '数据源退避 · 本次加载跳过 1 次 · 1 条仍暂停'
     )
-    expect(rows()).toEqual(['yfinance-hist: 1 attempt skipped · paused when the load ended'])
+    expect(rows()).toEqual(['yfinance-hist: 跳过 1 次 · 结束时仍暂停'])
   })
 
   it('reports a leg held through a load that skipped nothing, without the line about skipped attempts', () => {
@@ -174,7 +174,7 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={{ 'yfinance-hist': row({ skipped: 0 }) }} />)
 
     expect(note().textContent).toContain(
-      'Provider Back-off · 0 attempts skipped by this load · 1 leg held when it ended'
+      '数据源退避 · 本次加载跳过 0 次 · 1 条仍暂停'
     )
     expect(note().textContent).not.toContain('never made')
   })
@@ -182,7 +182,7 @@ describe('ProviderBackoffNote', () => {
   it('leaves out a leg it cannot read, and out of the totals too', () => {
     render(<ProviderBackoffNote backoff={{ ...BACKOFF, 'tencent-cn-hist': { ...row(), skipped: '9' } }} />)
 
-    expect(note().textContent).toContain('294 attempts skipped by this load')
+    expect(note().textContent).toContain('本次加载跳过 294 次')
     expect(rows()).toHaveLength(2)
     expect(note().textContent).not.toContain('tencent-cn-hist')
   })
@@ -196,7 +196,7 @@ const RESEARCH_PANELS = [
   {
     label: 'FactorLabPanel',
     render: () => <FactorLabPanel catalog={CATALOG} />,
-    run: /evaluate factors/i,
+    run: '开始检验',
     settled: () => screen.findByText('1 symbols'),
     spy: (data_meta: QuantDataMeta = DATA_META) =>
       vi.spyOn(QUANT_API, 'evaluateFactors').mockResolvedValue({ ...FACTOR_RESPONSE, data_meta }),
@@ -205,15 +205,15 @@ const RESEARCH_PANELS = [
     label: 'WalkForwardPanel',
     render: () => <WalkForwardPanel catalog={CATALOG} />,
     run: /run purged walk-forward/i,
-    settled: () => screen.findByText('OOS Sharpe'),
+    settled: () => screen.findByText('样本外 夏普比率'),
     spy: (data_meta: QuantDataMeta = DATA_META) =>
       vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue({ ...WALK_FORWARD_RESPONSE, data_meta }),
   },
   {
     label: 'MultiStrategyPanel',
     render: () => <MultiStrategyPanel catalog={CATALOG} />,
-    run: /run portfolio backtest/i,
-    settled: () => screen.findByText('Sortino'),
+    run: '开始组合回测',
+    settled: () => screen.findByText('索提诺比率'),
     spy: (data_meta: QuantDataMeta = DATA_META) =>
       vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue({ ...BACKTEST_RESPONSE, data_meta }),
   },
@@ -226,8 +226,8 @@ describe('research panels', () => {
 
     fireEvent.click(screen.getByRole('button', { name: panel.run }))
 
-    expect((await screen.findByRole('note', { name: /provider back-off/i })).textContent).toContain(
-      '294 attempts skipped by this load'
+    expect((await screen.findByRole('note', { name: '数据源退避' })).textContent).toContain(
+      '本次加载跳过 294 次'
     )
   })
 
@@ -239,6 +239,6 @@ describe('research panels', () => {
 
     // A result is on the page, and it carries no note.
     await panel.settled()
-    expect(screen.queryByRole('note', { name: /provider back-off/i })).toBeNull()
+    expect(screen.queryByRole('note', { name: '数据源退避' })).toBeNull()
   })
 })

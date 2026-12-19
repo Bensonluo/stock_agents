@@ -28,21 +28,21 @@ describe('the best and the worst calendar period', () => {
   it('reads each length that states a reading with the slot it fell in', () => {
     expect(readPeriodExtremes(table)).toEqual([
       {
-        length: 'Day',
+        length: '日',
         best: '+1.23% (2025-01-03)',
         worst: '-2.01% (2025-02-28)',
         benchmarkBest: null,
         benchmarkWorst: null,
       },
       {
-        length: 'Week',
+        length: '周',
         best: '+3.00% (2025-W01)',
         worst: '-4.85% (2025-W05)',
         benchmarkBest: '+1.10% (2025-W02)',
         benchmarkWorst: '-1.19% (2025-W05)',
       },
       {
-        length: 'Quarter',
+        length: '季',
         best: '+2.80% (2025Q1)',
         worst: '-2.80% (2025Q1)',
         benchmarkBest: null,

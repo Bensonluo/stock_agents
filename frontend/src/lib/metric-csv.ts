@@ -1,4 +1,5 @@
 import type { MetricCardGroup } from '@/components/quant/MetricCardGroups'
+import { metricLabelZh, metricSectionZh, metricValueZh } from '@/lib/metric-label-zh'
 
 /** A field holding the separator, a quote or a line break, quoted the RFC 4180 way. */
 function csvField(value: string): string {
@@ -7,13 +8,14 @@ function csvField(value: string): string {
 
 /**
  * The cards of a result's metric groups as a CSV a spreadsheet opens: one row
- * per card under its section, each value as the page states it.
+ * per card under its section, each value as the page states it, the section and the
+ * metric named as the page names them.
  */
 export function metricsCsv(groups: MetricCardGroup[]): string {
-  const rows = ['section,metric,value']
+  const rows = ['分组,指标,数值']
   for (const group of groups) {
     for (const card of group.cards) {
-      rows.push([group.title, card.label, card.value].map(csvField).join(','))
+      rows.push([metricSectionZh(group.title), metricLabelZh(card.label), metricValueZh(card.value)].map(csvField).join(','))
     }
   }
   return rows.join('\r\n') + '\r\n'

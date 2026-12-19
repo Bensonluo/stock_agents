@@ -26,6 +26,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // vi.mock factories are hoisted above every const — the shared spies must be
 // created hoisted too or the factories read them before initialization.
 const reactAnalyze = vi.hoisted(() => vi.fn())
+const query = vi.hoisted(() => ({ value: '' }))
 const push = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/utils', async (importOriginal) => {
@@ -41,6 +42,7 @@ vi.mock('@/lib/utils', async (importOriginal) => {
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
+  useSearchParams: () => new URLSearchParams(query.value),
 }))
 
 vi.mock('@/components/history/SignalQualityCard', () => ({
@@ -131,5 +133,17 @@ describe('HomePage history tab entry to the full history page', () => {
     const link = await screen.findByRole('link', { name: /完整历史/ })
     expect(link).toHaveAttribute('href', '/history')
     vi.unstubAllGlobals()
+  })
+})
+
+describe('HomePage opened from a holding', () => {
+  it('starts the form on the stock the link named', () => {
+    query.value = 'symbols=MSFT,NVDA'
+    try {
+      render(<HomePage />)
+      expect(screen.getByLabelText('股票代码')).toHaveValue('MSFT')
+    } finally {
+      query.value = ''
+    }
   })
 })

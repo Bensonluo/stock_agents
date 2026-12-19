@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { symbolFromSearch } from '@/lib/research-links'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -53,11 +54,22 @@ const EXAMPLE_QUERIES = [
   '适合长期持有还是短线交易?',
 ]
 
+// `useSearchParams` reads the code a holding's link names; the page is rendered on the client for it.
 export default function HomePage() {
+  return (
+    <Suspense>
+      <HomeWorkbench />
+    </Suspense>
+  )
+}
+
+function HomeWorkbench() {
   const router = useRouter()
   const [tab, setTab] = useState('analyze')
+  const params = useSearchParams()
 
-  const [symbols, setSymbols] = useState('AAPL')
+  // A link names one stock and pre-fills it; the empty state shows the suggested questions either way.
+  const [symbols, setSymbols] = useState(() => symbolFromSearch(params) ?? 'AAPL')
   const [query, setQuery] = useState('分析这只股票的投资价值')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)

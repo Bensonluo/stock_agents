@@ -30,15 +30,15 @@ export function readUnpricedTail(raw: unknown): UnpricedTailReading | null {
 }
 
 function count(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`
+  return `${n} ${noun}`
 }
 
 /** The lines of the note: a title with the counts, then what was done about them. */
 export function unpricedTailLines(reading: UnpricedTailReading): string[] {
   return [
-    `Unpriced Tail Bars · ${count(reading.names, 'name')} · ${count(reading.bars, 'bar')}`,
-    `The source ended those histories with a bar as late as ${reading.last} that carries no price. ` +
-      'The bars were left out, and the panel ends on the last bar that has one.',
+    `未定价行情 · ${count(reading.names, '只')} · ${count(reading.bars, '根')}`,
+    `数据源在这些股票的行情末尾给出了最晚到 ${reading.last} 的 bar,但其中没有价格。这些 bar 已被留下,` +
+      '行情截至最后一根有价格的 bar。',
   ]
 }
 
@@ -47,7 +47,7 @@ export function unpricedTailLine(dataMeta: Record<string, unknown>): string {
   const reading = readUnpricedTail(dataMeta.unpriced_tail_bars)
   if (reading === null) return ''
   return (
-    `Unpriced tail bars: ${count(reading.bars, 'bar')} in ${count(reading.names, 'name')}, as late as ` +
-    `${reading.last}, were left out; the panel ends on the last bar that has a price.`
+    `未定价行情:${count(reading.bars, '根')} / ${count(reading.names, '只')},最晚到 ${reading.last},已被留下; ` +
+    '行情截至最后一根有价格的 bar。'
   )
 }

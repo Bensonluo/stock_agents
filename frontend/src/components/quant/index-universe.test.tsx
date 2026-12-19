@@ -192,14 +192,14 @@ describe('IndexMembershipNote', () => {
 
   it('states where the members came from and that the list is not point-in-time', () => {
     render(<IndexMembershipNote membership={MEMBERSHIP} />)
-    const note = screen.getByRole('note', { name: /index membership/i })
+    const note = screen.getByRole('note', { name: '指数成分股' })
 
-    expect(note.textContent).toContain('300 members')
+    expect(note.textContent).toContain('300 只成分股')
     expect(note.textContent).toContain('000300')
     expect(note.textContent).toContain('2026-11-28')
-    expect(note.textContent).toContain('100% of them classified into 26 industries')
+    expect(note.textContent).toContain('100% 的成分股有分类,共 26 个行业。')
     expect(note.textContent).toContain(CSI300.caveat)
-    expect(note.textContent).not.toContain('could not be refreshed')
+    expect(note.textContent).not.toContain('未能刷新')
   })
 
   it('says when no industry classification was available', () => {
@@ -215,8 +215,8 @@ describe('IndexMembershipNote', () => {
         }}
       />
     )
-    expect(screen.getByRole('note', { name: /index membership/i }).textContent).toContain(
-      'No industry classification was available.'
+    expect(screen.getByRole('note', { name: '指数成分股' }).textContent).toContain(
+      '没有可用的行业分类。'
     )
   })
 
@@ -227,8 +227,8 @@ describe('IndexMembershipNote', () => {
     const missing = { ...MEMBERSHIP, sector_source: null, sector_missing_reason: reason }
     render(<IndexMembershipNote membership={missing} />)
 
-    const text = screen.getByRole('note', { name: /index membership/i }).textContent
-    expect(text).toContain(`No industry classification was available (${reason}).`)
+    const text = screen.getByRole('note', { name: '指数成分股' }).textContent
+    expect(text).toContain(`没有可用的行业分类(${reason})。`)
   })
 
   it('leaves out a reason that is not text', () => {
@@ -236,16 +236,16 @@ describe('IndexMembershipNote', () => {
     const membership = mistyped as unknown as QuantMembershipMeta
     render(<IndexMembershipNote membership={membership} />)
 
-    const text = screen.getByRole('note', { name: /index membership/i }).textContent
-    expect(text).toContain('No industry classification was available.')
+    const text = screen.getByRole('note', { name: '指数成分股' }).textContent
+    expect(text).toContain('没有可用的行业分类。')
     expect(text).not.toContain('available (')
   })
 
   it('says when the provider published no list date', () => {
     render(<IndexMembershipNote membership={{ ...MEMBERSHIP, as_of: null }} />)
 
-    expect(screen.getByRole('note', { name: /index membership/i }).textContent).toContain(
-      'list dated not published'
+    expect(screen.getByRole('note', { name: '指数成分股' }).textContent).toContain(
+      '名单日期 未公布'
     )
   })
 
@@ -256,9 +256,9 @@ describe('IndexMembershipNote', () => {
     ]
     for (const membership of partial) {
       const { unmount } = render(<IndexMembershipNote membership={membership} />)
-      const text = screen.getByRole('note', { name: /index membership/i }).textContent
+      const text = screen.getByRole('note', { name: '指数成分股' }).textContent
 
-      expect(text).toContain('No industry classification was available.')
+      expect(text).toContain('没有可用的行业分类。')
       expect(text).not.toContain('%')
       unmount()
     }
@@ -267,8 +267,8 @@ describe('IndexMembershipNote', () => {
   it('uses the singular for a list whose members all sit in one industry', () => {
     render(<IndexMembershipNote membership={{ ...MEMBERSHIP, sector_count: 1 }} />)
 
-    expect(screen.getByRole('note', { name: /index membership/i }).textContent).toContain(
-      '100% of them classified into 1 industry.'
+    expect(screen.getByRole('note', { name: '指数成分股' }).textContent).toContain(
+      '共 1 个行业。'
     )
   })
 
@@ -285,12 +285,12 @@ describe('IndexMembershipNote', () => {
         }}
       />
     )
-    const text = screen.getByRole('note', { name: /index membership/i }).textContent
+    const text = screen.getByRole('note', { name: '指数成分股' }).textContent
 
     expect(text).toContain(
-      'The member list could not be refreshed (source failed (TimeoutError)); the copy used is 30.5 hours old.'
+      '成分股名单未能刷新(source failed (TimeoutError)); 使用的副本已是 30.5 小时前的。'
     )
-    expect(text).toContain('The industry classification could not be refreshed (swsresearch.com unreachable).')
+    expect(text).toContain('行业分类未能刷新(swsresearch.com unreachable)。')
   })
 })
 
@@ -298,7 +298,7 @@ const RESEARCH_PANELS = [
   {
     label: 'FactorLabPanel',
     render: () => <FactorLabPanel catalog={CATALOG} />,
-    run: /evaluate factors/i,
+    run: '开始检验',
     spy: () => vi.spyOn(QUANT_API, 'evaluateFactors').mockReturnValue(new Promise<FactorEvalResponse>(() => {})),
   },
   {
@@ -310,7 +310,7 @@ const RESEARCH_PANELS = [
   {
     label: 'MultiStrategyPanel',
     render: () => <MultiStrategyPanel catalog={CATALOG} />,
-    run: /run portfolio backtest/i,
+    run: '开始组合回测',
     spy: () => vi.spyOn(QUANT_API, 'runBacktest').mockReturnValue(new Promise<QuantBacktestResponse>(() => {})),
   },
 ]
@@ -318,7 +318,7 @@ const RESEARCH_PANELS = [
 describe('research pickers', () => {
   it.each(RESEARCH_PANELS)('$label offers the index universes after the presets', (panel) => {
     render(panel.render())
-    const select = screen.getByLabelText('Universe')
+    const select = screen.getByLabelText('股票池')
 
     // The first preset stays the default: nothing changes for a run that never touches the picker.
     expect((select as HTMLSelectElement).value).toBe('us_core_leaders')
@@ -335,7 +335,7 @@ describe('research pickers', () => {
     const spy = panel.spy()
     render(panel.render())
 
-    fireEvent.change(screen.getByLabelText('Universe'), { target: { value: 'cn_csi300_index' } })
+    fireEvent.change(screen.getByLabelText('股票池'), { target: { value: 'cn_csi300_index' } })
     fireEvent.click(screen.getByRole('button', { name: panel.run }))
 
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))

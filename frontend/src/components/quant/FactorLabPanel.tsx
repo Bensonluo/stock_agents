@@ -91,10 +91,10 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <SlidersHorizontal className="h-4 w-4 text-primary" />
-            Alphalens-Style Multi-Horizon Factor Research Lab
+            因子检验
           </CardTitle>
           <CardDescription>
-            Zero-lookahead next-open forward returns, Newey-West HAC t-statistics, quantile monotonicity, and cross-factor redundancy.
+            在股票池上逐个检验因子:用下一根开盘价的远期收益读 Rank IC 与分位收益,看它在不同持有期、不同年份是否稳定,以及因子之间是否重复。做法参照 Alphalens。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -102,14 +102,14 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <UniverseSelect
                 id="fl-universe"
-                label="Universe"
+                label="股票池"
                 value={universe}
                 onValue={setUniverse}
                 catalog={catalog}
                 showMarket
               />
               <div className="space-y-1.5">
-                <Label htmlFor="fl-symbols">Custom Symbols (optional)</Label>
+                <Label htmlFor="fl-symbols">自定义代码(选填)</Label>
                 <Input
                   id="fl-symbols"
                   placeholder="AAPL, MSFT, NVDA, JPM..."
@@ -118,20 +118,20 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="fl-period">History Window</Label>
+                <Label htmlFor="fl-period">历史窗口</Label>
                 <select
                   id="fl-period"
                   value={period}
                   onChange={(e) => setPeriod(e.target.value as '6mo' | '1y' | '2y' | '5y')}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
-                  <option value="1y">1 Year</option>
-                  <option value="2y">2 Years</option>
-                  <option value="5y">5 Years</option>
+                  <option value="1y">近 1 年</option>
+                  <option value="2y">近 2 年</option>
+                  <option value="5y">近 5 年</option>
                 </select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="fl-quantiles">Quantile Buckets</Label>
+                <Label htmlFor="fl-quantiles">分位组数</Label>
                 <Input
                   id="fl-quantiles"
                   type="number"
@@ -146,7 +146,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium leading-none">
-                  Factors ({selectedFactors.length} selected)
+                  因子({selectedFactors.length} 个选中)
                 </span>
                 <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
                   <input
@@ -154,7 +154,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                     checked={neutralizeSectors}
                     onChange={(e) => setNeutralizeSectors(e.target.checked)}
                   />
-                  Sector-neutralize (OLS residuals)
+                  做行业中性化
                 </label>
               </div>
               <div className="space-y-1.5">
@@ -223,7 +223,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <Button type="submit" disabled={loading}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Evaluate Factors
+              开始检验
             </Button>
           </form>
         </CardContent>
@@ -233,7 +233,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base">Factor Tearsheets (Next-Open Execution)</CardTitle>
+              <CardTitle className="text-base">因子报告(按下一根开盘价成交)</CardTitle>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Badge variant="secondary">{result.data_meta.loaded_symbols.length} symbols</Badge>
                 <Badge variant="outline">{result.data_meta.bars} bars</Badge>

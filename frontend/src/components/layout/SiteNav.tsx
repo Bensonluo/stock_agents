@@ -2,37 +2,52 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LineChart, FlaskConical, Radar, History, SlidersHorizontal } from 'lucide-react'
+import {
+  LineChart,
+  FlaskConical,
+  History,
+  Shield,
+  SlidersHorizontal,
+  type LucideIcon,
+} from 'lucide-react'
 
-const NAV_ITEMS = [
-  { href: '/', label: '研究分析', icon: LineChart, exact: true },
-  { href: '/quant', label: 'Quant', icon: SlidersHorizontal, exact: false },
-  { href: '/backtest', label: '策略回测', icon: FlaskConical, exact: false },
-  { href: '/history', label: '历史记录', icon: History, exact: false },
-  { href: '/monitoring', label: '运行监控', icon: Radar, exact: false },
+type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean; divider?: boolean }
+
+// One research workbench, listed in the order of the three questions a reader brings:
+// how one stock reads, whether a selection method holds up, and what a simulated account holds.
+// The result and the run-monitor pages are reached from a record and are not listed.
+// A `divider` item opens a new question.
+export const NAV_ITEMS: NavItem[] = [
+  { href: '/', label: '个股研究', icon: LineChart, exact: true },
+  { href: '/backtest', label: '个股回测', icon: FlaskConical },
+  { href: '/quant', label: '选股策略', icon: SlidersHorizontal, divider: true },
+  { href: '/paper', label: '模拟盘', icon: Shield, divider: true },
+  { href: '/history', label: '历史记录', icon: History, divider: true },
 ]
 
 export function SiteNav() {
   const pathname = usePathname()
 
   return (
-    <nav className="flex items-center gap-1" aria-label="主导航">
-      {NAV_ITEMS.map(({ href, label, icon: Icon, exact }) => {
+    <nav className="flex items-end gap-3" aria-label="主导航">
+      {NAV_ITEMS.map(({ href, label, icon: Icon, exact, divider }) => {
         const active = exact ? pathname === href : pathname.startsWith(href)
         return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? 'page' : undefined}
-            className={`flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg transition-colors ${
-              active
-                ? 'bg-blue-50 text-blue-700 font-medium'
-                : 'text-muted-foreground hover:text-foreground hover:bg-slate-100'
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-            <span className="hidden sm:inline">{label}</span>
-          </Link>
+          <div key={href} className="flex items-center gap-1">
+            {divider && <span aria-hidden className="mx-1 h-5 w-px bg-slate-200" />}
+            <Link
+              href={href}
+              aria-current={active ? 'page' : undefined}
+              className={`flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg transition-colors ${
+                active
+                  ? 'bg-blue-50 text-blue-700 font-medium'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-slate-100'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span className="hidden sm:inline">{label}</span>
+            </Link>
+          </div>
         )
       })}
     </nav>

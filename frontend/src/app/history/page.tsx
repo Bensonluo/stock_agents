@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import {
   History, Search, FileText, ChevronLeft, ChevronRight, Loader2, Trash2,
 } from 'lucide-react'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { API, type HistoryListItem, type HistoryStatsResponse } from '@/lib/utils'
 import { statusZh } from '@/lib/status'
 
@@ -114,16 +115,13 @@ export default function HistoryPage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div className="text-center space-y-3 mb-8 pt-4">
-        <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-600 to-teal-600 shadow-lg shadow-cyan-600/20">
-          <History className="h-6 w-6 text-white" />
-        </div>
-        <h1 className="text-3xl font-bold tracking-tight">历史分析</h1>
-        <p className="text-muted-foreground text-balance max-w-2xl mx-auto">
-          SQLite 持久化的历次分析记录——回看完整报告、按代码或问题检索过往研究
-        </p>
-      </div>
+    <div className="container max-w-4xl space-y-6 px-4 py-6">
+      <PageHeader
+        eyebrow="个股"
+        title="历史记录"
+        description="历次个股研究都留在这里:回看完整报告,或按代码与问题检索过往研究。"
+        icon={History}
+      />
 
       {stats && (
         <p className="text-sm text-muted-foreground text-center tabular-nums">

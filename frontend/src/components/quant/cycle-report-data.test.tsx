@@ -90,15 +90,12 @@ const QUIET_DAY: Record<string, unknown> = {
 }
 
 const DATA_LINES = [
-  'History loaded for 300 of 307 names · 485 bars to 2026-12-04',
-  'Not loaded: 688000 (All providers failed for 688000), 688001 (All providers failed for 688001), ' +
-    '688002 (All providers failed for 688002), 688003 (All providers failed for 688003) (+3 more)',
-  'Provider back-off: 309 attempts skipped in this load (yfinance-hist 297, akshare-cn-hist 12); ' +
-    'for those symbols the history chain went on to its later legs.',
-  'CN fundamentals: filings for 280 of 300 names · market caps for 290 of 300 names · none for: ' +
-    '600280, 600281, 600282, 600283 (+16 more)',
-  'The member list could not be refreshed (source failed (TimeoutError)); the copy used is 30.5 hours old.',
-  'The industry classification could not be refreshed (swsresearch.com unreachable).',
+  '已加载 300 / 307 只股票的历史行情 · 485 根 · 截至 2026-12-04',
+  '未加载:688000(All providers failed for 688000)、688001(All providers failed for 688001)、688002(All providers failed for 688002)、688003(All providers failed for 688003) (另有 3 个)',
+  '数据源退避:本次加载跳过 309 次 (yfinance-hist 297, akshare-cn-hist 12); 这些股票的历史行情改由后面的数据源提供。',
+  'A 股基本面:财报 280 / 300 只 · 市值 290 / 300 只 · 缺失:600280、600281、600282、600283 (另有 16 个)',
+  '成分股名单未能刷新(source failed (TimeoutError)); 使用的副本已是 30.5 小时前的。',
+  '行业分类未能刷新(swsresearch.com unreachable)。',
 ]
 
 function cycleResult(
@@ -154,8 +151,8 @@ describe('CycleReport', () => {
     )
 
     expect(rowNotes()).toEqual([
-      'as of 2026-12-04',
-      '13 filled, 0 blocked by the pre-trade risk gate',
+      '截至 2026-12-04',
+      '成交 13 笔,0 笔被交易前风控拦下',
       ...DATA_LINES,
     ])
   })
@@ -163,7 +160,7 @@ describe('CycleReport', () => {
   it('states them on a day that only marks the account', () => {
     render(<CycleReport result={cycleResult({ data_meta: DATA_META })} />)
 
-    expect(rowNotes()).toEqual(['as of 2026-12-04', ...DATA_LINES])
+    expect(rowNotes()).toEqual(['截至 2026-12-04', ...DATA_LINES])
   })
 
   it('reads as it did for a row that carries no data facts, or none to state', () => {
@@ -173,14 +170,14 @@ describe('CycleReport', () => {
       { data_meta: QUIET_DAY },
     ]) {
       const { unmount } = render(<CycleReport result={cycleResult(signalMeta)} />)
-      expect(rowNotes()).toEqual(['as of 2026-12-04'])
+      expect(rowNotes()).toEqual(['截至 2026-12-04'])
       unmount()
     }
   })
 
   it('says of a stale list what the membership note says', () => {
     const { unmount } = render(<IndexMembershipNote membership={STALE_MEMBERSHIP} />)
-    const note = screen.getByRole('note', { name: 'Index membership' }).textContent ?? ''
+    const note = screen.getByRole('note', { name: '指数成分股' }).textContent ?? ''
     unmount()
 
     render(<CycleReport result={cycleResult({ data_meta: DATA_META })} />)

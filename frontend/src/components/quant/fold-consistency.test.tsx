@@ -13,7 +13,7 @@ describe('FoldConsistencyNote', () => {
     ]
     render(<FoldConsistencyNote folds={folds} />)
     expect(screen.getByRole('note').textContent).toBe(
-      'Fold Consistency · 2 of 3 folds made money (66.7%); fold returns spread 3.06 percentage points (sample std)',
+      '折一致性 · 3 折中 2 折赚钱 (66.7%);各折收益的离散度 3.06 个百分点(样本标准差)',
     )
   })
 
@@ -24,6 +24,6 @@ describe('FoldConsistencyNote', () => {
 
   it('leaves the spread out when one fold states a return', () => {
     render(<FoldConsistencyNote folds={[{ fold: 0, test_return: 0.04 }]} />)
-    expect(screen.getByRole('note').textContent).toBe('Fold Consistency · 1 of 1 folds made money (100.0%)')
+    expect(screen.getByRole('note').textContent).toBe('折一致性 · 1 折中 1 折赚钱 (100.0%)')
   })
 })

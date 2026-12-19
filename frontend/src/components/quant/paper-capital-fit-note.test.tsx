@@ -275,7 +275,7 @@ describe('CycleReport', () => {
 describe('PaperOMSPanel', () => {
   // One rebalance from the desk's form, once the panel is idle again after the last one.
   const execute = async () => {
-    const button = await screen.findByRole('button', { name: /execute signal rebalance/i })
+    const button = await screen.findByRole('button', { name: /按最新信号调仓/ })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
   }
@@ -307,7 +307,7 @@ describe('PaperOMSPanel', () => {
     render(<PaperOMSPanel catalog={CATALOG} />)
 
     // The desk fits by default; unticked, a rebalance plans on the target it was given.
-    const fitSwitch = await screen.findByRole('checkbox', { name: 'Fit target to capital' })
+    const fitSwitch = await screen.findByRole('checkbox', { name: '按资金适配目标' })
     expect(fitSwitch).toBeChecked()
     await execute()
     await waitFor(() => expect(QUANT_API.rebalanceAccount).toHaveBeenCalledTimes(1))

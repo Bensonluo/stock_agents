@@ -38,25 +38,24 @@ vi.mock('@/lib/quant-api', async (importOriginal) => {
 
 import QuantWorkbenchPage from './page'
 
-describe('Quant Studio page shell', () => {
+describe('选股策略 page shell', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     // The default tab mounts the backtest form only; the OMS tab fetches lazily when opened.
     mocks.listAccounts.mockResolvedValue({ accounts: [] })
   })
 
-  it('keeps the research disclaimer visible and renders four workbench tabs', async () => {
+  it('states the question it answers and holds the three steps of checking a selection method', async () => {
     mocks.getCatalog.mockResolvedValue(mockCatalog)
     render(<QuantWorkbenchPage />)
 
-    expect(screen.getByRole('heading', { name: 'Quant Studio' })).toBeInTheDocument()
-    expect(screen.getByText(/not investment advice/i)).toBeInTheDocument()
-    expect(await screen.findByRole('tab', { name: /Multi-Strategy/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '选股策略' })).toBeInTheDocument()
+    expect(screen.getByText(/不构成投资建议/)).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: '组合回测' })).toBeInTheDocument()
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Multi-Strategy',
-      'Factor Lab',
-      'Walk-Forward',
-      'Paper OMS',
+      '因子检验',
+      '组合回测',
+      '滚动前推检验',
     ])
     expect(mocks.getCatalog).toHaveBeenCalledTimes(1)
   })
@@ -69,9 +68,9 @@ describe('Quant Studio page shell', () => {
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
 
     mocks.getCatalog.mockResolvedValue(mockCatalog)
-    fireEvent.click(screen.getByRole('button', { name: /Retry/i }))
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
 
-    expect(await screen.findByRole('tab', { name: /Paper OMS/i })).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: '组合回测' })).toBeInTheDocument()
     expect(mocks.getCatalog).toHaveBeenCalledTimes(2)
   })
 })

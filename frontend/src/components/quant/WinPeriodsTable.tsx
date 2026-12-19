@@ -1,5 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
+import { metricSectionZh } from '@/lib/metric-label-zh'
 import { readWinPeriods, type WinPeriodMetrics } from '@/lib/win-periods'
 
 const HEAD = 'px-2 py-1 font-medium text-muted-foreground'
@@ -15,24 +16,24 @@ export function WinPeriodsTable({
 }) {
   const rows = readWinPeriods(metrics)
   if (!rows) return null
+  const title = metricSectionZh(`${prefix}Winning Period`)
   const withBenchmark = rows.some((row) => row.benchmarkWin !== null)
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">{prefix}Winning Period</CardTitle>
+        <CardTitle className="text-base">{title}</CardTitle>
         <CardDescription>
-          The share of calendar periods that made money, with a period that broke even counted as
-          not winning. A period the run opens or closes inside is left out.
+          完整日历周期里赚钱的占比;打平的周期计为未赚钱,运行开始或结束所在的周期不计入。
         </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
-          <table aria-label={`${prefix}Winning Period`} className="w-full text-xs">
+          <table aria-label={title} className="w-full text-xs">
             <thead>
               <tr>
-                <th className={`${HEAD} text-left`}>Period</th>
-                <th className={`${HEAD} text-right`}>Run Winning</th>
-                {withBenchmark && <th className={`${HEAD} text-right`}>Benchmark Winning</th>}
+                <th className={`${HEAD} text-left`}>周期</th>
+                <th className={`${HEAD} text-right`}>策略赚钱占比</th>
+                {withBenchmark && <th className={`${HEAD} text-right`}>基准赚钱占比</th>}
               </tr>
             </thead>
             <tbody>

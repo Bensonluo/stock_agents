@@ -1,5 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
+import { metricSectionZh } from '@/lib/metric-label-zh'
 import { readPeriodExtremes, type PeriodMetrics } from '@/lib/period-extremes'
 
 const HEAD = 'px-2 py-1 font-medium text-muted-foreground'
@@ -20,28 +21,28 @@ export function PeriodExtremesTable({
 }) {
   const rows = readPeriodExtremes(metrics)
   if (!rows) return null
+  const title = metricSectionZh(`${prefix}Best / Worst Period`)
   const withBenchmark = rows.some((row) => row.benchmarkBest !== null || row.benchmarkWorst !== null)
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">{prefix}Best / Worst Period</CardTitle>
+        <CardTitle className="text-base">{title}</CardTitle>
         <CardDescription>
-          The bars of each calendar period, compounded. A period the run opens or closes inside is
-          left out, so a short run states fewer rows.
+          每个完整日历周期的收益复合而成;运行开始或结束所在的周期不计入,所以运行较短时行数也少。
         </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
-          <table aria-label={`${prefix}Best / Worst Period`} className="w-full text-xs">
+          <table aria-label={title} className="w-full text-xs">
             <thead>
               <tr>
-                <th className={`${HEAD} text-left`}>Period</th>
-                <th className={`${HEAD} text-right`}>Run Best</th>
-                <th className={`${HEAD} text-right`}>Run Worst</th>
+                <th className={`${HEAD} text-left`}>周期</th>
+                <th className={`${HEAD} text-right`}>策略最好</th>
+                <th className={`${HEAD} text-right`}>策略最差</th>
                 {withBenchmark && (
                   <>
-                    <th className={`${HEAD} text-right`}>Benchmark Best</th>
-                    <th className={`${HEAD} text-right`}>Benchmark Worst</th>
+                    <th className={`${HEAD} text-right`}>基准最好</th>
+                    <th className={`${HEAD} text-right`}>基准最差</th>
                   </>
                 )}
               </tr>

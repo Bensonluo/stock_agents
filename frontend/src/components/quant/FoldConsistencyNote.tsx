@@ -7,7 +7,7 @@ export function FoldConsistencyNote({ folds }: { folds: unknown }) {
   return (
     <p
       role="note"
-      aria-label="Fold Consistency"
+      aria-label="折一致性"
       className="text-xs text-muted-foreground"
     >
       {foldConsistencyLine(reading)}

@@ -16,9 +16,9 @@ describe('the share of calendar periods that made money', () => {
   // A length that states no reading, and one whose counts do not read, add no row.
   it('reads each length that states counts as a share beside the count', () => {
     expect(readWinPeriods(table)).toEqual([
-      { length: 'Day', win: '46.7% (112 of 240)', benchmarkWin: '50.0% (120 of 240)' },
-      { length: 'Week', win: '57.1% (28 of 49)', benchmarkWin: null },
-      { length: 'Month', win: '0.0% (0 of 2)', benchmarkWin: null },
+      { length: '日', win: '46.7% (112 / 240)', benchmarkWin: '50.0% (120 / 240)' },
+      { length: '周', win: '57.1% (28 / 49)', benchmarkWin: null },
+      { length: '月', win: '0.0% (0 / 2)', benchmarkWin: null },
     ])
   })
 

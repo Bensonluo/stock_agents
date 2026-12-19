@@ -99,6 +99,12 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// The multi-strategy form keeps its trading rules in a closed section; a role query reads only what is shown.
+const shownFitSwitch = () => {
+  const toggle = screen.queryByRole('button', { name: /交易规则与高级选项/ })
+  if (toggle && toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return screen.getByRole('checkbox', { name: '按资金适配目标' })
+}
 describe('RunRulesNote', () => {
   it('stays hidden without a statement it can read', () => {
     const { container, rerender } = render(<RunRulesNote rules={undefined} />)
@@ -132,16 +138,16 @@ describe('panel wiring', () => {
   const runWalkForward = () =>
     fireEvent.click(screen.getByRole('button', { name: /run purged walk-forward/i }))
   const runBacktest = () =>
-    fireEvent.click(screen.getByRole('button', { name: /run portfolio backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
   it('WalkForwardPanel sends the rules as the form holds them', async () => {
     const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    const deadband = screen.getByLabelText('Turnover Deadband (0.01 = 1%)')
-    const minTrade = screen.getByLabelText('Minimum Trade Amount')
-    const cashBuffer = screen.getByLabelText('Cash Buffer (0.01 = 1%)')
-    const fitSwitch = screen.getByRole('checkbox', { name: 'Fit target to capital' })
+    const deadband = screen.getByLabelText('换手死区 (0.01 = 1%)')
+    const minTrade = screen.getByLabelText('最小交易金额')
+    const cashBuffer = screen.getByLabelText('现金缓冲 (0.01 = 1%)')
+    const fitSwitch = shownFitSwitch()
     // A walk-forward that names no deadband gets the run it had, so the form starts at 0.
     expect(deadband).toHaveProperty('value', '0')
     expect(minTrade).toHaveProperty('value', '0')
@@ -178,7 +184,7 @@ describe('panel wiring', () => {
   it('WalkForwardPanel states the bound the backend puts on the deadband', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    const deadband = screen.getByLabelText('Turnover Deadband (0.01 = 1%)')
+    const deadband = screen.getByLabelText('换手死区 (0.01 = 1%)')
     expect(deadband).toHaveProperty('min', '0')
     expect(deadband).toHaveProperty('max', '0.25')
     expect(deadband).toHaveProperty('step', '0.001')
@@ -189,13 +195,13 @@ describe('panel wiring', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
     const refused: Array<[string, string, RegExp]> = [
-      ['Turnover Deadband (0.01 = 1%)', '', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['Turnover Deadband (0.01 = 1%)', '-0.01', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['Turnover Deadband (0.01 = 1%)', '0.3', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['Minimum Trade Amount', '', /Minimum trade amount must be 0 or more\./],
-      ['Minimum Trade Amount', '-1', /Minimum trade amount must be 0 or more\./],
-      ['Cash Buffer (0.01 = 1%)', '', /Cash buffer must be at least 0 and below 1\./],
-      ['Cash Buffer (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
+      ['换手死区 (0.01 = 1%)', '', /Turnover deadband must be at least 0 and at most 0\.25\./],
+      ['换手死区 (0.01 = 1%)', '-0.01', /Turnover deadband must be at least 0 and at most 0\.25\./],
+      ['换手死区 (0.01 = 1%)', '0.3', /Turnover deadband must be at least 0 and at most 0\.25\./],
+      ['最小交易金额', '', /Minimum trade amount must be 0 or more\./],
+      ['最小交易金额', '-1', /Minimum trade amount must be 0 or more\./],
+      ['现金缓冲 (0.01 = 1%)', '', /Cash buffer must be at least 0 and below 1\./],
+      ['现金缓冲 (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
     ]
     for (const [label, value, alert] of refused) {
       // The field's own bounds are taken off, so the form's check is what refuses it.
@@ -213,9 +219,9 @@ describe('panel wiring', () => {
     const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    const cash = screen.getByLabelText('Initial Capital')
-    const impact = screen.getByLabelText('Market Impact Coeff (Y)')
-    const cap = screen.getByLabelText('Capital Fit Cap (0.25 = 25%)')
+    const cash = screen.getByLabelText('初始资金')
+    const impact = screen.getByLabelText('冲击系数')
+    const cap = screen.getByLabelText('资金适配上限 (0.25 = 25%)')
     // The backend's own three: a run sent from the form as it opens gets the run it had.
     expect(cash).toHaveProperty('value', '1000000')
     expect(impact).toHaveProperty('value', '0.25')
@@ -231,7 +237,7 @@ describe('panel wiring', () => {
 
     fireEvent.change(cash, { target: { value: '20000' } })
     fireEvent.change(impact, { target: { value: '0.4' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fit target to capital' }))
+    fireEvent.click(shownFitSwitch())
     fireEvent.change(cap, { target: { value: '0.1' } })
     runWalkForward()
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
@@ -248,9 +254,9 @@ describe('panel wiring', () => {
   it('WalkForwardPanel states the bounds the backend puts on the cash, the impact and the cap', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    const cash = screen.getByLabelText('Initial Capital')
-    const impact = screen.getByLabelText('Market Impact Coeff (Y)')
-    const cap = screen.getByLabelText('Capital Fit Cap (0.25 = 25%)')
+    const cash = screen.getByLabelText('初始资金')
+    const impact = screen.getByLabelText('冲击系数')
+    const cap = screen.getByLabelText('资金适配上限 (0.25 = 25%)')
     expect(cash).toHaveProperty('min', '10000')
     expect(cash).toHaveProperty('step', '10000')
     expect(impact).toHaveProperty('min', '0')
@@ -264,20 +270,20 @@ describe('panel wiring', () => {
     const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
     render(<WalkForwardPanel catalog={CATALOG} />)
     // The cap is read with the fit on.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fit target to capital' }))
+    fireEvent.click(shownFitSwitch())
 
     const cash = /Initial capital must be a positive number\./
     const impact = /Square-root impact coefficient must be between 0 and 5\./
     const cap = /Capital fit cap must be above 0 and at most 1\./
     // The label, the value, what the field goes back to, and the line that refuses it.
     const refused: Array<[string, string, string, RegExp]> = [
-      ['Initial Capital', '', '1000000', cash],
-      ['Initial Capital', '-1000', '1000000', cash],
-      ['Market Impact Coeff (Y)', '', '0.25', impact],
-      ['Market Impact Coeff (Y)', '5.1', '0.25', impact],
-      ['Capital Fit Cap (0.25 = 25%)', '', '0.25', cap],
-      ['Capital Fit Cap (0.25 = 25%)', '0', '0.25', cap],
-      ['Capital Fit Cap (0.25 = 25%)', '1.5', '0.25', cap],
+      ['初始资金', '', '1000000', cash],
+      ['初始资金', '-1000', '1000000', cash],
+      ['冲击系数', '', '0.25', impact],
+      ['冲击系数', '5.1', '0.25', impact],
+      ['资金适配上限 (0.25 = 25%)', '', '0.25', cap],
+      ['资金适配上限 (0.25 = 25%)', '0', '0.25', cap],
+      ['资金适配上限 (0.25 = 25%)', '1.5', '0.25', cap],
     ]
     for (const [label, value, back, alert] of refused) {
       const field = screen.getByLabelText(label)
@@ -296,7 +302,7 @@ describe('panel wiring', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
     // With the fit off the cap is not in the run, so a cap the backend would refuse is
     // not a reason to hold the run back.
-    enterOutsideBounds(screen.getByLabelText('Capital Fit Cap (0.25 = 25%)'), '1.5')
+    enterOutsideBounds(screen.getByLabelText('资金适配上限 (0.25 = 25%)'), '1.5')
 
     runWalkForward()
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1))

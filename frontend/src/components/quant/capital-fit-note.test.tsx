@@ -188,9 +188,15 @@ describe('CapitalFitNote', () => {
   })
 })
 
+// The multi-strategy form keeps its trading rules in a closed section; a role query reads only what is shown.
+const shownFitSwitch = () => {
+  const toggle = screen.queryByRole('button', { name: /交易规则与高级选项/ })
+  if (toggle && toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return screen.getByRole('checkbox', { name: '按资金适配目标' })
+}
 describe('panel wiring', () => {
-  const run = () => fireEvent.click(screen.getByRole('button', { name: /run portfolio backtest/i }))
-  const fitSwitch = () => screen.getByRole('checkbox', { name: 'Fit target to capital' })
+  const run = () => fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+  const fitSwitch = () => shownFitSwitch()
 
   it('MultiStrategyPanel states it after a run that carries the readout, beside the lot-fit note', async () => {
     vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue({
@@ -226,7 +232,7 @@ describe('panel wiring', () => {
       })
       const view = render(<MultiStrategyPanel catalog={CATALOG} />)
       run()
-      await screen.findByText('Sortino')
+      await screen.findByText('索提诺比率')
       expect(screen.queryByRole('note', { name: 'Capital fit' })).toBeNull()
       view.unmount()
     }

@@ -48,18 +48,18 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
       <fieldset disabled={busy} className="space-y-4">
       <fieldset className="space-y-3">
         <legend className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Universe
+          股票池
         </legend>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <RadioField
             id="md-mode-preset"
-            label="Catalog universe"
+            label="内置股票池"
             checked={form.universeMode === 'preset'}
             onChecked={() => update({ universeMode: 'preset' })}
           />
           <RadioField
             id="md-mode-custom"
-            label="Custom symbol list"
+            label="自定义代码"
             checked={form.universeMode === 'custom'}
             onChecked={() => update({ universeMode: 'custom' })}
           />
@@ -67,20 +67,20 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
         {form.universeMode === 'preset' ? (
           <UniverseSelect
             id="md-universe"
-            label="Mandate Universe"
+            label="委托的股票池"
             value={form.universe}
             onValue={(value) => update({ universe: value })}
             catalog={catalog}
             options={universeOptions}
-            placeholder="Choose a universe"
+            placeholder="选择股票池"
           />
         ) : (
           <TextField
             id="md-symbols"
-            label="Mandate Symbols"
+            label="委托的代码"
             text={form.symbols}
             onText={(symbols) => update({ symbols })}
-            placeholder={`Up to ${MAX_CUSTOM_SYMBOLS} tickers, e.g. AAPL, MSFT`}
+            placeholder={`最多 ${MAX_CUSTOM_SYMBOLS} 个代码,如 AAPL, MSFT`}
           />
         )}
       </fieldset>
@@ -88,7 +88,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <fieldset className="space-y-2">
           <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Strategy Sleeves
+            策略
           </legend>
           {catalog.strategies.map((spec) => (
             <CheckboxField
@@ -109,7 +109,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
         <div className="space-y-4">
           <SelectField
             id="md-allocator"
-            label="Mandate Allocator"
+            label="资金分配方式"
             value={form.allocationMethod}
             onValue={(value) =>
               update({ allocationMethod: value as MandateFormState['allocationMethod'] })
@@ -123,26 +123,26 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
           </SelectField>
           <SelectField
             id="md-freq"
-            label="Rebalance Schedule"
+            label="调仓频率"
             value={form.rebalanceFreq}
             onValue={(value) =>
               update({ rebalanceFreq: value as MandateFormState['rebalanceFreq'] })
             }
           >
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
+            <option value="daily">每日</option>
+            <option value="weekly">每周</option>
+            <option value="monthly">每月</option>
           </SelectField>
           <SelectField
             id="md-period"
-            label="History Window"
+            label="历史窗口"
             value={form.period}
             onValue={(value) => update({ period: value as MandateFormState['period'] })}
           >
-            <option value="6mo">6 Months</option>
-            <option value="1y">1 Year</option>
-            <option value="2y">2 Years</option>
-            <option value="5y">5 Years</option>
+            <option value="6mo">近 6 个月</option>
+            <option value="1y">近 1 年</option>
+            <option value="2y">近 2 年</option>
+            <option value="5y">近 5 年</option>
           </SelectField>
         </div>
       </div>
@@ -150,25 +150,25 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <NumberField
           id="md-target-vol"
-          label="Target Volatility"
+          label="目标波动率(年化)"
           text={form.targetVol}
           onText={(targetVol) => update({ targetVol })}
         />
         <NumberField
           id="md-max-single"
-          label="Max Single Weight"
+          label="单只上限"
           text={form.maxSingleWeight}
           onText={(maxSingleWeight) => update({ maxSingleWeight })}
         />
         <NumberField
           id="md-max-sector"
-          label="Max Sector Weight"
+          label="行业上限"
           text={form.maxSectorWeight}
           onText={(maxSectorWeight) => update({ maxSectorWeight })}
         />
         <NumberField
           id="md-deadband"
-          label="Turnover Deadband"
+          label="换手死区 (0.005 = 0.5%)"
           text={form.turnoverDeadband}
           onText={(turnoverDeadband) => update({ turnoverDeadband })}
         />
@@ -180,47 +180,43 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
         />
         <NumberField
           id="md-soft-dd"
-          label="Soft Drawdown"
+          label="软回撤线"
           text={form.softDrawdown}
           onText={(softDrawdown) => update({ softDrawdown })}
         />
         <NumberField
           id="md-hard-dd"
-          label="Hard Drawdown"
+          label="硬回撤线"
           text={form.hardDrawdown}
           onText={(hardDrawdown) => update({ hardDrawdown })}
         />
         <NumberField
           id="md-kill-dd"
-          label="Kill Switch Drawdown"
+          label="熔断回撤线"
           text={form.maxDrawdownKillSwitch}
           onText={(maxDrawdownKillSwitch) => update({ maxDrawdownKillSwitch })}
         />
       </div>
       <p className="text-xs text-muted-foreground">
-        Limits are fractions: 0.25 is 25%. Leave soft and hard drawdown both empty to switch
-        graded de-risking off. With Fit Target To Capital on, a rebalance keeps the names the
-        equity can hold in whole lots and scales them up to carry the target&apos;s total weight,
-        under the max single weight. A selection buffer keeps a held name in a cross-sectional
-        sleeve while it ranks within the band; 0 is the plain top-k.
+        上限按比例填写:0.25 表示 25%。软回撤线和硬回撤线都留空则关闭分级降风险。开启「按资金适配目标」后,调仓只保留资金买得起整手的股票,并在单只上限内按比例放大它们,使仓位合计仍达到目标的总体重量。选股缓冲让横截面策略在股票排名落在这条带内时继续持有;0 表示只按前 k 名。
       </p>
 
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         <CheckboxField
           id="md-enabled"
-          label="Mandate Enabled"
+          label="启用委托"
           checked={form.enabled}
           onChecked={(enabled) => update({ enabled })}
         />
         <CheckboxField
           id="md-regime"
-          label="Regime Tilts"
+          label="按市场状态做平滑倾斜"
           checked={form.regimeTilts}
           onChecked={(regimeTilts) => update({ regimeTilts })}
         />
         <CheckboxField
           id="md-fit"
-          label="Fit Target To Capital"
+          label="委托也按资金适配目标"
           checked={form.fitTargetToCapital}
           onChecked={(fitTargetToCapital) => update({ fitTargetToCapital })}
         />
@@ -233,11 +229,11 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
           ) : (
             <Save className="mr-2 h-4 w-4" />
           )}
-          Save Mandate
+          保存委托
         </Button>
         <Button type="button" size="sm" variant="outline" disabled={busy || mandate === null} onClick={onRemove}>
           <Trash2 className="mr-2 h-4 w-4" />
-          Remove Mandate
+          删除委托
         </Button>
       </div>
       </fieldset>

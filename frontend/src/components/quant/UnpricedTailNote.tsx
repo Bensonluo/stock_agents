@@ -18,7 +18,7 @@ export function UnpricedTailNote({ tail }: UnpricedTailNoteProps) {
   return (
     <div
       role="note"
-      aria-label="Unpriced tail bars"
+      aria-label="未定价行情"
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">{title}</div>

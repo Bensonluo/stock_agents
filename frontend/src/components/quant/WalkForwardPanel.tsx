@@ -159,7 +159,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!candidates.length) {
-      setError('Select at least one candidate strategy.')
+      setError('请至少选择一个候选策略。')
       return
     }
     const buffers = readBufferList(bufferTrials)
@@ -250,10 +250,10 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <Repeat className="h-4 w-4 text-primary" />
-            Purged &amp; Embargoed Walk-Forward Validation + Deflated Sharpe Ratio
+            滚动前推检验
           </CardTitle>
           <CardDescription>
-            Train-only strategy selection with purge/embargo isolation windows and Bailey-Lopez de Prado DSR correction for multiple-testing bias.
+            把历史切成几段:在每段的训练区间里挑策略,再到紧随其后的样本外区间验证,训练与测试之间留出隔离与禁运窗口;多个候选一起比较时,用 Deflated Sharpe Ratio 校正多重检验的偏差。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -262,7 +262,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               <div className="md:col-span-2">
                 <UniverseSelect
                   id="wf-universe"
-                  label="Universe"
+                  label="股票池"
                   value={universe}
                   onValue={setUniverse}
                   catalog={catalog}
@@ -270,23 +270,23 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-train">Train Bars</Label>
+                <Label htmlFor="wf-train">训练窗口 (bar 数)</Label>
                 <Input id="wf-train" type="number" min={SPLIT_BOUNDS.train.min} max={SPLIT_BOUNDS.train.max} value={trainBars} onChange={(e) => setTrainBars(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-test">Test Bars</Label>
+                <Label htmlFor="wf-test">测试窗口 (bar 数)</Label>
                 <Input id="wf-test" type="number" min={SPLIT_BOUNDS.test.min} max={SPLIT_BOUNDS.test.max} value={testBars} onChange={(e) => setTestBars(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-purge">Purge Bars</Label>
+                <Label htmlFor="wf-purge">隔离窗口 (bar 数)</Label>
                 <Input id="wf-purge" type="number" min={SPLIT_BOUNDS.purge.min} max={SPLIT_BOUNDS.purge.max} value={purgeBars} onChange={(e) => setPurgeBars(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-embargo">Embargo Bars</Label>
+                <Label htmlFor="wf-embargo">禁运窗口 (bar 数)</Label>
                 <Input id="wf-embargo" type="number" min={SPLIT_BOUNDS.embargo.min} max={SPLIT_BOUNDS.embargo.max} value={embargoBars} onChange={(e) => setEmbargoBars(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-freq">Rebalance Cadence</Label>
+                <Label htmlFor="wf-freq">调仓频率</Label>
                 <select
                   id="wf-freq"
                   value={rebalanceFreq}
@@ -295,17 +295,17 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   }
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="biweekly">Biweekly</option>
-                  <option value="monthly">Monthly</option>
+                  <option value="daily">每日</option>
+                  <option value="weekly">每周</option>
+                  <option value="biweekly">双周</option>
+                  <option value="monthly">每月</option>
                 </select>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="wf-initial-cash">Initial Capital</Label>
+                <Label htmlFor="wf-initial-cash">初始资金</Label>
                 <Input
                   id="wf-initial-cash"
                   type="number"
@@ -316,7 +316,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-impact">Market Impact Coeff (Y)</Label>
+                <Label htmlFor="wf-impact">冲击系数</Label>
                 <Input
                   id="wf-impact"
                   type="number"
@@ -331,7 +331,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="wf-deadband">Turnover Deadband (0.01 = 1%)</Label>
+                <Label htmlFor="wf-deadband">换手死区 (0.01 = 1%)</Label>
                 <Input
                   id="wf-deadband"
                   type="number"
@@ -343,15 +343,15 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-min-trade">Minimum Trade Amount</Label>
+                <Label htmlFor="wf-min-trade">最小交易金额</Label>
                 <Input id="wf-min-trade" type="number" min={0} step={100} value={minTrade} onChange={(e) => setMinTrade(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-cash-buffer">Cash Buffer (0.01 = 1%)</Label>
+                <Label htmlFor="wf-cash-buffer">现金缓冲 (0.01 = 1%)</Label>
                 <Input id="wf-cash-buffer" type="number" min={0} max={0.99} step={0.001} value={cashBuffer} onChange={(e) => setCashBuffer(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-fit-cap">Capital Fit Cap (0.25 = 25%)</Label>
+                <Label htmlFor="wf-fit-cap">资金适配上限 (0.25 = 25%)</Label>
                 <Input
                   id="wf-fit-cap"
                   type="number"
@@ -365,17 +365,16 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="wf-buffer-trials">Selection Buffers to Try (e.g. 0.25, 0.5)</Label>
+              <Label htmlFor="wf-buffer-trials">试用的选股缓冲 (如 0.25, 0.5)</Label>
               <Input
                 id="wf-buffer-trials"
                 type="text"
-                placeholder="leave empty to try none"
+                placeholder="留空则不试"
                 value={bufferTrials}
                 onChange={(e) => setBufferTrials(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                Each value adds one trial per selected candidate, named {`candidate@buffer=<value>`};
-                a name a cross-sectional sleeve holds stays while it ranks within the band.
+                每个取值给每个选中的候选各加一次试验,记作 {`候选@buffer=<取值>`}:横截面策略已持有的股票,只要仍排在前 k×(1+缓冲) 名内就不换出。
               </p>
             </div>
 
@@ -387,11 +386,10 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   checked={estimatePbo}
                   onChange={(event) => setEstimatePbo(event.target.checked)}
                 />
-                Estimate the probability of backtest overfitting
+                估计回测过拟合概率(PBO)
               </label>
               <p className="text-xs text-muted-foreground">
-                Runs every candidate out of sample in every fold, not only the one each fold
-                selected, so the run takes longer. The reading rests on one block per fold.
+                每一折都把所有候选拿到样本外跑一遍,而不只是该折选中的那个,所以更慢;读数以每折一个数据块为基础。
               </p>
             </div>
 
@@ -425,14 +423,14 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
               <div className="flex items-center gap-4 text-xs text-muted-foreground">
                 <select
-                  aria-label="Walk-Forward History Window"
+                  aria-label="Walk-Forward 历史窗口"
                   value={period}
                   onChange={(e) => setPeriod(e.target.value as '1y' | '2y' | '5y')}
                   className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
-                  <option value="1y">1Y</option>
-                  <option value="2y">2Y</option>
-                  <option value="5y">5Y</option>
+                  <option value="1y">近 1 年</option>
+                  <option value="2y">近 2 年</option>
+                  <option value="5y">近 5 年</option>
                 </select>
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input
@@ -495,7 +493,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 ],
               },
               {
-                title: 'After the Search',
+                title: '搜索之后',
                 cards: [
                   {
                     label: 'Deflated Sharpe (DSR)',
@@ -599,16 +597,16 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               <FoldConsistencyNote folds={result.folds} />
 
               <div className="overflow-x-auto rounded-lg border border-border">
-                <table className="w-full text-xs">
+                <table aria-label="样本外各折" className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">Fold</th>
-                      <th className="px-2.5 py-2 text-left font-medium">Train Window</th>
-                      <th className="px-2.5 py-2 text-left font-medium">Test Window</th>
-                      <th className="px-2.5 py-2 text-left font-medium">Selected</th>
-                      <th className="px-2.5 py-2 text-right font-medium">Train SR</th>
-                      <th className="px-2.5 py-2 text-right font-medium">Test SR</th>
-                      <th className="px-2.5 py-2 text-right font-medium">Test Return</th>
+                      <th className="px-3 py-2 text-left font-medium">折</th>
+                      <th className="px-2.5 py-2 text-left font-medium">训练窗口</th>
+                      <th className="px-2.5 py-2 text-left font-medium">测试窗口</th>
+                      <th className="px-2.5 py-2 text-left font-medium">入选策略</th>
+                      <th className="px-2.5 py-2 text-right font-medium">训练夏普比率</th>
+                      <th className="px-2.5 py-2 text-right font-medium">样本外夏普比率</th>
+                      <th className="px-2.5 py-2 text-right font-medium">样本外收益</th>
                     </tr>
                   </thead>
                   <tbody>

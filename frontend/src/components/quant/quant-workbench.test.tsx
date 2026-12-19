@@ -467,6 +467,7 @@ import { FactorLabPanel } from './FactorLabPanel'
 import { MultiStrategyPanel } from './MultiStrategyPanel'
 import { WalkForwardPanel } from './WalkForwardPanel'
 import { PaperOMSPanel } from './PaperOMSPanel'
+import { metricLabelZh } from '@/lib/metric-label-zh'
 
 describe('Quant Workbench panels', () => {
   beforeEach(() => {
@@ -576,7 +577,7 @@ describe('Quant Workbench panels', () => {
 
   it('FactorLabPanel runs Alphalens evaluation and renders IC + correlation matrix', async () => {
     render(<FactorLabPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Evaluate Factors/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始检验' }))
 
     expect(await screen.findByText('0.0620')).toBeInTheDocument()
     expect(screen.getByText('2.75')).toBeInTheDocument()
@@ -594,7 +595,7 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel runs portfolio backtest and renders attribution and manifest', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     expect(await screen.findByText('1.62')).toBeInTheDocument()
     expect(screen.getByText('1.24x')).toBeInTheDocument()
@@ -604,9 +605,9 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel states how long the run stayed under water', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect(await screen.findByText('38 bars (12 open at the end)')).toBeInTheDocument()
+    expect(await screen.findByText('38 根(期末仍有 12 根未修复)')).toBeInTheDocument()
   })
 
   it('MultiStrategyPanel states the rolling windows that made money', async () => {
@@ -618,11 +619,12 @@ describe('Quant Workbench panels', () => {
       },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
-    expect(await read('Positive 3M Windows')).toBe('61.1% of 180')
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
+    expect(await read('Positive 3M Windows')).toBe('61.1% / 180')
     expect(await read('Positive 1Y Windows')).toBe('—')
     expect(await read('Best 3M Window')).toBe('+6.10% (2024-03-28)')
     expect(await read('Worst 3M Window')).toBe('-4.23% (2024-06-14)')
@@ -633,9 +635,10 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
-    expect(await read('OOS Positive 1Y Windows')).toBe('42.5% of 40')
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
+    expect(await read('OOS Positive 1Y Windows')).toBe('42.5% / 40')
     expect(await read('OOS Positive 3M Windows')).toBe('—')
     expect(await read('OOS Best 1Y Window')).toBe('—')
     expect(await read('OOS Worst 1Y Window')).toBe('—')
@@ -643,20 +646,22 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel states the track record the Sharpe needs', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
-    expect(await read('Min Track Record')).toBe('269 of 504 bars')
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
+    expect(await read('Min Track Record')).toBe('269 / 504 根')
   })
 
   it('MultiStrategyPanel states no track record when the result carries none', async () => {
     mockBacktestRes.metrics.min_track_record_bars = null
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
     expect(await read('Min Track Record')).toBe('—')
   })
 
@@ -664,9 +669,10 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
-    expect(await read('OOS Min Track Record')).toBe('481 needed, 285 run')
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
+    expect(await read('OOS Min Track Record')).toBe('需要 481 根,已跑 285 根')
   })
 
   const PERIOD_EXTREMES = {
@@ -694,14 +700,14 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, period_extremes: PERIOD_EXTREMES },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    const table = await screen.findByRole('table', { name: 'Best / Worst Period' })
+    const table = await screen.findByRole('table', { name: '各周期最好与最差收益' })
     const rows = within(table).getAllByRole('row').slice(1).map((row) => row.textContent)
     expect(rows).toEqual([
-      'Day+1.23% (2025-01-03)-2.01% (2025-02-28)——',
-      'Week+3.00% (2025-W01)-4.85% (2025-W05)+1.10% (2025-W02)-1.19% (2025-W05)',
-      'Month+2.80% (2025-01)-4.85% (2025-02)——',
+      '日+1.23% (2025-01-03)-2.01% (2025-02-28)——',
+      '周+3.00% (2025-W01)-4.85% (2025-W05)+1.10% (2025-W02)-1.19% (2025-W05)',
+      '月+2.80% (2025-01)-4.85% (2025-02)——',
     ])
   })
 
@@ -716,19 +722,19 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, win_periods: WIN_PERIODS },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    const table = await screen.findByRole('table', { name: 'Winning Period' })
+    const table = await screen.findByRole('table', { name: '各周期赚钱占比' })
     const rows = within(table).getAllByRole('row').slice(1).map((row) => row.textContent)
-    expect(rows).toEqual(['Day46.7% (112 of 240)50.0% (120 of 240)', 'Week57.1% (28 of 49)—'])
+    expect(rows).toEqual(['日46.7% (112 / 240)50.0% (120 / 240)', '周57.1% (28 / 49)—'])
   })
 
   it('MultiStrategyPanel states no winning-period table when the result carries none', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByText('Min Track Record', { exact: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('最短业绩记录', { exact: true })
 
-    expect(screen.queryByRole('table', { name: 'Winning Period' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '各周期赚钱占比' })).not.toBeInTheDocument()
   })
 
   it('WalkForwardPanel states the share of out-of-sample periods that made money', async () => {
@@ -739,16 +745,16 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
-    const table = await screen.findByRole('table', { name: 'OOS Winning Period' })
-    expect(within(table).getAllByRole('row')[2].textContent).toBe('Week57.1% (28 of 49)—')
+    const table = await screen.findByRole('table', { name: '样本外各周期赚钱占比' })
+    expect(within(table).getAllByRole('row')[2].textContent).toBe('周57.1% (28 / 49)—')
   })
 
   it('MultiStrategyPanel states no period table when the result carries none', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByText('Min Track Record', { exact: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('最短业绩记录', { exact: true })
 
-    expect(screen.queryByRole('table', { name: 'Best / Worst Period' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '各周期最好与最差收益' })).not.toBeInTheDocument()
   })
 
   it('WalkForwardPanel states the best and worst period of the out-of-sample equity', async () => {
@@ -759,7 +765,7 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
-    const table = await screen.findByRole('table', { name: 'OOS Best / Worst Period' })
+    const table = await screen.findByRole('table', { name: '样本外各周期最好与最差收益' })
     const rows = within(table).getAllByRole('row').slice(1).map((row) => row.textContent)
     expect(rows).toHaveLength(3)
     expect(rows[1]).toContain('+3.00% (2025-W01)')
@@ -768,7 +774,7 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel states calendar month and year returns off the equity curve', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     const table = await screen.findByRole('table', { name: 'Period Returns' })
     const row = within(table).getByRole('row', { name: /2025/ }).textContent ?? ''
@@ -781,7 +787,7 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel lists the deepest drawdown episodes with their dates and lengths', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     const table = await screen.findByRole('table', { name: 'Deepest Drawdowns' })
     const rows = within(table).getAllByRole('row').slice(1)
@@ -794,20 +800,20 @@ describe('Quant Workbench panels', () => {
   it('MultiStrategyPanel states no drawdown episodes when the result carries none', async () => {
     mockBacktestRes.drawdown_episodes = undefined
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByText('Min Track Record', { exact: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('最短业绩记录', { exact: true })
 
     expect(screen.queryByRole('table', { name: 'Deepest Drawdowns' })).not.toBeInTheDocument()
   })
 
   it('MultiStrategyPanel states the run against its benchmark', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByRole('heading', { name: 'vs Benchmark' })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByRole('heading', { name: '相对基准' })
 
-    const section = screen.getByRole('heading', { name: 'vs Benchmark' }).parentElement as HTMLElement
+    const section = screen.getByRole('heading', { name: '相对基准' }).parentElement as HTMLElement
     const cards = [...section.querySelectorAll('[data-metric-label]')].map(
-      (el) => `${el.textContent} ${el.nextElementSibling?.textContent}`,
+      (el) => `${(el as HTMLElement).dataset.metricLabel} ${el.nextElementSibling?.textContent}`,
     )
     expect(cards).toEqual([
       'Beta 1.12',
@@ -826,12 +832,12 @@ describe('Quant Workbench panels', () => {
   it('MultiStrategyPanel states no benchmark section when the run had no benchmark reading', async () => {
     Object.assign(mockBacktestRes.metrics, { beta: null, alpha_annualized: null, upside_capture: null, downside_capture: null, capture_ratio: null, batting_average: null, benchmark_correlation: null, benchmark_r_squared: null, benchmark_max_drawdown: null, drawdown_reduction: null })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByText('Min Track Record', { exact: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('最短业绩记录', { exact: true })
 
-    expect(screen.queryByRole('heading', { name: 'vs Benchmark' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '相对基准' })).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: 'Benchmark Fall & Windows' }),
+      screen.queryByRole('heading', { name: '基准回撤与窗口' }),
     ).not.toBeInTheDocument()
     // The curve still carries a benchmark path, so the beta chart says it is short.
     expect(screen.getByText('与基准共享的 bar 不足 126 根,不画滚动 beta')).toBeInTheDocument()
@@ -840,18 +846,18 @@ describe('Quant Workbench panels', () => {
   const fallCards = (title: string) => {
     const section = screen.getByRole('heading', { name: title }).parentElement as HTMLElement
     return [...section.querySelectorAll('[data-metric-label]')].map(
-      (el) => `${el.textContent} ${el.nextElementSibling?.textContent}`,
+      (el) => `${(el as HTMLElement).dataset.metricLabel} ${el.nextElementSibling?.textContent}`,
     )
   }
 
   it('MultiStrategyPanel states the fall against the benchmark in a group of its own', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     // Stated on their own: an earlier test may have taken the readings off the fixture.
     Object.assign(mockBacktestRes.metrics, { benchmark_max_drawdown: 0.182, drawdown_reduction: 0.034 })
-    await screen.findByRole('heading', { name: 'Benchmark Fall & Windows' })
+    await screen.findByRole('heading', { name: '基准回撤与窗口' })
 
-    expect(fallCards('Benchmark Fall & Windows')).toEqual([
+    expect(fallCards('基准回撤与窗口')).toEqual([
       'Benchmark Max Drawdown 18.20%',
       'Drawdown Reduction +3.40%',
     ])
@@ -860,9 +866,9 @@ describe('Quant Workbench panels', () => {
   it('WalkForwardPanel states the out-of-sample fall against the benchmark in a group of its own', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
-    await screen.findByRole('heading', { name: 'OOS Benchmark Fall & Windows' })
+    await screen.findByRole('heading', { name: '样本外基准回撤与窗口' })
 
-    expect(fallCards('OOS Benchmark Fall & Windows')).toEqual([
+    expect(fallCards('样本外基准回撤与窗口')).toEqual([
       'OOS Benchmark Max Drawdown 20.50%',
       'OOS Drawdown Reduction -1.20%',
     ])
@@ -872,8 +878,8 @@ describe('Quant Workbench panels', () => {
       equity_curve: mockBacktestRes.equity_curve.map(({ benchmark: _benchmark, ...point }) => point),
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByText('Min Track Record', { exact: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('最短业绩记录', { exact: true })
 
     expect(screen.queryByText(/滚动 beta/)).toBeNull()
   })
@@ -881,12 +887,12 @@ describe('Quant Workbench panels', () => {
   it('WalkForwardPanel states the out-of-sample run against its benchmark and its deepest drawdown', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
-    await screen.findByRole('heading', { name: 'OOS vs Benchmark' })
+    await screen.findByRole('heading', { name: '样本外相对基准' })
 
-    const section = screen.getByRole('heading', { name: 'OOS vs Benchmark' })
+    const section = screen.getByRole('heading', { name: '样本外相对基准' })
       .parentElement as HTMLElement
     const cards = [...section.querySelectorAll('[data-metric-label]')].map(
-      (el) => `${el.textContent} ${el.nextElementSibling?.textContent}`,
+      (el) => `${(el as HTMLElement).dataset.metricLabel} ${el.nextElementSibling?.textContent}`,
     )
     expect(cards).toEqual([
       'OOS Beta 0.61',
@@ -909,28 +915,28 @@ describe('Quant Workbench panels', () => {
   it('WalkForwardPanel states the walk-forward efficiency and the folds it was read over', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
-    await screen.findByRole('heading', { name: 'OOS vs Benchmark' })
+    await screen.findByRole('heading', { name: '样本外相对基准' })
 
-    const section = screen.getByRole('heading', { name: 'After the Search' })
+    const section = screen.getByRole('heading', { name: '搜索之后' })
       .parentElement as HTMLElement
     const cards = [...section.querySelectorAll('[data-metric-label]')].map(
-      (el) => `${el.textContent} ${el.nextElementSibling?.textContent}`,
+      (el) => `${(el as HTMLElement).dataset.metricLabel} ${el.nextElementSibling?.textContent}`,
     )
-    expect(cards).toContain('WF Efficiency · 3 of 6 folds 62.4%')
+    expect(cards).toContain('滚动前推效率 · 3 / 6 折 62.4%')
   })
 
   it('WalkForwardPanel states no efficiency card when no fold could be read', async () => {
     mockWalkForwardRes.walk_forward_efficiency = null
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
-    await screen.findByRole('heading', { name: 'OOS vs Benchmark' })
+    await screen.findByRole('heading', { name: '样本外相对基准' })
 
-    expect(screen.queryByText(/WF Efficiency/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/滚动前推效率/)).not.toBeInTheDocument()
   })
 
   it('MultiStrategyPanel and WalkForwardPanel say so when the curve is short for a rolling Sharpe', async () => {
     const { unmount } = render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     const backtest = await screen.findByText('曲线不足 126 根 bar,不画滚动夏普比率')
     expect(backtest.tagName).toBe('P')
     unmount()
@@ -943,7 +949,7 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel and WalkForwardPanel say so when the curve is short for a rolling volatility', async () => {
     const { unmount } = render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     const backtest = await screen.findByText('曲线不足 126 根 bar,不画滚动波动率')
     expect(backtest.tagName).toBe('P')
     unmount()
@@ -979,11 +985,11 @@ describe('Quant Workbench panels', () => {
       },
     })
     const { unmount } = render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     expect(
-      (await screen.findByText('VaR 95% (Daily)', { exact: true })).nextElementSibling?.textContent,
+      (await screen.findByText('VaR 95%(日度)', { exact: true })).nextElementSibling?.textContent,
     ).toBe('-0.60%')
-    expect(screen.getByText('CVaR 95% (Daily)', { exact: true }).nextElementSibling?.textContent).toBe(
+    expect(screen.getByText('CVaR 95%(日度)', { exact: true }).nextElementSibling?.textContent).toBe(
       '-1.10%',
     )
     unmount()
@@ -999,11 +1005,11 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
     expect(
-      (await screen.findByText('OOS VaR 95% (Daily)', { exact: true })).nextElementSibling
+      (await screen.findByText('样本外 VaR 95%(日度)', { exact: true })).nextElementSibling
         ?.textContent,
     ).toBe('-0.60%')
     expect(
-      screen.getByText('OOS CVaR 95% (Daily)', { exact: true }).nextElementSibling?.textContent,
+      screen.getByText('样本外 CVaR 95%(日度)', { exact: true }).nextElementSibling?.textContent,
     ).toBe('-1.10%')
   })
 
@@ -1027,12 +1033,12 @@ describe('Quant Workbench panels', () => {
       },
     })
     const { unmount } = render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Run Portfolio Backtest' }).pop()!)
+    fireEvent.click(screen.getAllByRole('button', { name: '开始组合回测' }).pop()!)
     expect(
-      (await screen.findByText('Benchmark Positive 3M Windows', { exact: true }, { timeout: 8000 }))
+      (await screen.findByText('基准 近 3 月窗口赚钱占比', { exact: true }, { timeout: 8000 }))
         .nextElementSibling?.textContent,
-    ).toBe('54.0% of 180')
-    expect(screen.queryByText('Benchmark Positive 1Y Windows')).toBeNull()
+    ).toBe('54.0% / 180')
+    expect(screen.queryByText('基准 近 1 年窗口赚钱占比')).toBeNull()
     unmount()
 
     mocks.runWalkForward.mockResolvedValue({
@@ -1049,31 +1055,31 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Run Purged Walk-Forward' }).pop()!)
     expect(
-      (await screen.findByText('OOS Benchmark Positive 3M Windows', { exact: true }, { timeout: 8000 }))
+      (await screen.findByText('样本外 基准 近 3 月窗口赚钱占比', { exact: true }, { timeout: 8000 }))
         .nextElementSibling?.textContent,
-    ).toBe('54.0% of 180')
+    ).toBe('54.0% / 180')
   })
 
   it('WalkForwardPanel states the consistency of its folds', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
-    await screen.findByRole('heading', { name: 'OOS vs Benchmark' })
+    await screen.findByRole('heading', { name: '样本外相对基准' })
 
-    const note = screen.getByRole('note', { name: 'Fold Consistency' })
-    expect(note.textContent).toBe('Fold Consistency · 1 of 1 folds made money (100.0%)')
+    const note = screen.getByRole('note', { name: '折一致性' })
+    expect(note.textContent).toBe('折一致性 · 1 折中 1 折赚钱 (100.0%)')
   })
 
   it('MultiStrategyPanel groups its metric cards under titled headings', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByText('Min Track Record', { exact: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('最短业绩记录', { exact: true })
 
     const section = async (title: string) => {
       const heading = screen.getByRole('heading', { name: title })
       const wrap = heading.parentElement as HTMLElement
-      return [...wrap.querySelectorAll('[data-metric-label]')].map((el) => el.textContent)
+      return [...wrap.querySelectorAll('[data-metric-label]')].map((el) => (el as HTMLElement).dataset.metricLabel)
     }
-    expect(await section('Returns')).toEqual([
+    expect(await section('收益')).toEqual([
       'Total Return',
       'CAGR',
       'Positive 3M Windows',
@@ -1083,7 +1089,7 @@ describe('Quant Workbench panels', () => {
       'Best 1Y Window',
       'Worst 1Y Window',
     ])
-    expect(await section('Risk-Adjusted')).toEqual([
+    expect(await section('风险调整')).toEqual([
       'Sharpe',
       'Sortino',
       'Omega',
@@ -1099,7 +1105,7 @@ describe('Quant Workbench panels', () => {
       'Skew',
       'Kurtosis (excess)',
     ])
-    expect(await section('Drawdown')).toEqual(['Max Drawdown', 'Longest Underwater', 'Ulcer Index', 'Recovery Factor', 'Gain-to-Pain (Monthly)'])
+    expect(await section('回撤')).toEqual(['Max Drawdown', 'Longest Underwater', 'Ulcer Index', 'Recovery Factor', 'Gain-to-Pain (Monthly)'])
   })
 
   it('MultiStrategyPanel states the Sharpe ratio with its autocorrelation penalty', async () => {
@@ -1108,10 +1114,11 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, smart_sharpe: 0.84, smart_sortino: 1.1, autocorr_penalty: 1.09, common_sense_ratio: 1.86 },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
     expect(await read('Smart Sharpe')).toBe('0.84')
     expect(await read('Smart Sortino')).toBe('1.10')
     expect(await read('Common Sense Ratio')).toBe('1.86x')
@@ -1126,8 +1133,9 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
     expect(await read('OOS Smart Sharpe')).toBe('0.50')
     expect(await read('OOS Smart Sortino')).toBe('0.55')
     expect(await read('OOS Common Sense Ratio')).toBe('0.90x')
@@ -1140,9 +1148,9 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, smart_sortino: 1.1, autocorr_penalty: 1.09 },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect(await screen.findByText('Smart Sortino', { exact: true })).toBeInTheDocument()
+    expect(await screen.findByText('自相关调整后索提诺', { exact: true })).toBeInTheDocument()
   })
 
   it('WalkForwardPanel states the out-of-sample Sortino ratio with its autocorrelation penalty', async () => {
@@ -1153,17 +1161,17 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
-    expect((await screen.findByText('OOS Smart Sortino', { exact: true })).nextElementSibling?.textContent).toBe('0.62')
+    expect((await screen.findByText('样本外 自相关调整后索提诺', { exact: true })).nextElementSibling?.textContent).toBe('0.62')
   })
 
   it('a result that states no penalty adds no card', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByText('Sortino', { exact: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('索提诺比率', { exact: true })
 
-    expect(screen.queryByText('Smart Sharpe', { exact: true })).not.toBeInTheDocument()
-    expect(screen.queryByText('Smart Sortino', { exact: true })).not.toBeInTheDocument()
-    expect(screen.queryByText('Autocorr Penalty', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('自相关调整后夏普', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('自相关调整后索提诺', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('自相关惩罚', { exact: true })).not.toBeInTheDocument()
   })
 
   it('MultiStrategyPanel states the omega ratio of the run', async () => {
@@ -1172,9 +1180,9 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, omega_ratio: 1.37 },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect((await screen.findByText('Omega', { exact: true })).nextElementSibling?.textContent).toBe('1.37x')
+    expect((await screen.findByText('Omega 比率', { exact: true })).nextElementSibling?.textContent).toBe('1.37x')
   })
 
   it('WalkForwardPanel states the omega ratio of the out-of-sample equity', async () => {
@@ -1185,14 +1193,14 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
-    expect((await screen.findByText('OOS Omega', { exact: true })).nextElementSibling?.textContent).toBe('0.62x')
+    expect((await screen.findByText('样本外 Omega 比率', { exact: true })).nextElementSibling?.textContent).toBe('0.62x')
   })
 
   it('a run that never lost states no omega and the card reads a dash', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect((await screen.findByText('Omega', { exact: true })).nextElementSibling?.textContent).toBe('—')
+    expect((await screen.findByText('Omega 比率', { exact: true })).nextElementSibling?.textContent).toBe('—')
   })
 
   it('MultiStrategyPanel draws the omega curve of the run beside its benchmark', async () => {
@@ -1204,7 +1212,7 @@ describe('Quant Workbench panels', () => {
       },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     await screen.findByRole('heading', { name: 'Omega Curve' })
     expect(screen.getByText(/橙色虚线为基准/)).toBeInTheDocument()
@@ -1223,8 +1231,8 @@ describe('Quant Workbench panels', () => {
 
   it('a result that states no omega curve draws none', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
-    await screen.findByText('Sortino', { exact: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('索提诺比率', { exact: true })
 
     expect(screen.queryByRole('heading', { name: 'Omega Curve' })).not.toBeInTheDocument()
   })
@@ -1235,9 +1243,9 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, kelly_fraction: 0.37 },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect((await screen.findByText('Kelly Fraction', { exact: true })).nextElementSibling?.textContent).toBe('37.0%')
+    expect((await screen.findByText('凯利比例', { exact: true })).nextElementSibling?.textContent).toBe('37.0%')
   })
 
   it('WalkForwardPanel states a negative out-of-sample Kelly fraction with its sign and a dash when none', async () => {
@@ -1248,13 +1256,13 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
-    expect((await screen.findByText('OOS Kelly Fraction', { exact: true })).nextElementSibling?.textContent).toBe('-12.0%')
+    expect((await screen.findByText('样本外 凯利比例', { exact: true })).nextElementSibling?.textContent).toBe('-12.0%')
   })
 
   it('WalkForwardPanel groups its out-of-sample cards under titled headings', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
-    await screen.findByText('OOS Min Track Record', { exact: true })
+    await screen.findByText('样本外 最短业绩记录', { exact: true })
 
     const labels = (title: string) =>
       [
@@ -1263,9 +1271,9 @@ describe('Quant Workbench panels', () => {
             '[data-metric-label]',
           ) ?? []),
         ],
-      ].map((el) => el.textContent)
-    expect(labels('Out-of-Sample Performance')).toEqual(['OOS Return', 'OOS Sharpe', 'OOS Stability', 'OOS Tail Ratio 95/5', 'OOS VaR 95% (Daily)', 'OOS CVaR 95% (Daily)', 'OOS Skew', 'OOS Kurtosis (excess)', 'OOS Omega', 'OOS Kelly Fraction', 'OOS Common Sense Ratio', 'IS → OOS Degradation'])
-    expect(labels('Out-of-Sample Evidence')).toEqual([
+      ].map((el) => (el as HTMLElement).dataset.metricLabel)
+    expect(labels('样本外表现')).toEqual(['OOS Return', 'OOS Sharpe', 'OOS Stability', 'OOS Tail Ratio 95/5', 'OOS VaR 95% (Daily)', 'OOS CVaR 95% (Daily)', 'OOS Skew', 'OOS Kurtosis (excess)', 'OOS Omega', 'OOS Kelly Fraction', 'OOS Common Sense Ratio', 'IS → OOS Degradation'])
+    expect(labels('样本外证据')).toEqual([
       'OOS Min Track Record',
       'OOS Prob. Sharpe > 0',
       'OOS Positive 3M Windows',
@@ -1279,7 +1287,7 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel states the ulcer index and the Martin ratio', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     expect(await screen.findByText('3.12%')).toBeInTheDocument()
     expect(screen.getByText('4.42')).toBeInTheDocument()
@@ -1291,10 +1299,10 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, longest_underwater_bars: undefined },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     expect(await screen.findByText('1.62')).toBeInTheDocument()
-    expect(screen.getByText('Longest Underwater').nextElementSibling?.textContent).toBe('—')
+    expect(screen.getByText('最长水下时间').nextElementSibling?.textContent).toBe('—')
   })
 
   it('WalkForwardPanel displays purged folds and Deflated Sharpe Ratio diagnostics', async () => {
@@ -1306,15 +1314,31 @@ describe('Quant Workbench panels', () => {
     expect(mocks.runWalkForward).toHaveBeenCalledTimes(1)
   })
 
+  it('WalkForwardPanel names its fold table in Chinese', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+
+    const table = await screen.findByRole('table', { name: '样本外各折' })
+    expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
+      '折',
+      '训练窗口',
+      '测试窗口',
+      '入选策略',
+      '训练夏普比率',
+      '样本外夏普比率',
+      '样本外收益',
+    ])
+  })
+
   it('the backtest result and the walk-forward panel state the Sharpe band', async () => {
     mocks.runBacktest.mockResolvedValue({
       ...mockBacktestRes,
       metrics: { ...mockBacktestRes.metrics, sharpe_band: { samples: 1000, p5: 1.2, median: 1.6, p95: 1.85 } },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect((await screen.findByText('Sharpe 95% Band', { exact: true })).nextElementSibling?.textContent).toBe('1.20 – 1.85')
+    expect((await screen.findByText('夏普 95% 区间', { exact: true })).nextElementSibling?.textContent).toBe('1.20 – 1.85')
   })
 
   it('WalkForwardPanel states the band of the out-of-sample Sharpe', async () => {
@@ -1325,7 +1349,7 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
-    expect((await screen.findByText('OOS Sharpe 95% Band', { exact: true })).nextElementSibling?.textContent).toBe('0.40 – 1.30')
+    expect((await screen.findByText('样本外 夏普 95% 区间', { exact: true })).nextElementSibling?.textContent).toBe('0.40 – 1.30')
   })
 
   it('the backtest result states the return against its losses', async () => {
@@ -1334,26 +1358,27 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, recovery_factor: 0.846123, gain_to_pain_ratio: -0.5 },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
     expect(await read('Recovery Factor')).toBe('0.85')
     expect(await read('Gain-to-Pain (Monthly)')).toBe('-0.50')
   })
 
   it('the backtest result states its stability, and a dash without the reading', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect((await screen.findByText('Stability', { exact: true })).nextElementSibling?.textContent).toBe('0.91')
+    expect((await screen.findByText('曲线稳定性', { exact: true })).nextElementSibling?.textContent).toBe('0.91')
 
     mocks.runBacktest.mockResolvedValue({ ...mockBacktestRes, metrics: { ...mockBacktestRes.metrics, stability: undefined } })
     cleanup()
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect((await screen.findByText('Stability', { exact: true })).nextElementSibling?.textContent).toBe('—')
+    expect((await screen.findByText('曲线稳定性', { exact: true })).nextElementSibling?.textContent).toBe('—')
   })
 
   it('WalkForwardPanel states the stability of the stitched out-of-sample curve', async () => {
@@ -1361,14 +1386,14 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
-    expect((await screen.findByText('OOS Stability', { exact: true })).nextElementSibling?.textContent).toBe('0.88')
+    expect((await screen.findByText('样本外 曲线稳定性', { exact: true })).nextElementSibling?.textContent).toBe('0.88')
   })
 
   it('the backtest result and the walk-forward panel state the probability the Sharpe is above zero', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect((await screen.findByText('Prob. Sharpe > 0', { exact: true })).nextElementSibling?.textContent).toBe('93.4%')
+    expect((await screen.findByText('夏普高于零的概率', { exact: true })).nextElementSibling?.textContent).toBe('93.4%')
 
     mocks.runBacktest.mockResolvedValue({
       ...mockBacktestRes,
@@ -1376,8 +1401,8 @@ describe('Quant Workbench panels', () => {
     })
     cleanup()
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
-    expect((await screen.findByText('Prob. Sharpe > 0', { exact: true })).nextElementSibling?.textContent).toBe('—')
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    expect((await screen.findByText('夏普高于零的概率', { exact: true })).nextElementSibling?.textContent).toBe('—')
   })
 
   it('WalkForwardPanel states the probability over its stitched out-of-sample curve', async () => {
@@ -1388,7 +1413,7 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
-    expect((await screen.findByText('OOS Prob. Sharpe > 0', { exact: true })).nextElementSibling?.textContent).toBe('64.0%')
+    expect((await screen.findByText('样本外 夏普高于零的概率', { exact: true })).nextElementSibling?.textContent).toBe('64.0%')
   })
 
   it('the backtest result states its tail ratio', async () => {
@@ -1397,9 +1422,9 @@ describe('Quant Workbench panels', () => {
       metrics: { ...mockBacktestRes.metrics, tail_ratio: 1.37 },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
-    expect((await screen.findByText('Tail Ratio 95/5', { exact: true })).nextElementSibling?.textContent).toBe('1.37x')
+    expect((await screen.findByText('尾部比率 95/5', { exact: true })).nextElementSibling?.textContent).toBe('1.37x')
   })
 
   it('the backtest result states the drawdowns of the shuffled paths', async () => {
@@ -1411,10 +1436,11 @@ describe('Quant Workbench panels', () => {
       },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Run Portfolio Backtest' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
     expect(await read('Shuffled Max Drawdown')).toBe('9.00%')
     expect(await read('Shuffled Max Drawdown (95th)')).toBe('14.00%')
     expect(await read("Shuffled Paths Drawing This Run's")).toBe('40.00%')
@@ -1424,10 +1450,11 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
     expect(await read('OOS Max Drawdown')).toBe('-3.10%')
-    expect(await read('OOS Longest Underwater')).toBe('41 bars')
+    expect(await read('OOS Longest Underwater')).toBe('41 根')
     expect(await read('OOS Ulcer Index')).toBe('2.10%')
     expect(await read('OOS Recovery Factor')).toBe('—')
     expect(await read('OOS Gain-to-Pain (Monthly)')).toBe('—')
@@ -1444,8 +1471,9 @@ describe('Quant Workbench panels', () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
 
+    // A card is named in Chinese on the page and read here by the label its surface states.
     const read = async (label: string) =>
-      (await screen.findByText(label, { exact: true })).nextElementSibling?.textContent
+      (await screen.findByText(metricLabelZh(label), { exact: true })).nextElementSibling?.textContent
     expect(await read('OOS Shuffled Max Drawdown')).toBe('5.00%')
     expect(await read('OOS Shuffled Max Drawdown (95th)')).toBe('8.00%')
     expect(await read("OOS Shuffled Paths Drawing This Run's")).toBe('60.00%')
@@ -1454,7 +1482,7 @@ describe('Quant Workbench panels', () => {
   it('WalkForwardPanel sends the cadence it is given and restates it from the result', async () => {
     mocks.runWalkForward.mockResolvedValue({ ...mockWalkForwardRes, rebalance_freq: 'biweekly' })
     render(<WalkForwardPanel catalog={mockCatalog} />)
-    fireEvent.change(screen.getByLabelText('Rebalance Cadence'), { target: { value: 'biweekly' } })
+    fireEvent.change(screen.getByLabelText('调仓频率'), { target: { value: 'biweekly' } })
     fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
 
     expect(await screen.findByRole('note', { name: 'Rebalance cadence' })).toHaveTextContent(
@@ -1466,7 +1494,7 @@ describe('Quant Workbench panels', () => {
   it('WalkForwardPanel starts at a monthly cadence and shows no cadence note when the result states none', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
-    await screen.findAllByText(/Fold/i)
+    await screen.findAllByText('折')
 
     expect(mocks.runWalkForward).toHaveBeenCalledWith(expect.objectContaining({ rebalance_freq: 'monthly' }))
     expect(screen.queryByRole('note', { name: 'Rebalance cadence' })).not.toBeInTheDocument()
@@ -1475,7 +1503,7 @@ describe('Quant Workbench panels', () => {
   it('WalkForwardPanel asks for the overfitting reading only when its switch is on', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
-    await screen.findAllByText(/Fold/i)
+    await screen.findAllByText('折')
 
     expect(mocks.runWalkForward).toHaveBeenLastCalledWith(expect.objectContaining({ estimate_pbo: false }))
     expect(screen.queryByRole('note', { name: 'Probability of backtest overfitting' })).toBeNull()
@@ -1484,7 +1512,7 @@ describe('Quant Workbench panels', () => {
       ...mockWalkForwardRes,
       pbo: { pbo: 0.25, combinations: 20, blocks: 6, blocks_left_out: 1, strategies: 4, median_logit: -0.3 },
     })
-    fireEvent.click(screen.getByLabelText('Estimate the probability of backtest overfitting'))
+    fireEvent.click(screen.getByLabelText('估计回测过拟合概率(PBO)'))
     fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
 
     expect(await screen.findByRole('note', { name: 'Probability of backtest overfitting' })).toHaveTextContent(
@@ -1513,7 +1541,7 @@ describe('Quant Workbench panels', () => {
 
   it('WalkForwardPanel names a trial per buffer beside each candidate', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
-    fireEvent.change(screen.getByLabelText('Selection Buffers to Try (e.g. 0.25, 0.5)'), {
+    fireEvent.change(screen.getByLabelText('试用的选股缓冲 (如 0.25, 0.5)'), {
       target: { value: '0.25, 0.5' },
     })
     fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
@@ -1539,7 +1567,7 @@ describe('Quant Workbench panels', () => {
 
   it('WalkForwardPanel refuses a buffer list it cannot send', async () => {
     render(<WalkForwardPanel catalog={mockCatalog} />)
-    fireEvent.change(screen.getByLabelText('Selection Buffers to Try (e.g. 0.25, 0.5)'), {
+    fireEvent.change(screen.getByLabelText('试用的选股缓冲 (如 0.25, 0.5)'), {
       target: { value: '0.1, 0.2, 0.3, 0.4, 0.5' },
     })
     fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
@@ -1551,8 +1579,8 @@ describe('Quant Workbench panels', () => {
   it('MultiStrategyPanel blocks an over-long custom symbol list before sending a request', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
     const tooMany = Array.from({ length: MAX_CUSTOM_SYMBOLS + 1 }, (_, i) => `SYM${i}`).join(',')
-    fireEvent.change(screen.getByLabelText('Custom Symbols (optional)'), { target: { value: tooMany } })
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.change(screen.getByLabelText('自定义代码(选填)'), { target: { value: tooMany } })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/capped at 50 tickers/)
     expect(mocks.runBacktest).not.toHaveBeenCalled()
@@ -1564,8 +1592,8 @@ describe('Quant Workbench panels', () => {
       selection_buffer: { buffer: 0.3, strategies: ['cross_sectional'] },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.change(screen.getByLabelText('Selection Buffer (0.1 = 10%)'), { target: { value: '0.3' } })
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.change(screen.getByLabelText('选股缓冲 (0.1 = 10%)'), { target: { value: '0.3' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     expect(await screen.findByText(/Selection Buffer · 30% \(cross_sectional\)/)).toBeInTheDocument()
     expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ selection_buffer: 0.3 }))
@@ -1585,8 +1613,8 @@ describe('Quant Workbench panels', () => {
       },
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByLabelText('Read the other rebalance frequencies too'))
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByLabelText('同时对比其他调仓频率'))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     const note = await screen.findByRole('note', { name: 'Rebalance neighbours' })
     expect(note).toHaveTextContent('this run at Monthly')
@@ -1596,8 +1624,8 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel can run at a daily cadence, which the neighbours read beside the others', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.change(screen.getByLabelText('Rebalance Cadence'), { target: { value: 'daily' } })
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.change(screen.getByLabelText('调仓频率'), { target: { value: 'daily' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     await screen.findByText('1.62')
 
     expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ rebalance_freq: 'daily' }))
@@ -1605,7 +1633,7 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel leaves the neighbours out of a request that does not ask', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     await screen.findByText('1.62')
 
     expect(mocks.runBacktest.mock.calls[0][0]).not.toHaveProperty('rebalance_neighbours')
@@ -1614,7 +1642,7 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel starts at no buffer and shows no note when the result states none', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     await screen.findByText('1.62')
 
     expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ selection_buffer: 0 }))
@@ -1622,7 +1650,7 @@ describe('Quant Workbench panels', () => {
   })
 
   it.each([
-    ['MultiStrategyPanel', /Run Portfolio Backtest/i, '1.62'],
+    ['MultiStrategyPanel', '开始组合回测', '1.62'],
     ['WalkForwardPanel', /Run Purged Walk-Forward/i, '89.0%'],
   ])('%s restates the unpriced tail bars from its result', async (_name, button, ready) => {
     const tail = { names: 300, bars: 301, last: '2026-12-18' }
@@ -1639,22 +1667,48 @@ describe('Quant Workbench panels', () => {
     fireEvent.click(screen.getByRole('button', { name: button }))
     await screen.findByText(ready)
 
-    const note = screen.getByRole('note', { name: 'Unpriced tail bars' })
-    expect(note).toHaveTextContent('Unpriced Tail Bars · 300 names · 301 bars')
-    expect(note).toHaveTextContent('as late as 2026-12-18 that carries no price')
+    const note = screen.getByRole('note', { name: '未定价行情' })
+    expect(note).toHaveTextContent('未定价行情 · 300 只 · 301 根')
+    expect(note).toHaveTextContent('最晚到 2026-12-18 的 bar')
   })
 
   it('MultiStrategyPanel shows no unpriced tail note when the result states none', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     await screen.findByText('1.62')
 
-    expect(screen.queryByRole('note', { name: 'Unpriced tail bars' })).toBeNull()
+    expect(screen.queryByRole('note', { name: '未定价行情' })).toBeNull()
+  })
+
+  it('MultiStrategyPanel names the sleeve and cost cards in Chinese', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('1.62')
+
+    expect(screen.getByText('各策略的贡献')).toBeInTheDocument()
+    expect(screen.getByText('摩擦成本与期末持仓')).toBeInTheDocument()
+    expect(screen.getByText('期末持仓权重')).toBeInTheDocument()
+    expect(screen.getByText('24 笔成交 / 0 笔被拦截')).toBeInTheDocument()
+  })
+
+  it('MultiStrategyPanel links each stock it ends up holding to its research pages', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByText('1.62')
+
+    // The weights are listed by weight, largest first.
+    const [aapl, msft] = screen.getAllByRole('link', { name: '个股研究' })
+    expect(aapl).toHaveAttribute('href', '/?symbols=AAPL')
+    expect(msft).toHaveAttribute('href', '/?symbols=MSFT')
+    expect(screen.getAllByRole('link', { name: '个股回测' })[1]).toHaveAttribute(
+      'href',
+      '/backtest?symbol=MSFT'
+    )
   })
 
   it('PaperOMSPanel sends the selection buffer of a manual rebalance and starts at none', async () => {
     render(<PaperOMSPanel catalog={mockCatalog} />)
-    fireEvent.click(await screen.findByRole('button', { name: /Execute Signal Rebalance/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /按最新信号调仓/ }))
     await waitFor(() =>
       expect(mocks.rebalanceAccount).toHaveBeenCalledWith(
         'desk-us-1',
@@ -1662,8 +1716,8 @@ describe('Quant Workbench panels', () => {
       )
     )
 
-    fireEvent.change(screen.getByLabelText('Rebalance Selection Buffer (0.1 = 10%)'), { target: { value: '0.3' } })
-    fireEvent.click(screen.getByRole('button', { name: /Execute Signal Rebalance/i }))
+    fireEvent.change(screen.getByLabelText('调仓选股缓冲 (0.1 = 10%)'), { target: { value: '0.3' } })
+    fireEvent.click(screen.getByRole('button', { name: /按最新信号调仓/ }))
 
     await waitFor(() =>
       expect(mocks.rebalanceAccount).toHaveBeenLastCalledWith(
@@ -1675,9 +1729,9 @@ describe('Quant Workbench panels', () => {
 
   it('PaperOMSPanel refuses a selection buffer outside 0 to 1 before sending', async () => {
     render(<PaperOMSPanel catalog={mockCatalog} />)
-    await screen.findByRole('button', { name: /Execute Signal Rebalance/i })
-    enterOutsideBounds(screen.getByLabelText('Rebalance Selection Buffer (0.1 = 10%)'), '1.5')
-    fireEvent.click(screen.getByRole('button', { name: /Execute Signal Rebalance/i }))
+    await screen.findByRole('button', { name: /按最新信号调仓/ })
+    enterOutsideBounds(screen.getByLabelText('调仓选股缓冲 (0.1 = 10%)'), '1.5')
+    fireEvent.click(screen.getByRole('button', { name: /按最新信号调仓/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/between 0 and 1/)
     expect(mocks.rebalanceAccount).not.toHaveBeenCalled()
@@ -1691,7 +1745,7 @@ describe('Quant Workbench panels', () => {
       latest_target_executed: true,
     })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     const note = await screen.findByRole('note', { name: 'End of run' })
     expect(note).toHaveTextContent('End of Run · Target 70% invested · Book 56% held')
@@ -1700,7 +1754,7 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel shows no end-of-run note when the result states no target', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
     await screen.findByText('1.62')
 
     expect(screen.queryByRole('note', { name: 'End of run' })).toBeNull()
@@ -1708,8 +1762,8 @@ describe('Quant Workbench panels', () => {
 
   it('MultiStrategyPanel refuses a selection buffer outside 0 to 1 before sending', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
-    enterOutsideBounds(screen.getByLabelText('Selection Buffer (0.1 = 10%)'), '1.5')
-    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    enterOutsideBounds(screen.getByLabelText('选股缓冲 (0.1 = 10%)'), '1.5')
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/between 0 and 1/)
     expect(mocks.runBacktest).not.toHaveBeenCalled()
@@ -1717,18 +1771,18 @@ describe('Quant Workbench panels', () => {
 
   it('PaperOMSPanel loads account, toggles kill switch, and displays risk-gate rejections on rebalance', async () => {
     render(<PaperOMSPanel catalog={mockCatalog} />)
-    const activate = await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    const activate = await screen.findByRole('button', { name: /启动熔断/ })
     // The desk name is rendered twice by design: once per account-list row and once as the detail heading.
     expect(screen.getAllByText('US Multi-Strat Desk').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText(/Corporate actions \(showing 1 of 1\)/)).toBeInTheDocument()
+    expect(screen.getByText('公司行为(显示 1 / 1 笔)')).toBeInTheDocument()
     expect(screen.getByText('0.2500/sh')).toBeInTheDocument()
 
     fireEvent.click(activate)
-    expect(await screen.findByRole('button', { name: /Release Kill Switch/i })).toBeInTheDocument()
-    expect(screen.getByText('Kill switch active')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /解除熔断/ })).toBeInTheDocument()
+    expect(screen.getByText('熔断中')).toBeInTheDocument()
     expect(mocks.setKillSwitch).toHaveBeenCalledWith('desk-us-1', true)
 
-    fireEvent.click(screen.getByRole('button', { name: /Execute Signal Rebalance/i }))
+    fireEvent.click(screen.getByRole('button', { name: /按最新信号调仓/ }))
     expect(await screen.findByText(/max_sector_weight/)).toBeInTheDocument()
     expect(mocks.rebalanceAccount).toHaveBeenCalledWith(
       'desk-us-1',
@@ -1748,13 +1802,13 @@ describe('Quant Workbench panels', () => {
       market: 'cn',
     })
     render(<PaperOMSPanel catalog={mockCatalog} />)
-    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    await screen.findByRole('button', { name: /启动熔断/ })
 
-    fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: 'desk-cn-1' } })
-    fireEvent.change(screen.getByLabelText('Account Name'), { target: { value: 'CN Paper Desk' } })
-    fireEvent.change(screen.getByLabelText('Market'), { target: { value: 'cn' } })
-    fireEvent.change(screen.getByLabelText('Initial Cash'), { target: { value: '500000' } })
-    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
+    fireEvent.change(screen.getByLabelText('账户编号'), { target: { value: 'desk-cn-1' } })
+    fireEvent.change(screen.getByLabelText('账户名称'), { target: { value: 'CN Paper Desk' } })
+    fireEvent.change(screen.getByLabelText('市场'), { target: { value: 'cn' } })
+    fireEvent.change(screen.getByLabelText('初始资金'), { target: { value: '500000' } })
+    fireEvent.click(screen.getByRole('button', { name: '新建账户' }))
 
     await waitFor(() =>
       expect(mocks.createAccount).toHaveBeenCalledWith({
@@ -1768,9 +1822,9 @@ describe('Quant Workbench panels', () => {
 
   it('PaperOMSPanel rejects an incomplete account form before calling the API', async () => {
     render(<PaperOMSPanel catalog={mockCatalog} />)
-    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    await screen.findByRole('button', { name: /启动熔断/ })
 
-    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
+    fireEvent.click(screen.getByRole('button', { name: '新建账户' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/positive initial cash are required/)
     expect(mocks.createAccount).not.toHaveBeenCalled()
@@ -1780,7 +1834,7 @@ describe('Quant Workbench panels', () => {
     mocks.listAccounts.mockResolvedValue({ accounts: [] })
     render(<PaperOMSPanel catalog={mockCatalog} />)
 
-    expect(await screen.findByText(/No paper accounts yet/)).toBeInTheDocument()
+    expect(await screen.findByText(/还没有模拟盘账户/)).toBeInTheDocument()
     expect(mocks.getAccountDetail).not.toHaveBeenCalled()
   })
 
@@ -1802,7 +1856,7 @@ describe('Quant Workbench panels', () => {
     unmount()
 
     render(<PaperOMSPanel catalog={withStatic} />)
-    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    await screen.findByRole('button', { name: /启动熔断/ })
     expect(screen.getAllByRole('option', { name: 'risk_parity' }).length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByRole('option', { name: 'static' })).toBeNull()
   })
@@ -1813,14 +1867,14 @@ describe('Quant Workbench panels', () => {
     // The account starts without a mandate; the reload after saving returns the stored one.
     mocks.getAccountDetail.mockResolvedValueOnce(mockAccountDetail).mockResolvedValue(stored)
     render(<PaperOMSPanel catalog={mockCatalog} />)
-    await screen.findByRole('button', { name: /Activate Kill Switch/i })
-    expect(screen.getByText('No mandate — the daily cycle leaves this account untouched.')).toBeInTheDocument()
+    await screen.findByRole('button', { name: /启动熔断/ })
+    expect(screen.getByText('没有交易委托,每日循环不会动这个账户。')).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Mandate Universe'), { target: { value: 'us_core_leaders' } })
-    fireEvent.click(screen.getByLabelText('Mandate Enabled'))
-    fireEvent.click(screen.getByRole('button', { name: /Save Mandate/ }))
+    fireEvent.change(screen.getByLabelText('委托的股票池'), { target: { value: 'us_core_leaders' } })
+    fireEvent.click(screen.getByLabelText('启用委托'))
+    fireEvent.click(screen.getByRole('button', { name: /保存委托/ }))
 
-    expect(await screen.findByText('Mandate paused — the daily cycle skips this account.')).toBeInTheDocument()
+    expect(await screen.findByText('委托已暂停,每日循环会跳过这个账户。')).toBeInTheDocument()
     expect(mocks.setMandate).toHaveBeenCalledWith('desk-us-1', { ...mockMandate, enabled: false })
     // The card hands the stored mandate back, and the panel reloads the account behind it.
     expect(mocks.getAccountDetail).toHaveBeenCalledTimes(2)
@@ -1842,20 +1896,20 @@ describe('Quant Workbench panels', () => {
       })
     )
     render(<PaperOMSPanel catalog={mockCatalog} />)
-    await screen.findByRole('button', { name: /Activate Kill Switch/i })
+    await screen.findByRole('button', { name: /启动熔断/ })
     const otherDesk = screen.getByRole('button', { name: /CN Paper Desk/ })
     expect(otherDesk).toBeEnabled()
 
-    fireEvent.click(screen.getByRole('button', { name: /Activate Kill Switch/i }))
+    fireEvent.click(screen.getByRole('button', { name: /启动熔断/ }))
     // The write reloads the account that was selected when it started, so switching
     // desks (or re-reading stale data) is held until it settles.
     expect(otherDesk).toBeDisabled()
-    expect(screen.getByRole('button', { name: /^Refresh$/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '刷新' })).toBeDisabled()
 
     release({ ...mockAccountDetail.account, kill_switch_active: true })
-    await screen.findByRole('button', { name: /Release Kill Switch/i })
+    await screen.findByRole('button', { name: /解除熔断/ })
     expect(otherDesk).toBeEnabled()
-    expect(screen.getByRole('button', { name: /^Refresh$/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '刷新' })).toBeEnabled()
   })
 
   it('FactorLabPanel groups PIT fundamental factors and discloses coverage and restatement caveats', async () => {
@@ -1916,10 +1970,21 @@ describe('Quant Workbench panels', () => {
     fireEvent.click(epChip)
     expect(epChip).toHaveAttribute('aria-pressed', 'true')
 
-    fireEvent.click(screen.getByRole('button', { name: /Evaluate Factors/i }))
+    fireEvent.click(screen.getByRole('button', { name: '开始检验' }))
 
     expect(await screen.findByText(/PIT lag: notice_date \+ 1d/i)).toBeInTheDocument()
     expect(screen.getByText(/latest-reported values per period/i)).toBeInTheDocument()
     expect(screen.getByText('90.0%')).toBeInTheDocument()
+  })
+})
+
+describe('PaperOMSPanel research links', () => {
+  it('links each held stock to its research report and its single-stock backtest', async () => {
+    render(<PaperOMSPanel catalog={mockCatalog} />)
+
+    const cell = await screen.findByRole('cell', { name: '研究 AAPL' })
+    const [report, backtest] = within(cell).getAllByRole('link')
+    expect(report).toHaveAttribute('href', '/?symbols=AAPL')
+    expect(backtest).toHaveAttribute('href', '/backtest?symbol=AAPL')
   })
 })

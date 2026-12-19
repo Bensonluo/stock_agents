@@ -241,7 +241,7 @@ describe('MinimumTradeNote', () => {
 })
 
 describe('panel wiring', () => {
-  const run = () => fireEvent.click(screen.getByRole('button', { name: /run portfolio backtest/i }))
+  const run = () => fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
 
   it('MultiStrategyPanel states both after a run that carries the readout', async () => {
     vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue({ ...BACKTEST_RESPONSE, lot_fit: LOT_FIT })
@@ -264,7 +264,7 @@ describe('panel wiring', () => {
 
     run()
 
-    await screen.findByText('Sortino')
+    await screen.findByText('索提诺比率')
     expect(screen.queryByRole('note')).toBeNull()
   })
 
@@ -273,14 +273,14 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     // The form holds its default of 1,000,000; the run recorded that it started from 250,000.
-    expect(screen.getByLabelText('Initial Capital')).toHaveProperty('value', '1000000')
+    expect(screen.getByLabelText('初始资金')).toHaveProperty('value', '1000000')
 
     run()
     await screen.findByRole('note', { name: /lot fit/i })
 
     expect(lotNote().textContent).toContain('this run started from 250,000')
     // Edited after the run, the form does not reach the note on the run already made.
-    fireEvent.change(screen.getByLabelText('Initial Capital'), { target: { value: '5000000' } })
+    fireEvent.change(screen.getByLabelText('初始资金'), { target: { value: '5000000' } })
     expect(lotNote().textContent).toContain('this run started from 250,000')
   })
 
@@ -304,9 +304,9 @@ describe('panel wiring', () => {
     // The backend holds a backtest to a 1 % deadband unless a request names one, so the
     // form starts there and sends it in so many words. At 0 the other two leave the
     // backtest on the run it had before the form asked for them.
-    expect(screen.getByLabelText('Turnover Deadband (0.01 = 1%)')).toHaveProperty('value', '0.01')
-    expect(screen.getByLabelText('Minimum Trade Amount')).toHaveProperty('value', '0')
-    expect(screen.getByLabelText('Cash Buffer (0.01 = 1%)')).toHaveProperty('value', '0')
+    expect(screen.getByLabelText('换手死区 (0.01 = 1%)')).toHaveProperty('value', '0.01')
+    expect(screen.getByLabelText('最小交易金额')).toHaveProperty('value', '0')
+    expect(screen.getByLabelText('现金缓冲 (0.01 = 1%)')).toHaveProperty('value', '0')
 
     run()
     await waitFor(() => expect(runBacktest).toHaveBeenCalledTimes(1))
@@ -314,9 +314,9 @@ describe('panel wiring', () => {
       expect.objectContaining({ turnover_deadband: 0.01, min_trade_notional: 0, cash_buffer_pct: 0 })
     )
 
-    fireEvent.change(screen.getByLabelText('Turnover Deadband (0.01 = 1%)'), { target: { value: '0.005' } })
-    fireEvent.change(screen.getByLabelText('Minimum Trade Amount'), { target: { value: '500' } })
-    fireEvent.change(screen.getByLabelText('Cash Buffer (0.01 = 1%)'), { target: { value: '0.01' } })
+    fireEvent.change(screen.getByLabelText('换手死区 (0.01 = 1%)'), { target: { value: '0.005' } })
+    fireEvent.change(screen.getByLabelText('最小交易金额'), { target: { value: '500' } })
+    fireEvent.change(screen.getByLabelText('现金缓冲 (0.01 = 1%)'), { target: { value: '0.01' } })
     run()
     await waitFor(() => expect(runBacktest).toHaveBeenCalledTimes(2))
     // The rules a paper account trades under.
@@ -330,9 +330,9 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     const blank: Array<[string, RegExp]> = [
-      ['Turnover Deadband (0.01 = 1%)', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['Minimum Trade Amount', /Minimum trade amount must be 0 or more\./],
-      ['Cash Buffer (0.01 = 1%)', /Cash buffer must be at least 0 and below 1\./],
+      ['换手死区 (0.01 = 1%)', /Turnover deadband must be at least 0 and at most 0\.25\./],
+      ['最小交易金额', /Minimum trade amount must be 0 or more\./],
+      ['现金缓冲 (0.01 = 1%)', /Cash buffer must be at least 0 and below 1\./],
     ]
     for (const [label, alert] of blank) {
       fireEvent.change(screen.getByLabelText(label), { target: { value: '' } })
@@ -349,9 +349,9 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     const outside: Array<[string, string, RegExp]> = [
-      ['Turnover Deadband (0.01 = 1%)', '0.3', /Turnover deadband must be at least 0 and at most 0\.25\./],
-      ['Minimum Trade Amount', '-1', /Minimum trade amount must be 0 or more\./],
-      ['Cash Buffer (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
+      ['换手死区 (0.01 = 1%)', '0.3', /Turnover deadband must be at least 0 and at most 0\.25\./],
+      ['最小交易金额', '-1', /Minimum trade amount must be 0 or more\./],
+      ['现金缓冲 (0.01 = 1%)', '1', /Cash buffer must be at least 0 and below 1\./],
     ]
     for (const [label, value, alert] of outside) {
       // The field's own bounds are taken off, so the form's check is what refuses it.

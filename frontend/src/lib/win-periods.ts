@@ -14,11 +14,11 @@ export type WinPeriodRow = {
 }
 
 const LENGTHS: [string, string][] = [
-  ['D', 'Day'],
-  ['W', 'Week'],
-  ['M', 'Month'],
-  ['Q', 'Quarter'],
-  ['Y', 'Year'],
+  ['D', '日'],
+  ['W', '周'],
+  ['M', '月'],
+  ['Q', '季'],
+  ['Y', '年'],
 ]
 
 type Count = { wins: number; periods: number }
@@ -40,7 +40,7 @@ function count(record: unknown): Count | null {
 }
 
 function cell(reading: Count): string {
-  return `${((reading.wins / reading.periods) * 100).toFixed(1)}% (${reading.wins} of ${reading.periods})`
+  return `${((reading.wins / reading.periods) * 100).toFixed(1)}% (${reading.wins} / ${reading.periods})`
 }
 
 /** One row per length that states a count; null when none does. */

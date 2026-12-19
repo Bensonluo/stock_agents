@@ -33,5 +33,5 @@ export function readWalkForwardEfficiency(result: unknown): WalkForwardEfficienc
 
 /** The card's label: the reading and the folds it was read over. */
 export function wfeLabel(reading: WalkForwardEfficiency): string {
-  return `WF Efficiency · ${reading.foldsRead} of ${reading.foldsTotal} fold${reading.foldsTotal === 1 ? '' : 's'}`
+  return `滚动前推效率 · ${reading.foldsRead} / ${reading.foldsTotal} 折`
 }

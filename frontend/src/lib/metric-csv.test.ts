@@ -23,10 +23,10 @@ describe('metric csv', () => {
   it('states each card under its section, quoted where the CSV needs it', () => {
     expect(metricsCsv(groups)).toBe(
       [
-        'section,metric,value',
-        'Returns,Total Return,+12.30%',
-        'Drawdown,Max Drawdown,-8.10%',
-        'Drawdown,Recovery Factor,"1.95, ""net"""',
+        '分组,指标,数值',
+        '收益,累计收益,+12.30%',
+        '回撤,最大回撤,-8.10%',
+        '回撤,修复系数,"1.95, ""net"""',
         '',
       ].join('\r\n'),
     )
@@ -55,7 +55,7 @@ describe('metric csv', () => {
     const createObjectURL = vi.fn(() => 'blob:none')
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true })
 
-    expect(metricsCsv([{ title: 'Book', cards: [] }])).toBe('section,metric,value\r\n')
+    expect(metricsCsv([{ title: 'Book', cards: [] }])).toBe('分组,指标,数值\r\n')
     downloadMetricsCsv([{ title: 'Book', cards: [] }], 'empty.csv')
     expect(createObjectURL).not.toHaveBeenCalled()
   })

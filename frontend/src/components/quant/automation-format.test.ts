@@ -9,6 +9,7 @@ import {
 import {
   cycleSummaryLine,
   describeCycleReason,
+  describeCycleStatus,
   formFromMandate,
   latestCycleResult,
   mandateRequestFromForm,
@@ -233,16 +234,16 @@ describe('mandateRequestFromForm', () => {
   })
 
   const REJECTED: ReadonlyArray<[string, Partial<MandateFormState>, string]> = [
-    ['a non-numeric volatility', { targetVol: 'twelve' }, 'Target volatility must be a number.'],
-    ['a blank required weight', { maxSingleWeight: '' }, 'Max single weight is required.'],
-    ['only one drawdown threshold', { hardDrawdown: '' }, 'Soft and hard drawdown are set together.'],
-    ['a hard threshold at or below the soft one', { hardDrawdown: '0.10' }, 'Hard drawdown must be greater than soft drawdown.'],
-    ['no strategy sleeve', { strategies: [] }, 'Select at least one strategy sleeve.'],
-    ['an empty custom symbol list', { universeMode: 'custom', symbols: ' , ' }, 'Enter at least one symbol.'],
+    ['a non-numeric volatility', { targetVol: 'twelve' }, '目标波动率(年化) 必须是数字。'],
+    ['a blank required weight', { maxSingleWeight: '' }, '单只上限 必须填写。'],
+    ['only one drawdown threshold', { hardDrawdown: '' }, '软回撤线和硬回撤线需要同时填写或同时留空。'],
+    ['a hard threshold at or below the soft one', { hardDrawdown: '0.10' }, '硬回撤线必须高于软回撤线。'],
+    ['no strategy sleeve', { strategies: [] }, '请至少选择一个策略。'],
+    ['an empty custom symbol list', { universeMode: 'custom', symbols: ' , ' }, '请至少填写一个代码。'],
     [
       'an over-long custom symbol list',
       { universeMode: 'custom', symbols: Array.from({ length: MAX_CUSTOM_SYMBOLS + 1 }, (_, i) => `S${i}`).join(',') },
-      `Custom symbol lists are capped at ${MAX_CUSTOM_SYMBOLS} tickers.`,
+      `自定义代码最多 ${MAX_CUSTOM_SYMBOLS} 个。`,
     ],
   ]
 
@@ -264,22 +265,22 @@ describe('automation view formatters', () => {
 
   it('explains cycle outcome codes and passes unknown ones through', () => {
     expect(describeCycleReason(null)).toBe('')
-    expect(describeCycleReason('no_fresh_marks')).toBe('No fresh market mark for any holding.')
+    expect(describeCycleReason('no_fresh_marks')).toBe('没有持仓拿到新的收盘价。')
     expect(describeCycleReason('some_future_code')).toBe('some_future_code')
   })
 
   it('summarises a cycle and the scheduler in one line each', () => {
     expect(cycleSummaryLine({ total: 3, marked: 1, rebalanced: 1, skipped: 0, failed: 1 })).toBe(
-      '3 accounts: 1 marked, 1 rebalanced, 0 skipped, 1 failed'
+      '3 个账户:1 个估值,1 个调仓,0 个跳过,1 个失败'
     )
     expect(schedulerLine({ enabled: true, time: '16:00', next_run_at: '2026-12-04T16:00:00' })).toBe(
-      'Scheduled daily at 16:00 · next run 2026-12-04T16:00:00'
+      '每个交易日 16:00 定时运行 · 下次运行 2026-12-04T16:00:00'
     )
     expect(schedulerLine({ enabled: true, time: '25:99', next_run_at: null })).toBe(
-      'Scheduled daily at 25:99 · no valid next run (check QUANT_PAPER_DAILY_TIME)'
+      '每个交易日 25:99 定时运行 · 没有有效的下次运行时间(请检查 QUANT_PAPER_DAILY_TIME)'
     )
     expect(schedulerLine({ enabled: false, time: '16:00', next_run_at: '2026-12-04T16:00:00' })).toBe(
-      'Scheduler off — the cycle runs only when started from this panel.'
+      '定时运行已关闭,每日循环只在本页手动启动时运行。'
     )
   })
 
@@ -294,10 +295,19 @@ describe('automation view formatters', () => {
   })
 
   it('states whether a mandate is active, paused, or missing', () => {
-    expect(mandateStatusLine(null)).toBe('No mandate — the daily cycle leaves this account untouched.')
-    expect(mandateStatusLine(storedMandate)).toBe('Mandate active — weekly rebalance, 2 sleeves.')
+    expect(mandateStatusLine(null)).toBe('没有交易委托,每日循环不会动这个账户。')
+    expect(mandateStatusLine(storedMandate)).toBe('委托生效中 · 每周调仓,2 个策略。')
     expect(mandateStatusLine({ ...storedMandate, enabled: false })).toBe(
-      'Mandate paused — the daily cycle skips this account.'
+      '委托已暂停,每日循环会跳过这个账户。'
     )
+  })
+})
+
+describe('describeCycleStatus', () => {
+  it('names each outcome of an account in Chinese', () => {
+    expect(describeCycleStatus('marked')).toBe('已估值')
+    expect(describeCycleStatus('rebalanced')).toBe('已调仓')
+    expect(describeCycleStatus('skipped')).toBe('已跳过')
+    expect(describeCycleStatus('failed')).toBe('失败')
   })
 })

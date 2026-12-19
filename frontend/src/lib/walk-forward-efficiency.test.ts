@@ -17,7 +17,7 @@ describe('readWalkForwardEfficiency', () => {
       walk_forward_efficiency: { ratio: 0.624, folds_read: 3, folds_total: 6 },
     })
     expect(reading?.ratio).toBeCloseTo(0.624, 10)
-    expect(wfeLabel(reading!)).toBe('WF Efficiency · 3 of 6 folds')
-    expect(wfeLabel({ ratio: 0.624, foldsRead: 1, foldsTotal: 1 })).toBe('WF Efficiency · 1 of 1 fold')
+    expect(wfeLabel(reading!)).toBe('滚动前推效率 · 3 / 6 折')
+    expect(wfeLabel({ ratio: 0.624, foldsRead: 1, foldsTotal: 1 })).toBe('滚动前推效率 · 1 / 1 折')
   })
 })
