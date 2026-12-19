@@ -33,6 +33,11 @@ import { LotFitNote } from './LotFitNote'
 import { MinimumTradeNote } from './MinimumTradeNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { RunRulesNote } from './RunRulesNote'
+import { SelectionBufferNote } from './SelectionBufferNote'
+import {
+  SELECTION_BUFFER_BOUNDS,
+  readSelectionBuffer,
+} from '@/lib/selection-buffer'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
 import {
@@ -107,6 +112,8 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [minTrade, setMinTrade] = useState('0')
   const [cashBuffer, setCashBuffer] = useState('0')
   const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
+  // The selection buffer in share terms; 0 is the plain top-k.
+  const [selectionBuffer, setSelectionBuffer] = useState('0')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<QuantBacktestResponse | null>(null)
@@ -131,6 +138,11 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
       minTrade,
       cashBuffer,
     })
+    const buffer = readSelectionBuffer(selectionBuffer)
+    if (typeof buffer === 'string') {
+      setError(buffer)
+      return
+    }
     if (typeof numbers === 'string') {
       setError(numbers)
       return
@@ -158,6 +170,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         min_trade_notional: numbers.orderRules.minTrade,
         cash_buffer_pct: numbers.orderRules.cashBuffer,
         fit_target_to_capital: fitTargetToCapital,
+        selection_buffer: buffer,
       })
       setResult(res)
     } catch (err) {
@@ -325,6 +338,19 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
             </div>
 
+            <div className="space-y-1.5">
+              <Label htmlFor="ms-selection-buffer">Selection Buffer (0.1 = 10%)</Label>
+              <Input
+                id="ms-selection-buffer"
+                type="number"
+                min={SELECTION_BUFFER_BOUNDS.min}
+                max={SELECTION_BUFFER_BOUNDS.max}
+                step={SELECTION_BUFFER_BOUNDS.step}
+                value={selectionBuffer}
+                onChange={(e) => setSelectionBuffer(e.target.value)}
+              />
+            </div>
+
             <FitTargetCheckbox
               id="ms-fit"
               checked={fitTargetToCapital}
@@ -390,6 +416,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
           <RunRulesNote rules={result.manifest.config} />
           <SectorNeutralizationNote summary={result.sector_neutralization} />
+          <SelectionBufferNote selectionBuffer={result.selection_buffer} />
           <LotFitNote lotFit={result.lot_fit} manifest={result.manifest} />
           <CapitalFitNote capitalFit={result.capital_fit} manifest={result.manifest} />
           <MinimumTradeNote lotFit={result.lot_fit} />

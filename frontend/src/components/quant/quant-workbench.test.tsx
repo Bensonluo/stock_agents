@@ -12,6 +12,7 @@ import type {
   WalkForwardResponse,
 } from '@/lib/quant-api'
 import { MAX_CUSTOM_SYMBOLS } from '@/lib/quant-api'
+import { enterOutsideBounds } from '@/test/form'
 
 const mockCatalog: QuantCatalog = {
   factors: [
@@ -525,6 +526,43 @@ describe('Quant Workbench panels', () => {
     expect(mocks.runWalkForward).toHaveBeenCalledTimes(1)
   })
 
+  it('WalkForwardPanel names a trial per buffer beside each candidate', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.change(screen.getByLabelText('Selection Buffers to Try (e.g. 0.25, 0.5)'), {
+      target: { value: '0.25, 0.5' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+
+    expect(await screen.findByText('89.0%')).toBeInTheDocument()
+    expect(mocks.runWalkForward).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidates: expect.arrayContaining(['cross_sectional@buffer=0.25', 'defensive@buffer=0.5']),
+      }),
+    )
+    expect(mocks.runWalkForward.mock.calls[0][0].candidates).toHaveLength(6)
+  })
+
+  it('WalkForwardPanel sends the candidates as selected while no buffer is named', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+
+    expect(await screen.findByText('89.0%')).toBeInTheDocument()
+    expect(mocks.runWalkForward.mock.calls[0][0].candidates).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('@buffer=')]),
+    )
+  })
+
+  it('WalkForwardPanel refuses a buffer list it cannot send', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.change(screen.getByLabelText('Selection Buffers to Try (e.g. 0.25, 0.5)'), {
+      target: { value: '0.1, 0.2, 0.3, 0.4, 0.5' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Run Purged Walk-Forward/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/At most 4 selection buffers/)
+    expect(mocks.runWalkForward).not.toHaveBeenCalled()
+  })
+
   it('MultiStrategyPanel blocks an over-long custom symbol list before sending a request', async () => {
     render(<MultiStrategyPanel catalog={mockCatalog} />)
     const tooMany = Array.from({ length: MAX_CUSTOM_SYMBOLS + 1 }, (_, i) => `SYM${i}`).join(',')
@@ -532,6 +570,37 @@ describe('Quant Workbench panels', () => {
     fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/capped at 50 tickers/)
+    expect(mocks.runBacktest).not.toHaveBeenCalled()
+  })
+
+  it('MultiStrategyPanel sends the selection buffer and restates it from the result', async () => {
+    mocks.runBacktest.mockResolvedValue({
+      ...mockBacktestRes,
+      selection_buffer: { buffer: 0.3, strategies: ['cross_sectional'] },
+    })
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.change(screen.getByLabelText('Selection Buffer (0.1 = 10%)'), { target: { value: '0.3' } })
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    expect(await screen.findByText(/Selection Buffer · 30% \(cross_sectional\)/)).toBeInTheDocument()
+    expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ selection_buffer: 0.3 }))
+  })
+
+  it('MultiStrategyPanel starts at no buffer and shows no note when the result states none', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    await screen.findByText('1.62')
+
+    expect(mocks.runBacktest).toHaveBeenCalledWith(expect.objectContaining({ selection_buffer: 0 }))
+    expect(screen.queryByText(/Selection Buffer ·/)).not.toBeInTheDocument()
+  })
+
+  it('MultiStrategyPanel refuses a selection buffer outside 0 to 1 before sending', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    enterOutsideBounds(screen.getByLabelText('Selection Buffer (0.1 = 10%)'), '1.5')
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/between 0 and 1/)
     expect(mocks.runBacktest).not.toHaveBeenCalled()
   })
 

@@ -49,6 +49,13 @@ class CrossSectionalFactorStrategy:
     require_fundamental_coverage: bool = False
     registry: FactorRegistry | None = None
     min_history: int = 140
+    selection_buffer: float = 0.0
+
+    def __post_init__(self) -> None:
+        if not (0.0 <= self.selection_buffer <= 1.0):
+            raise ValueError(
+                f"selection_buffer must be within 0 and 1, got {self.selection_buffer}"
+            )
 
     def generate_weights(
         self,
@@ -59,16 +66,21 @@ class CrossSectionalFactorStrategy:
         if panel.n_bars < self.min_history:
             return zero_signal(self.name, panel, reason="insufficient_history")
 
+        # The signal reads the last bar: factors, preprocessing and the combiners reach
+        # back a bounded number of bars, so it is computed on that tail of the history.
+        work = _factor_panel(panel)
         reg = self.registry or DEFAULT_REGISTRY
         factors = compute_factors(
-            panel,
+            work,
             list(self.factor_names),
             registry=reg,
             preprocess=True,
             neutralize_sectors=self.neutralize_sector and bool(panel.sectors),
             min_group_size=self.min_group_size,
+            # A rolling combiner weights by the score history; anything else reads the last bar.
+            last_bar_only=self.combine_method not in ("rolling_ic", "rolling_icir"),
         )
-        candidates = tradable_candidates(panel)
+        candidates = tradable_candidates(work)
         active_factors: list[str] = []
         fundamental_factors_active: list[str] = []
         for fname, frame in factors.items():
@@ -83,10 +95,10 @@ class CrossSectionalFactorStrategy:
         combined = combine_factors(
             factors,
             method=self.combine_method,
-            panel=panel if self.combine_method in ("rolling_ic", "rolling_icir") else None,
+            panel=work if self.combine_method in ("rolling_ic", "rolling_icir") else None,
             static_weights=self.factor_weights,
         )
-        latest_scores = combined.score.iloc[-1].reindex(list(panel.symbols))
+        latest_scores = combined.score.iloc[-1].reindex(list(work.symbols))
         scored = latest_scores.reindex(candidates).dropna().sort_values(ascending=False)
 
         if scored.empty:
@@ -96,10 +108,16 @@ class CrossSectionalFactorStrategy:
             k = max(1, min(int(self.top_k), len(scored)))
         else:
             k = max(1, int(np.ceil(len(scored) * self.top_quantile)))
-        selected = scored.iloc[:k]
+        # A name held stays while it ranks inside the band; without holdings it is the top-k.
+        held = (
+            {symbol for symbol, weight in current_weights.items() if weight > 0}
+            if current_weights is not None and self.selection_buffer > 0
+            else set()
+        )
+        selected, held_by_buffer = select_with_buffer(scored, k, held, self.selection_buffer)
         sel_syms = list(selected.index)
 
-        raw_weights = self._size_selected(panel, selected, current_weights)
+        raw_weights = self._size_selected(work, selected, current_weights)
         full_weights = pd.Series(0.0, index=list(panel.symbols), dtype=float)
         full_weights.loc[sel_syms] = raw_weights.reindex(sel_syms).fillna(0.0)
 
@@ -118,6 +136,11 @@ class CrossSectionalFactorStrategy:
             "active_factors": active_factors,
             "fundamental_factors_active": fundamental_factors_active,
         }
+        if self.selection_buffer > 0:
+            metadata["selection_buffer"] = self.selection_buffer
+            metadata["selection_band"] = int(np.ceil(k * (1.0 + self.selection_buffer)))
+            metadata["held_by_buffer"] = held_by_buffer
+            metadata["selection_buffer_rule"] = SELECTION_BUFFER_RULE
         if self.neutralize_sector and panel.sectors:
             metadata["sector_neutralization"] = sector_neutralization_summary(
                 list(scored.index),
@@ -183,3 +206,57 @@ class CrossSectionalFactorStrategy:
             )
 
         raise ValueError(f"Unknown weighting mode: {self.weighting!r}")
+
+
+FACTOR_TAIL_BARS = 320
+
+
+def _factor_panel(panel: MarketPanel) -> MarketPanel:
+    """The last ``FACTOR_TAIL_BARS`` bars of ``panel``, or the whole of it when shorter.
+
+    No registered factor reaches back further (12-month momentum with a one-month skip
+    is the longest) and the rolling combiners look back 60 bars; ``tests/unit/quant/
+    test_factor_tail.py`` holds the last row of every one of them to the whole history.
+    """
+    if panel.n_bars <= FACTOR_TAIL_BARS:
+        return panel
+    return panel.slice_range(start=panel.dates[-FACTOR_TAIL_BARS], end=None)
+
+
+SELECTION_BUFFER_RULE = (
+    "a name held stays while it ranks within k * (1 + selection_buffer); "
+    "the places left go to the top names not held"
+)
+
+
+def select_with_buffer(
+    scored: pd.Series, k: int, held: set[str], buffer: float
+) -> tuple[pd.Series, int]:
+    """``k`` names of ``scored`` (sorted best first), a name held kept while it ranks in a band.
+
+    A held name keeps its place while it ranks within ``k * (1 + buffer)``; the places
+    left are filled from the top by names not held. Returns the selection in score order
+    and how many of its names are there only because of the buffer. Nothing held, or a
+    band no wider than ``k``, is the plain top-``k``.
+    """
+    if not (0.0 <= buffer <= 1.0):
+        raise ValueError(f"selection_buffer must be within 0 and 1, got {buffer}")
+    if not held:
+        return scored.iloc[:k], 0
+    order = list(scored.index)
+    band = min(len(order), max(k, int(np.ceil(k * (1.0 + buffer)))))
+    rank_of = {symbol: position for position, symbol in enumerate(order)}
+    kept = [symbol for symbol in order[:band] if symbol in held]
+    by_buffer = [symbol for symbol in kept if rank_of[symbol] >= k]
+    if len(kept) >= k:
+        kept = kept[:k]
+        kept_set = set(kept)
+        by_buffer = [symbol for symbol in by_buffer if symbol in kept_set]
+    else:
+        newcomers = (symbol for symbol in order if symbol not in held)
+        for symbol in newcomers:
+            if len(kept) >= k:
+                break
+            kept.append(symbol)
+    chosen = sorted(kept, key=rank_of.__getitem__)
+    return scored.loc[chosen], len(by_buffer)

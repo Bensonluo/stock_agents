@@ -105,6 +105,65 @@ const QUIET_DAY = {
 }
 
 describe('cycleDataLines', () => {
+  it('states why no industry classification was available, when the load says', () => {
+    const reason = 'only 5 of 31 industries answered (24 raised, 2 came back empty)'
+    const withoutSectors: QuantMembershipMeta = {
+      ...MEMBERSHIP,
+      sector_source: null,
+      sector_fetched_at: null,
+      sector_coverage: null,
+      sector_count: 0,
+      industries_answered: null,
+      sector_missing_reason: reason,
+    }
+    expect(lines({ ...DAY, membership: withoutSectors })).toContain(
+      `No industry classification was available (${reason}).`
+    )
+  })
+
+  it('states the bars that lie outside their board\'s daily limit, when the load found some', () => {
+    const audit = {
+      checked_bars: 4800,
+      beyond_limit: 7,
+      symbols: 5,
+      examples: [
+        { symbol: '600009', date: '2024-05-06', field: 'close', move_pct: -52.1, limit_pct: 10.0 },
+        { symbol: '000002', date: '2024-08-01', field: 'low', move_pct: -33.3, limit_pct: 10.0 },
+      ],
+      unaudited_first_bars: 5,
+      rule: 'a rule',
+    }
+    const quiet = lines(QUIET_DAY)
+    const stated = lines({ ...QUIET_DAY, bar_audit: audit })
+
+    const auditLineText =
+      'Price moves beyond the board\'s daily limit: 7 bars in 5 names ' +
+      // The report names two of the seven; the count covers the rest.
+      '(600009 2024-05-06 close -52.1%, 000002 2024-08-01 low -33.3% (+5 more)); ' +
+      'nothing was changed on the audit\'s word.'
+    // The quiet day's one line is about the member list; the audit's line comes before it.
+    expect(stated).toEqual([auditLineText, ...quiet])
+    // A clean load, a load without an audit and one whose audit does not read state nothing.
+    const unreadable: unknown[] = [{ ...audit, beyond_limit: 0, symbols: 0 }, undefined, 'x']
+    for (const block of unreadable) {
+      const quiet: Record<string, unknown> = { ...QUIET_DAY }
+      delete quiet.bar_audit
+      const withBlock = block === undefined ? quiet : { ...quiet, bar_audit: block }
+      expect(lines(withBlock)).toEqual(lines(quiet))
+    }
+  })
+
+  it('adds no line for a classification that is missing without a stated reason', () => {
+    const older = { ...MEMBERSHIP, sector_source: null, sector_coverage: null, sector_count: 0 }
+    const mistyped = { ...older, sector_missing_reason: 31 } as unknown as QuantMembershipMeta
+
+    for (const membership of [older, mistyped]) {
+      const stated = lines({ ...DAY, membership })
+      expect(stated).not.toContain('industry classification')
+      expect(stated.length).toBe(lines({ ...DAY, membership: MEMBERSHIP }).length)
+    }
+  })
+
   it('names at most this many of what was not loaded; the count covers the rest', () => {
     expect(MAX_NAMED).toBe(4)
   })

@@ -25,7 +25,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from collections.abc import Awaitable, Callable
+from collections import Counter
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -57,6 +58,11 @@ SECTORS_TTL = timedelta(hours=24)
 # A sector map is stored only when most of the scheme answered. A map built
 # from the few indices that are up is not a classification.
 SCHEME_COMPLETION = 0.8
+# An industry that did not answer is asked once more after this pause. Short: a load waits on it,
+# once a day, and only when something stayed silent.
+SECTOR_RETRY_PAUSE = 2.0
+# The log of a failed download names this many kinds of failure.
+MAX_NAMED_KINDS = 3
 # The providers publish the latest lists only. Every membership, and every
 # description of one, says so through this flag and the caveat below it.
 MEMBERSHIP_POINT_IN_TIME = False
@@ -174,6 +180,7 @@ class UniverseMembership:
     sectors_stale: bool = False
     stale_reason: str | None = None
     sector_stale_reason: str | None = None
+    sector_missing_reason: str | None = None
     point_in_time: bool = MEMBERSHIP_POINT_IN_TIME
     source: str = MEMBERS_SOURCE
 
@@ -205,6 +212,7 @@ class UniverseMembership:
             "industries_answered": self.industries_answered,
             "sectors_stale": self.sectors_stale,
             "sector_stale_reason": self.sector_stale_reason,
+            "sector_missing_reason": self.sector_missing_reason,
             "caveat": MEMBERSHIP_CAVEAT,
         }
 
@@ -241,37 +249,68 @@ def _members_payload(index_code: str, frame: pd.DataFrame) -> dict[str, Any]:
     return {"index_code": index_code, "as_of": list_date(frame), "members": codes}
 
 
+async def _ask_industry(
+    fetch_sectors: SectorFetcher, index_code: str
+) -> tuple[list[str], str | None]:
+    """The members of one industry index, and ``None``; or no members and what went wrong."""
+    try:
+        frame = await asyncio.to_thread(fetch_sectors, index_code)
+        codes = _codes(frame, SECTOR_MEMBER_COLUMN, f"industry index {index_code}")
+    except Exception as exc:  # noqa: BLE001 - one industry must not cost the other thirty
+        return [], type(exc).__name__
+    if not codes:
+        return [], "empty"
+    return codes, None
+
+
 async def _load_sector_map(fetch_sectors: SectorFetcher) -> dict[str, Any]:
     """Symbol to Shenwan level-1 index code, for every industry that answered.
 
     The indices are read one after another: thirty-one small requests, about a
     second and a half in total, and no reason to press the provider. A stock
-    listed under two indices keeps the first in table order.
+    listed under two indices keeps the first in table order. An industry that
+    did not answer is asked once more after a short pause, because a failure
+    on this endpoint is often gone by then; one that stays silent is left out.
     """
     sectors: dict[str, str] = {}
     collisions = 0
     answered = 0
-    silent: list[str] = []
+    raised: list[str] = []
+    empty: list[str] = []
+    silent: list[tuple[str, str]] = []
     for index_code in SW_LEVEL1_NAMES:
-        try:
-            frame = await asyncio.to_thread(fetch_sectors, index_code)
-            codes = _codes(frame, SECTOR_MEMBER_COLUMN, f"industry index {index_code}")
-        except Exception:  # noqa: BLE001 - one industry must not cost the other thirty
-            silent.append(index_code)
-            continue
-        if not codes:
-            silent.append(index_code)
+        codes, why = await _ask_industry(fetch_sectors, index_code)
+        if why is not None:
+            silent.append((index_code, why))
             continue
         answered += 1
-        for code in codes:
-            if code in sectors:
-                collisions += 1
-                continue
-            sectors[code] = index_code
+        collisions += _add_members(sectors, index_code, codes)
     if silent:
-        logger.warning("Shenwan industry indices without members: %s", ", ".join(silent))
+        await asyncio.sleep(SECTOR_RETRY_PAUSE)
+        still: list[tuple[str, str]] = []
+        for index_code, _ in silent:
+            codes, why = await _ask_industry(fetch_sectors, index_code)
+            if why is not None:
+                still.append((index_code, why))
+                continue
+            answered += 1
+            collisions += _add_members(sectors, index_code, codes)
+        silent = still
+        raised = [index_code for index_code, why in silent if why != "empty"]
+        empty = [index_code for index_code, why in silent if why == "empty"]
+        if silent:
+            logger.warning(
+                "Shenwan industry indices silent after one more ask: %s; %d still silent (%s)",
+                ", ".join(index_code for index_code, _ in silent),
+                len(silent),
+                _count_by_why(why for _, why in silent),
+            )
     if answered < math.ceil(SCHEME_COMPLETION * len(SW_LEVEL1_NAMES)):
-        raise LookupError(f"only {answered} of {len(SW_LEVEL1_NAMES)} industries answered")
+        # The reason a load ends without a classification is stated for the reader, not only logged.
+        raise LookupError(
+            f"only {answered} of {len(SW_LEVEL1_NAMES)} industries answered "
+            f"({len(raised)} raised, {len(empty)} came back empty)"
+        )
     return {
         "scheme": SECTOR_SCHEME,
         "answered": answered,
@@ -279,6 +318,24 @@ async def _load_sector_map(fetch_sectors: SectorFetcher) -> dict[str, Any]:
         "collisions": collisions,
         "sectors": sectors,
     }
+
+
+def _add_members(sectors: dict[str, str], index_code: str, codes: list[str]) -> int:
+    """Puts each code under its industry; returns how many were already listed under another."""
+    collisions = 0
+    for code in codes:
+        if code in sectors:
+            collisions += 1
+            continue
+        sectors[code] = index_code
+    return collisions
+
+
+def _count_by_why(whys: Iterable[str]) -> str:
+    """At most a few kinds of failure with their counts, the most frequent first."""
+    counts = Counter(whys)
+    listed = sorted(counts, key=lambda kind: (-counts[kind], kind))[:MAX_NAMED_KINDS]
+    return ", ".join(f"{kind} x{counts[kind]}" for kind in listed)
 
 
 def _scheme_detail(payload: dict[str, Any]) -> str | None:
@@ -413,8 +470,10 @@ async def resolve_index_membership(
             judge=_scheme_detail,
             **common,
         )
-    except LookupError:
+        sector_missing_reason = None
+    except LookupError as exc:
         sector_map, sector_at, sectors_stale, sector_reason = None, None, False, None
+        sector_missing_reason = _describe(exc)
 
     return _membership(
         spec=spec,
@@ -426,6 +485,7 @@ async def resolve_index_membership(
         sector_at=sector_at,
         sectors_stale=sectors_stale,
         sector_reason=sector_reason,
+        sector_missing_reason=sector_missing_reason,
         resolved_at=resolved_at,
     )
 
@@ -441,6 +501,7 @@ def _membership(
     sector_at: datetime | None,
     sectors_stale: bool,
     sector_reason: str | None,
+    sector_missing_reason: str | None,
     resolved_at: datetime,
 ) -> UniverseMembership:
     symbols = tuple(members["members"])
@@ -462,4 +523,5 @@ def _membership(
         sectors_stale=sectors_stale,
         stale_reason=stale_reason,
         sector_stale_reason=sector_reason,
+        sector_missing_reason=sector_missing_reason,
     )

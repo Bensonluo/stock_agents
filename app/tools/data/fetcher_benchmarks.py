@@ -17,6 +17,12 @@ from app.tools.data.fetcher_common import (
     _is_hk_symbol,
 )
 from app.tools.data.fetcher_us import _sina_us_hist
+from app.tools.data.provider_backoff import (
+    SYMBOL_FAILURE,
+    note_provider_failure,
+    note_provider_result,
+    provider_leg_open,
+)
 from app.tools.data.provider_health import record_provider_outcome
 from app.tools.data.tencent_benchmark import tencent_index_history
 from app.utils.logging import get_logger
@@ -95,6 +101,11 @@ def _sync_fetch_benchmark_history(yahoo_symbol: str) -> dict[str, Any] | None:
     # map) — no yfinance attempt, no yfinance-benchmark record.
     if not get_settings().yfinance_enabled:
         return _tencent_with_health()
+    # A leg the provider back-off holds is left out the same way: nothing is
+    # asked of Yahoo and nothing recorded for it. This is the leg's entry and
+    # the one place its outcome is seen, so it reports the outcome itself.
+    if not provider_leg_open("yfinance-benchmark"):
+        return _tencent_with_health()
 
     yf_error: str | None = None
     try:
@@ -105,17 +116,22 @@ def _sync_fetch_benchmark_history(yahoo_symbol: str) -> dict[str, Any] | None:
         # fallback below is the seam that keeps benchmarks alive.
         df = pd.DataFrame()
         yf_error = f"{type(e).__name__}: {e}"
+        note_provider_failure("yfinance-benchmark", e)
     if df.empty or "Close" not in df.columns:
         # yfinance dark → Tencent kline for the two market indexes; same
         # {symbol, dates, close} contract. Tencent failing too keeps the
         # None semantics (fail-uncached, retried next invocation).
         record_provider_outcome("yfinance-benchmark", "fail", yf_error or "empty history frame")
+        if yf_error is None:  # an empty frame is an answer
+            note_provider_result("yfinance-benchmark", SYMBOL_FAILURE)
         return _tencent_with_health()
     dates = [d.strftime("%Y-%m-%d") for d in df.index]
     if not dates:
         record_provider_outcome("yfinance-benchmark", "fail", "history frame has no dates")
+        note_provider_result("yfinance-benchmark", SYMBOL_FAILURE)  # an answer
         return _tencent_with_health()
     record_provider_outcome("yfinance-benchmark", "ok")
+    note_provider_result("yfinance-benchmark", "ok")
     return {"symbol": yahoo_symbol, "dates": dates, "close": [float(c) for c in df["Close"]]}
 
 
@@ -139,17 +155,18 @@ async def fetch_benchmark_history(yahoo_symbol: str) -> dict[str, Any] | None:
         # the unmapped SPDR tickers by design (iteration 96), so a Yahoo-dark
         # host left US sector_relative without regression input. Sina serves
         # full SPDR history and answers from the production host.
-        hist = await _sina_us_hist(yahoo_symbol, BENCHMARK_HISTORY_PERIOD)
-        bench = (
-            {"symbol": yahoo_symbol, "dates": hist["dates"], "close": hist["close"]}
-            if hist is not None
-            else None
+        # The same leg as the history chain's Sina attempt: held by the
+        # back-off, it is left out and reports nothing, as a switched-off
+        # provider is.
+        sina_attempted = provider_leg_open("sina-us-hist")
+        hist = (
+            await _sina_us_hist(yahoo_symbol, BENCHMARK_HISTORY_PERIOD) if sina_attempted else None
         )
-        record_provider_outcome(
-            "sina-benchmark",
-            "ok" if bench is not None else "fail",
-            None if bench is not None else "no sector ETF history",
-        )
+        if hist is not None:
+            bench = {"symbol": yahoo_symbol, "dates": hist["dates"], "close": hist["close"]}
+            record_provider_outcome("sina-benchmark", "ok")
+        elif sina_attempted:
+            record_provider_outcome("sina-benchmark", "fail", "no sector ETF history")
     if bench is not None:
         _cache_set(cache_key, bench)
     return bench

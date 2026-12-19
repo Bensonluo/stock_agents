@@ -132,7 +132,9 @@ async def _akshare_fetch(symbol: str) -> dict[str, Any] | None:
 async def _akshare_us(symbol: str, ak: Any) -> dict[str, Any] | None:
     """US stock via akshare (Sina daily history; see ``_sina_us_hist``)."""
 
-    hist = await _sina_us_hist(symbol)
+    # The same leg as the history chain's Sina attempt: held by the
+    # back-off, it is left out the way a switched-off provider is.
+    hist = await _sina_us_hist(symbol) if provider_leg_open("sina-us-hist") else None
     if hist is None:
         return None
 
@@ -354,6 +356,28 @@ async def _alphavantage_fetch(symbol: str) -> dict[str, Any] | None:
 
 # ── Unified fetcher ──────────────────────────────────────────────
 
+# The snapshot providers that reach the endpoint of a back-off leg.
+_SNAPSHOT_LEGS = {
+    "tencent-hk": "tencent-hk-hist",
+    "eastmoney-hk": "eastmoney-hk-hist",
+    "yahoo-api": "yahoo-api-hist",
+}
+
+
+def _note_snapshot_leg(provider: str, outcome: str | BaseException) -> None:
+    """Report to the back-off how an attempt of a snapshot provider ended.
+
+    ``outcome`` is a result kind or the exception the attempt raised;
+    a provider with no leg of its own reports nothing.
+    """
+    leg = _SNAPSHOT_LEGS.get(provider)
+    if leg is None:
+        return
+    if isinstance(outcome, BaseException):
+        note_provider_failure(leg, outcome)
+    else:
+        note_provider_result(leg, outcome)
+
 
 async def fetch_stock_data(symbol: str) -> dict[str, Any] | None:
     """Fetch stock data with multi-source fallback.
@@ -369,8 +393,18 @@ async def fetch_stock_data(symbol: str) -> dict[str, Any] | None:
 
     providers = [
         ("yfinance", _yfinance_fetch),
-        ("tencent-hk", _tencent_hk_fetch) if _is_hk_symbol(symbol) else None,
-        ("eastmoney-hk", _eastmoney_hk_fetch) if _is_hk_symbol(symbol) else None,
+        # The HK snapshot providers reach the endpoints of two history legs
+        # and are held by the same legs.
+        (
+            ("tencent-hk", _tencent_hk_fetch)
+            if _is_hk_symbol(symbol) and provider_leg_open("tencent-hk-hist")
+            else None
+        ),
+        (
+            ("eastmoney-hk", _eastmoney_hk_fetch)
+            if _is_hk_symbol(symbol) and provider_leg_open("eastmoney-hk-hist")
+            else None
+        ),
         # A leg the provider back-off holds is left out the way a switched-off
         # provider is: nothing is asked of it and nothing recorded for it.
         ("alphavantage", _alphavantage_fetch) if provider_leg_open(_AV_LEG) else None,
@@ -380,7 +414,7 @@ async def fetch_stock_data(symbol: str) -> dict[str, Any] | None:
             else None
         ),
         ("akshare", _akshare_fetch),
-        ("yahoo-api", _yahoo_api_fetch),
+        ("yahoo-api", _yahoo_api_fetch) if provider_leg_open("yahoo-api-hist") else None,
     ]
     providers = [p for p in providers if p]
 
@@ -391,11 +425,15 @@ async def fetch_stock_data(symbol: str) -> dict[str, Any] | None:
                 flat = _flatten_snapshot(result, symbol)
                 _cache_set(cache_key, flat)
                 record_provider_outcome(name, "ok")
+                _note_snapshot_leg(name, "ok")
                 return flat
             record_provider_outcome(name, "fail", "no price")
+            # A snapshot without a price says nothing about the provider's health.
+            _note_snapshot_leg(name, SYMBOL_FAILURE)
             logger.info(f"[{name}] no price data for {symbol}, trying next provider")
         except Exception as e:
             record_provider_outcome(name, "fail", f"{type(e).__name__}: {e}")
+            _note_snapshot_leg(name, e)
             logger.warning(f"[{name}] exception for {symbol}: {e}")
         # Small delay between providers to avoid rate limiting
         await asyncio.sleep(1)
@@ -504,7 +542,10 @@ async def fetch_historical(
     # HK: Tencent's own quote APIs first (same network as Tencent Cloud),
     # then the direct East Money scrape; both bypass the akshare wrapper
     # that gets connection-dropped from CN servers.
-    if _is_hk_symbol(symbol):
+    # From here on every leg asks the provider back-off first. A leg it holds
+    # is left out the way a switched-off provider is: nothing is asked of it
+    # and nothing recorded for it.
+    if _is_hk_symbol(symbol) and provider_leg_open("tencent-hk-hist"):
         try:
             result = await _tencent_hk_fetch(symbol)
             market = (result or {}).get("market_data", {}).get(_convert_to_yahoo_symbol(symbol), {})
@@ -512,12 +553,15 @@ async def fetch_historical(
             if hist and hist.get("dates"):
                 payload = {"symbol": symbol, "period": period, **hist}
                 record_provider_outcome("tencent-hk-hist", "ok")
+                note_provider_result("tencent-hk-hist", "ok")
                 _cache_set(cache_key, payload, ttl=60)
                 return payload
         except Exception as e:
             record_provider_outcome("tencent-hk-hist", "fail", f"{type(e).__name__}: {e}")
+            note_provider_failure("tencent-hk-hist", e)
             logger.warning(f"[tencent-hk-hist] failed for {symbol}: {e}")
 
+    if _is_hk_symbol(symbol) and provider_leg_open("eastmoney-hk-hist"):
         try:
             end = datetime.now().strftime("%Y%m%d")
             beg = (datetime.now() - timedelta(days=_period_to_days(period))).strftime("%Y%m%d")
@@ -532,10 +576,12 @@ async def fetch_historical(
                     **{k: v for k, v in hist.items()},
                 }
                 record_provider_outcome("eastmoney-hk-hist", "ok")
+                note_provider_result("eastmoney-hk-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)
                 return result
         except Exception as e:
             record_provider_outcome("eastmoney-hk-hist", "fail", f"{type(e).__name__}: {e}")
+            note_provider_failure("eastmoney-hk-hist", e)
             logger.warning(f"[eastmoney-hk-hist] failed for {symbol}: {e}")
 
     # akshare
@@ -579,14 +625,20 @@ async def fetch_historical(
                 # answers from the same box: same window, same qfq basis,
                 # EM-shaped frame. A Tencent failure falls through to the
                 # pre-existing chain below unchanged.
-                fallback = await asyncio.to_thread(_sync_fetch_tencent_cn_hist, symbol, ak, days)
-                if fallback is not None:
-                    df = fallback
+                # The Tencent fallback is a leg of its own: held by the
+                # back-off, it is not attempted and records nothing (the
+                # East Money row above keeps the outcome of this call).
+                if provider_leg_open("tencent-cn-hist"):
+                    fallback = await asyncio.to_thread(
+                        _sync_fetch_tencent_cn_hist, symbol, ak, days
+                    )
+                    if fallback is not None:
+                        df = fallback
             else:
                 record_provider_outcome("akshare-cn-hist", "ok")
                 note_provider_result("akshare-cn-hist", "ok")
 
-        elif _is_hk_symbol(symbol):
+        elif _is_hk_symbol(symbol) and provider_leg_open("akshare-hk-hist"):
             hk_error: str | None = None
             try:
 
@@ -603,23 +655,31 @@ async def fetch_historical(
             except Exception as e:
                 logger.warning(f"[akshare-hist] HK failed for {symbol}: {e}")
                 hk_error = f"{type(e).__name__}: {e}"
+                note_provider_failure("akshare-hk-hist", e)
             if df is None or df.empty:
                 record_provider_outcome("akshare-hk-hist", "fail", hk_error or "empty HK frame")
+                # An empty frame is an answer; a raised call is classified.
+                if hk_error is None:
+                    note_provider_result("akshare-hk-hist", SYMBOL_FAILURE)
             else:
                 record_provider_outcome("akshare-hk-hist", "ok")
+                note_provider_result("akshare-hk-hist", "ok")
 
         else:
             # US: Sina daily is the CN-server-viable source (verified live
             # 2026-09-25 — East Money's US kline endpoints are connection-
             # dropped from the Tencent Cloud host and also need market-
             # prefixed codes this chain never had).
-            sina = await _sina_us_hist(symbol, period)
+            # ``_sina_us_hist`` reports the leg's outcome to the back-off itself.
+            sina_attempted = provider_leg_open("sina-us-hist")
+            sina = await _sina_us_hist(symbol, period) if sina_attempted else None
             if sina and sina.get("dates"):
                 result = {"symbol": symbol, "period": period, **sina}
                 record_provider_outcome("sina-us-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)
                 return result
-            record_provider_outcome("sina-us-hist", "fail", "no dates")
+            if sina_attempted:
+                record_provider_outcome("sina-us-hist", "fail", "no dates")
 
         if df is not None and not df.empty:
             col_map = {
@@ -651,84 +711,98 @@ async def fetch_historical(
     except Exception as e:
         logger.warning(f"[akshare-hist] failed for {symbol}: {e}")
 
+    # The last two legs of the chain. A leg the back-off holds is left out
+    # the way a switched-off provider is: nothing is asked of it and
+    # nothing recorded for it.
     # Direct Yahoo API
-    try:
+    if provider_leg_open("yahoo-api-hist"):
+        try:
 
-        def _get():
-            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_symbol}"
-            r = requests.get(
-                url, params={"range": period, "interval": "1d"}, headers=_YAHOO_HEADERS, timeout=15
-            )
-            r.raise_for_status()
-            return r.json()
+            def _get():
+                url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_symbol}"
+                r = requests.get(
+                    url,
+                    params={"range": period, "interval": "1d"},
+                    headers=_YAHOO_HEADERS,
+                    timeout=15,
+                )
+                r.raise_for_status()
+                return r.json()
 
-        data = await asyncio.to_thread(_get)
-        result_list = data.get("chart", {}).get("result", [])
-        if result_list:
-            quotes = result_list[0].get("indicators", {}).get("quote", [{}])[0]
-            timestamps = result_list[0].get("timestamp", [])
-            dates = (
-                [datetime.fromtimestamp(t).strftime("%Y-%m-%d") for t in timestamps]
-                if timestamps
-                else []
-            )
-            if dates:
+            data = await asyncio.to_thread(_get)
+            result_list = data.get("chart", {}).get("result", [])
+            if result_list:
+                quotes = result_list[0].get("indicators", {}).get("quote", [{}])[0]
+                timestamps = result_list[0].get("timestamp", [])
+                dates = (
+                    [datetime.fromtimestamp(t).strftime("%Y-%m-%d") for t in timestamps]
+                    if timestamps
+                    else []
+                )
+                if dates:
+                    result = {
+                        "symbol": symbol,
+                        "period": period,
+                        "dates": dates,
+                        "open": quotes.get("open", []),
+                        "high": quotes.get("high", []),
+                        "low": quotes.get("low", []),
+                        "close": quotes.get("close", []),
+                        "volume": quotes.get("volume", []),
+                    }
+                    record_provider_outcome("yahoo-api-hist", "ok")
+                    note_provider_result("yahoo-api-hist", "ok")
+                    _cache_set(cache_key, result, ttl=60)
+                    return result
+            record_provider_outcome("yahoo-api-hist", "fail", "no chart data")
+            note_provider_result("yahoo-api-hist", SYMBOL_FAILURE)  # an answer
+        except Exception as e:
+            record_provider_outcome("yahoo-api-hist", "fail", f"{type(e).__name__}: {e}")
+            note_provider_failure("yahoo-api-hist", e)
+            logger.warning(f"[yahoo-api-hist] failed for {symbol}: {e}")
+
+    # Stooq free CSV (last resort; accessible from CN where Yahoo blocks)
+    if provider_leg_open("stooq-hist"):
+        try:
+            stooq_base = yahoo_symbol.lower().replace(".", "-")
+            # Stooq keys US tickers with a .us suffix (s=aapl.us); dotted
+            # international/CN/HK yahoo symbols keep their dashed form.
+            stooq_symbol = f"{stooq_base}.us" if "." not in yahoo_symbol else stooq_base
+            days = _period_to_days(period)
+            d1 = (datetime.now() - timedelta(days=days)).strftime("%Y%m%d")
+            d2 = datetime.now().strftime("%Y%m%d")
+
+            def _stooq_hist():
+                from io import StringIO
+
+                r = requests.get(
+                    f"https://stooq.com/q/d/l/?s={stooq_symbol}&d1={d1}&d2={d2}&i=d",
+                    timeout=15,
+                )
+                r.raise_for_status()
+                return pd.read_csv(StringIO(r.text))
+
+            df = await asyncio.to_thread(_stooq_hist)
+            if df is not None and not df.empty and "Close" in df.columns:
                 result = {
                     "symbol": symbol,
                     "period": period,
-                    "dates": dates,
-                    "open": quotes.get("open", []),
-                    "high": quotes.get("high", []),
-                    "low": quotes.get("low", []),
-                    "close": quotes.get("close", []),
-                    "volume": quotes.get("volume", []),
+                    "dates": [str(d) for d in df["Date"].tolist()],
+                    "open": df["Open"].tolist() if "Open" in df else [],
+                    "high": df["High"].tolist() if "High" in df else [],
+                    "low": df["Low"].tolist() if "Low" in df else [],
+                    "close": df["Close"].tolist(),
+                    "volume": df["Volume"].tolist() if "Volume" in df else [],
                 }
-                record_provider_outcome("yahoo-api-hist", "ok")
+                record_provider_outcome("stooq-hist", "ok")
+                note_provider_result("stooq-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)
                 return result
-        record_provider_outcome("yahoo-api-hist", "fail", "no chart data")
-    except Exception as e:
-        record_provider_outcome("yahoo-api-hist", "fail", f"{type(e).__name__}: {e}")
-        logger.warning(f"[yahoo-api-hist] failed for {symbol}: {e}")
-
-    # Stooq free CSV (last resort; accessible from CN where Yahoo blocks)
-    try:
-        stooq_base = yahoo_symbol.lower().replace(".", "-")
-        # Stooq keys US tickers with a .us suffix (s=aapl.us); dotted
-        # international/CN/HK yahoo symbols keep their dashed form.
-        stooq_symbol = f"{stooq_base}.us" if "." not in yahoo_symbol else stooq_base
-        days = _period_to_days(period)
-        d1 = (datetime.now() - timedelta(days=days)).strftime("%Y%m%d")
-        d2 = datetime.now().strftime("%Y%m%d")
-
-        def _stooq_hist():
-            from io import StringIO
-
-            r = requests.get(
-                f"https://stooq.com/q/d/l/?s={stooq_symbol}&d1={d1}&d2={d2}&i=d",
-                timeout=15,
-            )
-            r.raise_for_status()
-            return pd.read_csv(StringIO(r.text))
-
-        df = await asyncio.to_thread(_stooq_hist)
-        if df is not None and not df.empty and "Close" in df.columns:
-            result = {
-                "symbol": symbol,
-                "period": period,
-                "dates": [str(d) for d in df["Date"].tolist()],
-                "open": df["Open"].tolist() if "Open" in df else [],
-                "high": df["High"].tolist() if "High" in df else [],
-                "low": df["Low"].tolist() if "Low" in df else [],
-                "close": df["Close"].tolist(),
-                "volume": df["Volume"].tolist() if "Volume" in df else [],
-            }
-            record_provider_outcome("stooq-hist", "ok")
-            _cache_set(cache_key, result, ttl=60)
-            return result
-        record_provider_outcome("stooq-hist", "fail", "no usable frame")
-    except Exception as e:
-        record_provider_outcome("stooq-hist", "fail", f"{type(e).__name__}: {e}")
-        logger.warning(f"[stooq-hist] failed for {symbol}: {e}")
+            record_provider_outcome("stooq-hist", "fail", "no usable frame")
+            note_provider_result("stooq-hist", SYMBOL_FAILURE)  # an answer
+        except Exception as e:
+            record_provider_outcome("stooq-hist", "fail", f"{type(e).__name__}: {e}")
+            note_provider_failure("stooq-hist", e)
+            logger.warning(f"[stooq-hist] failed for {symbol}: {e}")
 
     return {"error": f"All providers failed for {symbol}", "symbol": symbol}

@@ -286,15 +286,31 @@ def compute_factors(
     exposures: Mapping[str, pd.DataFrame] | None = None,
     standardize: Literal["zscore", "rank", "none"] = "zscore",
     min_group_size: int = DEFAULT_MIN_GROUP_SIZE,
+    last_bar_only: bool = False,
 ) -> dict[str, pd.DataFrame]:
-    """Compute and optionally preprocess a set of factors on ``panel``."""
+    """Compute and optionally preprocess a set of factors on ``panel``.
+
+    ``last_bar_only`` preprocesses the last bar of each factor alone and returns
+    one-row frames. Winsorizing, neutralizing and standardizing each act on one
+    cross-section at a time, so that row is the last row of the full result; a
+    caller that reads nothing but the last bar pays for that bar only.
+    """
     selected = list(names) if names is not None else list(registry.names())
     sectors = panel.sectors if (neutralize_sectors and panel.sectors) else None
 
     result: dict[str, pd.DataFrame] = {}
     for name in selected:
         raw = registry.compute(name, panel)
-        if preprocess:
+        if preprocess and last_bar_only and not raw.empty:
+            result[name] = preprocess_factor(
+                raw.iloc[[-1]],
+                winsorize=winsorize,
+                sectors=sectors,
+                exposures=exposures,
+                standardize=standardize,
+                min_group_size=min_group_size,
+            )
+        elif preprocess:
             result[name] = preprocess_factor(
                 raw,
                 winsorize=winsorize,

@@ -33,5 +33,13 @@ export interface QuantMembershipMeta {
   industries_answered: number | null
   sectors_stale: boolean
   sector_stale_reason: string | null
+  /** Why the load ended with no industry classification at all; absent when none was, and on rows stored before it existed. */
+  sector_missing_reason?: string | null
   caveat: string
+}
+
+/** The reason a load ended with no industry classification, when the load states one as text. */
+export function readSectorMissingReason(membership: QuantMembershipMeta): string | null {
+  const raw = (membership as { sector_missing_reason?: unknown }).sector_missing_reason
+  return typeof raw === 'string' && raw.trim().length > 0 ? raw : null
 }

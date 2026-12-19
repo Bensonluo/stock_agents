@@ -1,4 +1,5 @@
 import type { QuantMembershipMeta } from '@/lib/quant-api'
+import { readSectorMissingReason } from '@/lib/quant-universe-types'
 
 interface IndexMembershipNoteProps {
   membership?: QuantMembershipMeta | null
@@ -41,7 +42,10 @@ export function IndexMembershipNote({ membership }: IndexMembershipNoteProps) {
 
 function sectorLine(membership: QuantMembershipMeta): string {
   if (membership.sector_source === null || membership.sector_coverage === null) {
-    return 'No industry classification was available.'
+    const reason = readSectorMissingReason(membership)
+    return reason === null
+      ? 'No industry classification was available.'
+      : `No industry classification was available (${reason}).`
   }
   const industries = membership.sector_count === 1 ? 'industry' : 'industries'
   return (

@@ -220,6 +220,27 @@ describe('IndexMembershipNote', () => {
     )
   })
 
+  it('states why no industry classification was available, when the load says', () => {
+    const reason =
+      'the Shenwan level-1 sector map could not be loaded ' +
+      '(only 5 of 31 industries answered (24 raised, 2 came back empty)) and no copy is stored'
+    const missing = { ...MEMBERSHIP, sector_source: null, sector_missing_reason: reason }
+    render(<IndexMembershipNote membership={missing} />)
+
+    const text = screen.getByRole('note', { name: /index membership/i }).textContent
+    expect(text).toContain(`No industry classification was available (${reason}).`)
+  })
+
+  it('leaves out a reason that is not text', () => {
+    const mistyped = { ...MEMBERSHIP, sector_source: null, sector_missing_reason: 31 }
+    const membership = mistyped as unknown as QuantMembershipMeta
+    render(<IndexMembershipNote membership={membership} />)
+
+    const text = screen.getByRole('note', { name: /index membership/i }).textContent
+    expect(text).toContain('No industry classification was available.')
+    expect(text).not.toContain('available (')
+  })
+
   it('says when the provider published no list date', () => {
     render(<IndexMembershipNote membership={{ ...MEMBERSHIP, as_of: null }} />)
 

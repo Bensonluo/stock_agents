@@ -150,15 +150,30 @@ class MultiStrategyAllocator:
         sleeve_returns: pd.DataFrame | None = None,
         current_weights: pd.Series | None = None,
         current_drawdown: float = 0.0,
+        sleeve_held: Mapping[str, pd.Series] | None = None,
     ) -> MetaAllocationResult:
-        """Compute point-in-time combined weights and full sleeve attribution."""
+        """Compute point-in-time combined weights and full sleeve attribution.
+
+        ``sleeve_held`` gives each sleeve's own last target. Only a sleeve that
+        selects with a buffer reads it, so its band is measured against the
+        names that sleeve held and not against the combined book; every other
+        sleeve keeps reading ``current_weights``.
+        """
         symbols = list(panel.symbols)
         strat_names = [s.name for s in self.strategies]
 
         sleeve_targets: dict[str, pd.Series] = {}
         inactive_sleeves: dict[str, str] = {}
         for strat in self.strategies:
-            sig = strat.generate_weights(panel, current_weights=current_weights)
+            held_by_sleeve = getattr(strat, "selection_buffer", 0.0) > 0 and sleeve_held is not None
+            sig = strat.generate_weights(
+                panel,
+                current_weights=(
+                    sleeve_held.get(strat.name, current_weights)
+                    if held_by_sleeve
+                    else current_weights
+                ),
+            )
             sleeve_targets[strat.name] = (
                 sig.target_weights.reindex(symbols).fillna(0.0).astype(float)
             )
@@ -393,6 +408,7 @@ def run_multi_strategy_schedule(
             pit_panel,
             sleeve_returns=causal_sleeve_rets,
             current_weights=prev_combined,
+            sleeve_held=prev_targets,
         )
         combined_rows.append(res.combined_weights.reindex(symbols).fillna(0.0))
         sleeve_w_rows.append(res.sleeve_weights)

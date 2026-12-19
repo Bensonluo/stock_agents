@@ -18,7 +18,7 @@ MAX_EXAMPLES = 5
 MAX_REASON_CHARS = 120
 
 _FACT_KEYS = ("universe", "market", "period", "bars", "start", "end", "benchmark", "data_sha256")
-_BLOCK_KEYS = ("provider_backoff", "membership")
+_BLOCK_KEYS = ("provider_backoff", "membership", "bar_audit")
 # A fundamental name list, and the count that replaces it.
 _FUNDAMENTAL_COUNTS = (
     ("loaded_symbols", "loaded_count"),

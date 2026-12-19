@@ -25,6 +25,7 @@ import {
   type OrderRuleNumbers,
 } from '@/lib/run-rules'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
+import { MAX_WALKFORWARD_CANDIDATES, expandCandidates, readBufferList } from '@/lib/selection-buffer'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
@@ -94,6 +95,8 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const [candidates, setCandidates] = useState<string[]>(
     defaultStrategyIds(catalog.strategies)
   )
+  // Selection buffers to try beside each candidate, as a walk-forward trial of its own.
+  const [bufferTrials, setBufferTrials] = useState('')
   const [trainBars, setTrainBars] = useState('160')
   const [testBars, setTestBars] = useState('50')
   const [purgeBars, setPurgeBars] = useState('5')
@@ -125,6 +128,18 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
     e.preventDefault()
     if (!candidates.length) {
       setError('Select at least one candidate strategy.')
+      return
+    }
+    const buffers = readBufferList(bufferTrials)
+    if (typeof buffers === 'string') {
+      setError(buffers)
+      return
+    }
+    const named = expandCandidates(candidates, buffers)
+    if (named.length > MAX_WALKFORWARD_CANDIDATES) {
+      setError(
+        `At most ${MAX_WALKFORWARD_CANDIDATES} candidates may be tried in one walk-forward; this run names ${named.length}.`,
+      )
       return
     }
     const train = Number.parseInt(trainBars, 10)
@@ -166,7 +181,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
       const res = await QUANT_API.runWalkForward({
         universe,
         period,
-        candidates,
+        candidates: named,
         train_bars: train,
         test_bars: test,
         purge_bars: purge,
@@ -293,6 +308,21 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   onChange={(e) => setFitCap(e.target.value)}
                 />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="wf-buffer-trials">Selection Buffers to Try (e.g. 0.25, 0.5)</Label>
+              <Input
+                id="wf-buffer-trials"
+                type="text"
+                placeholder="leave empty to try none"
+                value={bufferTrials}
+                onChange={(e) => setBufferTrials(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Each value adds one trial per selected candidate, named {`candidate@buffer=<value>`};
+                a name a cross-sectional sleeve holds stays while it ranks within the band.
+              </p>
             </div>
 
             <FitTargetCheckbox

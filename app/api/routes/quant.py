@@ -111,13 +111,17 @@ class QuantBacktestRequest(UniverseSelection):
     cash_buffer_pct: float = Field(default=0.0, ge=0.0, lt=1.0)
     # Fit each target to the equity before any order is drawn, under max_single_weight.
     fit_target_to_capital: bool = Field(default=False)
+    # A name a cross-sectional sleeve holds stays while it ranks within k * (1 + buffer).
+    selection_buffer: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 class WalkForwardRequest(UniverseSelection):
     candidates: list[str] = Field(
         default=["cross_sectional", "dual_momentum", "mean_reversion", "defensive"],
         min_length=1,
-        max_length=8,
+        # A candidate may name a selection buffer (`id@buffer=<share>`), so the list holds
+        # three candidates and four buffers tried on each.
+        max_length=16,
     )
     train_bars: int = Field(default=180, ge=30, le=2000)
     test_bars: int = Field(default=60, ge=10, le=500)
@@ -298,6 +302,7 @@ async def quant_backtest_endpoint(
             min_trade_notional=req.min_trade_notional,
             cash_buffer_pct=req.cash_buffer_pct,
             fit_target_to_capital=req.fit_target_to_capital,
+            selection_buffer=req.selection_buffer,
         )
         return {"data_meta": sanitize_json(data_meta), **result}
     except ValueError as exc:

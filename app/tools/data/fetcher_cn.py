@@ -11,6 +11,12 @@ import pandas as pd
 
 from app.config import get_settings
 from app.tools.data.fetcher_common import DEFAULT_HISTORY_DAYS, _cn_tencent_symbol
+from app.tools.data.provider_backoff import (
+    SYMBOL_FAILURE,
+    note_provider_failure,
+    note_provider_result,
+    provider_leg_open,
+)
 from app.tools.data.provider_health import record_provider_outcome
 from app.utils.logging import get_logger
 
@@ -41,12 +47,14 @@ async def _akshare_cn(symbol: str, ak: Any) -> dict[str, Any] | None:
         # same window, same qfq basis, EM-shaped frame (volume 股 -> 手).
         # Before this, an EM outage blew through to _akshare_fetch's blanket
         # except and killed the whole snapshot — including the financials
-        # chain below, which only runs past this gate.
-        fallback = await asyncio.to_thread(
-            _sync_fetch_tencent_cn_hist, symbol, ak, DEFAULT_HISTORY_DAYS
-        )
-        if fallback is not None:
-            df = fallback
+        # chain below, which only runs past this gate. The fallback is a leg
+        # of its own: held by the provider back-off, it is not attempted.
+        if provider_leg_open("tencent-cn-hist"):
+            fallback = await asyncio.to_thread(
+                _sync_fetch_tencent_cn_hist, symbol, ak, DEFAULT_HISTORY_DAYS
+            )
+            if fallback is not None:
+                df = fallback
     else:
         record_provider_outcome("akshare-cn", "ok")
     if df is None or df.empty:
@@ -124,7 +132,8 @@ def _sync_fetch_tencent_cn_hist(symbol: str, ak: Any, days: int) -> pd.DataFrame
     EM 成交量 contract every existing mapping emits); amount stays yuan on
     both sides. Returns None when Tencent also fails or has no rows —
     callers keep their existing degradation path. Sync on purpose: both
-    call sites already run inside asyncio.to_thread workers.
+    call sites already run inside asyncio.to_thread workers. It reports
+    the leg's outcome to the provider back-off; the callers ask it first.
     """
     end_date = datetime.now().strftime("%Y%m%d")
     start_date = (datetime.now() - timedelta(days=days)).strftime("%Y%m%d")
@@ -138,11 +147,14 @@ def _sync_fetch_tencent_cn_hist(symbol: str, ak: Any, days: int) -> pd.DataFrame
     except Exception as e:
         logger.warning(f"[tencent-cn-hist] failed for {symbol}: {e}")
         record_provider_outcome("tencent-cn-hist", "fail", f"{type(e).__name__}: {e}")
+        note_provider_failure("tencent-cn-hist", e)
         return None
     if df is None or df.empty:
         record_provider_outcome("tencent-cn-hist", "fail", "empty kline frame")
+        note_provider_result("tencent-cn-hist", SYMBOL_FAILURE)  # an answer
         return None
     record_provider_outcome("tencent-cn-hist", "ok")
+    note_provider_result("tencent-cn-hist", "ok")
     df = df.rename(
         columns={
             "date": "日期",

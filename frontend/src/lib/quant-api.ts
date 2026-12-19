@@ -235,6 +235,9 @@ export interface QuantBacktestRequest {
   // can hold in whole lots and scale them up to the target's weight. Off, the target
   // is planned as written, as every run was before the rule.
   fit_target_to_capital?: boolean
+  // A share of the cut, 0 to 1: a name a cross-sectional sleeve holds stays while it
+  // ranks within k * (1 + buffer). Left out, the selection is the plain top-k.
+  selection_buffer?: number
 }
 
 export interface EquityPoint {
@@ -293,6 +296,9 @@ export interface QuantBacktestResponse {
   blocked_orders_total: number
   manifest: Record<string, unknown>
   sector_neutralization?: SectorNeutralizationSummary | null
+  // Read through `readSelectionBufferReadout` before it is shown: the wire shape is
+  // checked there. Absent on a run made with the buffer off.
+  selection_buffer?: unknown
   // Read through `readLotFit` before it is shown: the wire shape is checked there.
   lot_fit?: LotFitSummary | null
   // Read through `readCapitalFit` before it is shown: the wire shape is checked there.

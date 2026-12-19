@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from app.quant.data.bar_audit import audit_histories
 from app.quant.data.fundamentals import (
     DEFAULT_PIT_LAG_DAYS,
     FundamentalBundle,
@@ -435,6 +436,10 @@ async def load_market_panel(
         meta["history_store"] = stored_history.stats()
     if backoff_meta:
         meta["provider_backoff"] = backoff_meta
+    # A bar outside its board's daily limit is stated, never repaired or dropped.
+    bar_audit = audit_histories(histories)
+    if bar_audit is not None:
+        meta["bar_audit"] = bar_audit
     return panel, meta
 
 

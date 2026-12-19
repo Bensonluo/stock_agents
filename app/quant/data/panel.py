@@ -327,38 +327,60 @@ class MarketPanel:
         active_vol = np.isfinite(self.volume) & (self.volume > 0)
         return (finite_open & finite_close & active_vol).astype(bool)
 
-    def limit_up_mask(self, *, tolerance: float = 0.002) -> pd.DataFrame:
-        """Boolean frame: True on CN bars locked at limit-up from the open."""
-        return self._price_limit_mask(direction="up", tolerance=tolerance)
+    def limit_up_mask(self, *, tolerance: float = 0.002, last_bar: bool = False) -> pd.DataFrame:
+        """Boolean frame: True on CN bars locked at limit-up from the open.
 
-    def limit_down_mask(self, *, tolerance: float = 0.002) -> pd.DataFrame:
+        ``last_bar`` returns the last bar alone, which is all a signal that reads
+        the latest bar needs.
+        """
+        return self._price_limit_mask(direction="up", tolerance=tolerance, last_bar=last_bar)
+
+    def limit_down_mask(self, *, tolerance: float = 0.002, last_bar: bool = False) -> pd.DataFrame:
         """Boolean frame: True on CN bars locked at limit-down from the open."""
-        return self._price_limit_mask(direction="down", tolerance=tolerance)
+        return self._price_limit_mask(direction="down", tolerance=tolerance, last_bar=last_bar)
 
     def _price_limit_mask(
-        self, *, direction: Literal["up", "down"], tolerance: float
+        self,
+        *,
+        direction: Literal["up", "down"],
+        tolerance: float,
+        last_bar: bool = False,
     ) -> pd.DataFrame:
-        result = pd.DataFrame(False, index=self.dates, columns=self.close.columns, dtype=bool)
+        columns = self.close.columns
+        rows = self.dates[-1:] if last_bar else self.dates
+        result = pd.DataFrame(False, index=rows, columns=columns, dtype=bool)
         if self.market == "us" or self.market == "hk":
             return result
 
-        prev_close = self.close.ffill().shift(1)
+        # The close before each bar, carried over a suspended one; the first bar of the
+        # panel has none.
+        if last_bar:
+            before = (
+                self.close.ffill().iloc[[-2]]
+                if len(self.dates) >= 2
+                else pd.DataFrame(np.nan, index=self.dates[-1:], columns=columns)
+            )
+        else:
+            before = self.close.ffill().shift(1)
+        # One pass per board limit: the rule is the same for every name on a board.
+        boards: dict[float, list[str]] = {}
         for symbol in self.symbols:
             limit = cn_price_limit_pct(symbol)
-            if limit is None:
-                continue
-            pc = prev_close[symbol]
-            op = self.open[symbol]
+            if limit is not None:
+                boards.setdefault(limit, []).append(symbol)
+        for limit, names in boards.items():
+            pc = before[names].to_numpy(dtype=float)
+            op = self.open.loc[rows, names].to_numpy(dtype=float)
             valid = np.isfinite(pc) & (pc > 0) & np.isfinite(op) & (op > 0)
             if direction == "up":
-                lo = self.low[symbol]
+                extreme = self.low.loc[rows, names].to_numpy(dtype=float)
                 at_limit = op >= pc * (1.0 + limit - tolerance)
-                locked = np.isfinite(lo) & (lo >= op * (1.0 - 1e-6))
+                locked = np.isfinite(extreme) & (extreme >= op * (1.0 - 1e-6))
             else:
-                hi = self.high[symbol]
+                extreme = self.high.loc[rows, names].to_numpy(dtype=float)
                 at_limit = op <= pc * (1.0 - limit + tolerance)
-                locked = np.isfinite(hi) & (hi <= op * (1.0 + 1e-6))
-            result[symbol] = (valid & at_limit & locked).fillna(False)
+                locked = np.isfinite(extreme) & (extreme <= op * (1.0 + 1e-6))
+            result.loc[rows, names] = valid & at_limit & locked
         return result
 
     def dollar_volume(self) -> pd.DataFrame:

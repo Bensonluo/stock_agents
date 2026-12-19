@@ -2,7 +2,9 @@
 // about the data the day's marks and orders were built on. Free of React, so the lines
 // are unit-tested on their own.
 
+import { readBarAudit, type BarAuditExample } from '@/lib/bar-audit'
 import { backoffLegs } from '@/lib/provider-backoff'
+import { readSectorMissingReason } from '@/lib/quant-universe-types'
 import { membershipInSignalMeta } from './universe-options'
 
 // A row names at most this many items, of a list the count covers: what was not loaded,
@@ -84,6 +86,27 @@ function backoffLine(backoff: unknown): string {
   )
 }
 
+/** `600009 2024-05-06 close -52.1%`: one bar, with its move signed. */
+function auditExampleText(example: BarAuditExample): string {
+  const sign = example.movePct > 0 ? '+' : ''
+  return `${example.symbol} ${example.date} ${example.field} ${sign}${example.movePct}%`
+}
+
+/**
+ * The bars of the load that lie outside their board's daily price limit, in one line; '' while
+ * the load found none or states no audit. The audit states and repairs nothing: the line says so.
+ */
+function auditLine(dataMeta: Record<string, unknown>): string {
+  const audit = readBarAudit(dataMeta.bar_audit)
+  if (audit === null) return ''
+  const named = audit.examples.slice(0, MAX_NAMED).map(auditExampleText)
+  const list = named.length > 0 ? ` (${named.join(', ')}${moreSuffix(audit.beyondLimit, named.length)})` : ''
+  return (
+    `Price moves beyond the board's daily limit: ${count(audit.beyondLimit, 'bar')} in ` +
+    `${count(audit.symbols, 'name')}${list}; nothing was changed on the audit's word.`
+  )
+}
+
 /** The CN fundamentals of the load while a name is without its filings or its market cap; '' otherwise. */
 function fundamentalsLine(dataMeta: Record<string, unknown>): string {
   const raw = dataMeta.fundamentals
@@ -108,7 +131,10 @@ function fundamentalsLine(dataMeta: Record<string, unknown>): string {
   return `CN fundamentals: ${parts.join(' · ')}`
 }
 
-/** A member list or an industry classification that could not be refreshed, in the membership note's words. */
+/**
+ * A member list or an industry classification that could not be refreshed, and a classification
+ * that was missing, in the membership note's words.
+ */
 function staleLines(signalMeta: Record<string, unknown> | null | undefined): string[] {
   const membership = membershipInSignalMeta(signalMeta)
   if (membership === null) return []
@@ -122,13 +148,17 @@ function staleLines(signalMeta: Record<string, unknown> | null | undefined): str
   if (membership.sectors_stale) {
     lines.push(`The industry classification could not be refreshed (${membership.sector_stale_reason}).`)
   }
+  const missing = readSectorMissingReason(membership)
+  if (membership.sector_source === null && missing !== null) {
+    lines.push(`No industry classification was available (${missing}).`)
+  }
   return lines
 }
 
 /**
  * The lines an account's row states about the data its day was built on, most
  * important first: the names that were not loaded, the attempts the provider
- * back-off skipped, fundamental filings that are short, and a member or industry
+ * back-off skipped, fundamental filings that are short, bars outside their board's price limit, and a member or industry
  * list that is stale. Empty while the load left nothing to state, so a row reads as
  * it did before the cycle carried data facts, and a row that predates them reads
  * the same.
@@ -140,6 +170,7 @@ export function cycleDataLines(signalMeta: Record<string, unknown> | null | unde
     ...notLoadedLines(dataMeta),
     backoffLine(dataMeta.provider_backoff),
     fundamentalsLine(dataMeta),
+    auditLine(dataMeta),
     ...staleLines(signalMeta),
   ].filter((line): line is string => line !== '')
 }

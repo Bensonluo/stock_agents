@@ -63,7 +63,7 @@ def zero_signal(
 def tradable_candidates(panel: MarketPanel) -> list[str]:
     """Return symbols tradable and not locked limit-up on the latest bar of ``panel``."""
     tradable = panel.tradable_mask().iloc[-1]
-    limit_up = panel.limit_up_mask().iloc[-1]
+    limit_up = panel.limit_up_mask(last_bar=True).iloc[-1]
     eligible = tradable & (~limit_up)
     return [str(sym) for sym in panel.symbols if bool(eligible.get(sym, False))]
 

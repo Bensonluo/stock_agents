@@ -18,6 +18,7 @@ the module so that this file stays ASCII.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -26,6 +27,7 @@ import pandas as pd
 import pytest
 
 from app.config import get_settings
+from app.quant.data import universe as universe_module
 from app.quant.data.store import MarketDataStore
 from app.quant.data.universe import (
     INDEX_UNIVERSES,
@@ -48,6 +50,8 @@ from app.quant.data.universe import (
 from app.tools.data.provider_health import provider_health_snapshot, reset_provider_health
 
 _NOW = datetime(2026, 12, 5, 2, 0, tzinfo=UTC)
+# Read before the no-pause fixture replaces it for a test.
+_RETRY_PAUSE = universe_module.SECTOR_RETRY_PAUSE
 _AS_OF = "2026-12-04"
 _ALL_INDUSTRIES = list(SW_LEVEL1_NAMES)
 
@@ -73,6 +77,8 @@ class _Sources:
         self.members_fail = False
         self.members_error: Exception | None = None
         self.sectors_fail: set[str] = set()
+        self.sectors_fail_once: set[str] = set()
+        self.sectors_asked_twice: set[str] = set()
         self.member_frame = _member_frame
 
     def fetch_members(self, index_code: str) -> pd.DataFrame:
@@ -85,6 +91,9 @@ class _Sources:
 
     def fetch_sector(self, index_code: str) -> pd.DataFrame:
         self.sector_calls.append(index_code)
+        if index_code in self.sectors_fail_once and index_code not in self.sectors_asked_twice:
+            self.sectors_asked_twice.add(index_code)
+            raise ConnectionError("the industry index did not answer")
         if index_code in self.sectors_fail:
             raise ConnectionError("the industry index did not answer")
         return pd.DataFrame({SECTOR_MEMBER_COLUMN: self.sectors.get(index_code, [])})
@@ -121,6 +130,13 @@ def _provider_on(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(get_settings(), "akshare_enabled", True)
     yield
     reset_provider_health()
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_pause(monkeypatch: pytest.MonkeyPatch):
+    """A silent industry's second ask follows at once; one test puts the pause back."""
+    monkeypatch.setattr(universe_module, "SECTOR_RETRY_PAUSE", 0)
+    yield
 
 
 def _health(name: str) -> dict:
@@ -596,3 +612,167 @@ async def test_an_unknown_index_universe_names_what_is_available() -> None:
         await resolve_index_membership("cn_csi300_leaders", store=None)
 
     assert "cn_csi1000_index" in str(raised.value)
+
+
+class TestWhyNoSectorMap:
+    """A load that ends without a sector map says what the scheme's download looked like."""
+
+    @pytest.mark.asyncio
+    async def test_every_industry_raising_is_stated(self) -> None:
+        sources = _Sources({"000300": ["600036"]})
+        sources.sectors_fail = set(_ALL_INDUSTRIES)
+
+        membership = await _resolve(sources, None, _Clock(_NOW))
+
+        assert membership.sector_source is None
+        reason = (
+            "the Shenwan level-1 sector map could not be loaded "
+            "(only 0 of 31 industries answered (31 raised, 0 came back empty)) and no copy is stored"
+        )
+        assert membership.sector_missing_reason == reason
+        assert membership.as_meta()["sector_missing_reason"] == reason
+
+    @pytest.mark.asyncio
+    async def test_raising_and_empty_are_counted_apart(self) -> None:
+        answering = _ALL_INDUSTRIES[:20]
+        sources = _Sources(
+            {"000300": ["600036"]},
+            {code: [f"00{code[-4:]}"] for code in answering},
+        )
+        sources.sectors_fail = set(_ALL_INDUSTRIES[20:29])
+
+        membership = await _resolve(sources, None, _Clock(_NOW))
+
+        assert membership.sector_missing_reason == (
+            "the Shenwan level-1 sector map could not be loaded "
+            "(only 20 of 31 industries answered (9 raised, 2 came back empty)) and no copy is stored"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_complete_scheme_leaves_the_reason_empty(self, tmp_path: Path) -> None:
+        sources = _Sources({"000300": ["600036"]}, _sectors_with({"801780": ["600036"]}))
+
+        membership = await _resolve(sources, MarketDataStore(tmp_path / "market.db"), _Clock(_NOW))
+
+        assert membership.sector_source == SECTOR_SCHEME
+        assert membership.sector_missing_reason is None
+        assert membership.as_meta()["sector_missing_reason"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_stored_map_served_stale_leaves_the_reason_empty(self, tmp_path: Path) -> None:
+        store = MarketDataStore(tmp_path / "market.db")
+        clock = _Clock(_NOW)
+        sources = _Sources({"000300": ["600036"]}, _sectors_with({"801780": ["600036"]}))
+        await _resolve(sources, store, clock)
+        clock.advance(hours=SECTORS_TTL.total_seconds() / 3600 + 1)
+        sources.sectors_fail = set(_ALL_INDUSTRIES)
+
+        membership = await _resolve(sources, store, clock)
+
+        assert membership.sector_missing_reason is None
+
+
+class TestAskingSilentIndustriesOnceMore:
+    """An industry that did not answer is asked one more time; a load loses its sector map only
+    when the failures outlast that. Measured 2026-12-19: a download that had answered 5 of 31 and
+    3 of 31 earlier answered 31 of 31 two seconds later, so a failure is often gone by the retry."""
+
+    def _transient(self) -> _Sources:
+        sources = _Sources({"000300": ["600036"]}, _sectors_with({"801780": ["600036"]}))
+        sources.sectors_fail_once = set(_ALL_INDUSTRIES[:26])
+        return sources
+
+    @pytest.mark.asyncio
+    async def test_a_failure_gone_by_the_second_ask_costs_no_map(self, tmp_path: Path) -> None:
+        sources = self._transient()
+
+        membership = await _resolve(sources, MarketDataStore(tmp_path / "market.db"), _Clock(_NOW))
+
+        assert membership.sector_source == SECTOR_SCHEME
+        assert membership.industries_answered == 31
+        assert membership.sector_missing_reason is None
+        asked = {code: sources.sector_calls.count(code) for code in _ALL_INDUSTRIES}
+        assert asked[_ALL_INDUSTRIES[0]] == 2
+        assert asked[_ALL_INDUSTRIES[30]] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failure_that_stays_is_counted_after_the_second_ask(
+        self, tmp_path: Path
+    ) -> None:
+        sources = self._transient()
+        sources.sectors_fail = {_ALL_INDUSTRIES[0]}
+
+        membership = await _resolve(sources, MarketDataStore(tmp_path / "market.db"), _Clock(_NOW))
+
+        assert membership.industries_answered == 30
+        assert membership.sector_missing_reason is None
+        assert sources.sector_calls.count(_ALL_INDUSTRIES[0]) == 2
+
+    @pytest.mark.asyncio
+    async def test_a_map_the_scheme_refuses_is_still_refused(self) -> None:
+        sources = _Sources({"000300": ["600036"]})
+        sources.sectors_fail = set(_ALL_INDUSTRIES)
+
+        membership = await _resolve(sources, None, _Clock(_NOW))
+
+        assert membership.sector_source is None
+        assert membership.sector_missing_reason == (
+            "the Shenwan level-1 sector map could not be loaded "
+            "(only 0 of 31 industries answered (31 raised, 0 came back empty)) and no copy is stored"
+        )
+        assert len(sources.sector_calls) == 62
+
+    @pytest.mark.asyncio
+    async def test_a_scheme_that_answers_is_not_asked_again(self, tmp_path: Path) -> None:
+        sources = _Sources({"000300": ["600036"]}, _sectors_with({"801780": ["600036"]}))
+
+        await _resolve(sources, MarketDataStore(tmp_path / "market.db"), _Clock(_NOW))
+
+        assert len(sources.sector_calls) == 31
+        assert len(set(sources.sector_calls)) == 31
+
+    @pytest.mark.asyncio
+    async def test_the_second_ask_waits_first(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        sleeps: list[float] = []
+        real_sleep = asyncio.sleep
+
+        async def spy(seconds: float) -> None:
+            sleeps.append(seconds)
+            await real_sleep(0)
+
+        monkeypatch.setattr(universe_module, "SECTOR_RETRY_PAUSE", 2.5)
+        monkeypatch.setattr(universe_module.asyncio, "sleep", spy)
+
+        await _resolve(self._transient(), MarketDataStore(tmp_path / "market.db"), _Clock(_NOW))
+
+        assert sleeps == [2.5]
+
+    @pytest.mark.asyncio
+    async def test_the_pause_is_a_pause_and_not_a_wait(self) -> None:
+        assert 0 < _RETRY_PAUSE <= 5
+
+    def test_the_log_names_a_bounded_number_of_kinds(self) -> None:
+        whys = ["TimeoutError"] * 3 + ["ConnectionError"] * 5 + ["empty"] * 2 + ["KeyError"] * 1
+
+        assert universe_module._count_by_why(whys) == (
+            "ConnectionError x5, TimeoutError x3, empty x2"
+        )
+        assert universe_module._count_by_why(["empty", "empty"]) == "empty x2"
+        assert universe_module._count_by_why([]) == ""
+
+    @pytest.mark.asyncio
+    async def test_the_log_names_what_the_silent_industries_did(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        sources = self._transient()
+        sources.sectors_fail = {_ALL_INDUSTRIES[0]}
+        with caplog.at_level(logging.WARNING, logger="app.quant.data.universe"):
+            await _resolve(sources, MarketDataStore(tmp_path / "market.db"), _Clock(_NOW))
+
+        still_silent = [
+            record for record in caplog.records if "after one more ask" in record.message
+        ]
+        assert len(still_silent) == 1
+        assert "1 still silent (ConnectionError x1)" in still_silent[0].message

@@ -16,9 +16,15 @@ from app.tools.data.fetcher_common import (
     _period_to_days,
 )
 from app.tools.data.js_engine import run_with_js_engine
+from app.tools.data.provider_backoff import (
+    SYMBOL_FAILURE,
+    note_provider_failure,
+    note_provider_result,
+)
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
+_SINA_LEG = "sina-us-hist"
 
 
 async def _sina_us_hist(symbol: str, period: str = DEFAULT_HISTORY_PERIOD) -> dict[str, Any] | None:
@@ -30,6 +36,11 @@ async def _sina_us_hist(symbol: str, period: str = DEFAULT_HISTORY_PERIOD) -> di
     from that host, while Sina serves the full adjusted daily history for a
     plain ticker (no market-prefix code mapping needed). Sina takes no date
     arguments, so the requested period window is sliced locally.
+
+    This is the one place the leg's outcome is seen, so it reports it to the
+    provider back-off: a raised call is classified, a frame is a success, and
+    anything else is an answer without the symbol. The callers ask the
+    back-off before they get here.
     """
 
     def _fetch():
@@ -54,10 +65,13 @@ async def _sina_us_hist(symbol: str, period: str = DEFAULT_HISTORY_PERIOD) -> di
     try:
         result = await asyncio.to_thread(_fetch)
     except Exception as e:
-        logger.warning(f"[sina-us-hist] failed for {symbol}: {e}")
+        note_provider_failure(_SINA_LEG, e)
+        logger.warning(f"[{_SINA_LEG}] failed for {symbol}: {e}")
         return None
     if result and result.get("dates"):
+        note_provider_result(_SINA_LEG, "ok")
         return result
+    note_provider_result(_SINA_LEG, SYMBOL_FAILURE)  # an answer without the symbol
     return None
 
 
@@ -71,7 +85,11 @@ _YAHOO_HEADERS = {
 
 
 async def _yahoo_api_fetch(symbol: str) -> dict[str, Any] | None:
-    """Fetch via direct Yahoo Finance v8 API."""
+    """Fetch via direct Yahoo Finance v8 API.
+
+    Reads the chart endpoint the history chain's ``yahoo-api-hist`` leg reads, so a failure
+    is raised for the snapshot chain to put on that leg, as the other snapshot providers do.
+    """
     yahoo_symbol = _convert_to_yahoo_symbol(symbol)
 
     try:
@@ -131,7 +149,10 @@ async def _yahoo_api_fetch(symbol: str) -> dict[str, Any] | None:
             return {"market_data": market_data, "financial_data": {"metrics": {}}, "news_data": []}
 
     except Exception as e:
+        # Raised, not returned as None: the chain reads None as an answer without the
+        # symbol, which would count as the provider answering and reopen a paused leg.
         logger.warning(f"[yahoo-api] failed for {symbol}: {e}")
+        raise
 
     return None
 

@@ -7,7 +7,7 @@ Keeps FastAPI route handlers thin and enforces strict RFC-8259 JSON sanitization
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, is_dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -109,7 +109,7 @@ WALKFORWARD_COMPOSITES: dict[str, tuple[tuple[str, ...], AllocationMethod]] = {
 def strategies_require_fundamentals(strategy_ids: Sequence[str]) -> bool:
     """Return True when any requested strategy or composite candidate requires PIT fundamentals."""
     for raw in strategy_ids:
-        key = raw.strip().lower()
+        key, _ = split_candidate_key(raw)
         if key in STRATEGY_CATALOG:
             if bool(STRATEGY_CATALOG[key].get("requires_fundamentals", False)):
                 return True
@@ -215,8 +215,18 @@ def get_quant_catalog() -> dict[str, Any]:
     }
 
 
-def build_strategy(strategy_id: str) -> Strategy:
-    """Instantiate one of the built-in low-frequency strategies by catalog key."""
+def build_strategy(strategy_id: str, *, selection_buffer: float = 0.0) -> Strategy:
+    """Instantiate one of the built-in low-frequency strategies by catalog key.
+
+    ``selection_buffer`` is read by the cross-sectional strategies only: a name a
+    sleeve holds stays while it ranks within ``k * (1 + buffer)``. Zero is the plain
+    top-k a run had before the buffer was taken.
+    """
+    return _with_buffer(_build_strategy(strategy_id), selection_buffer)
+
+
+def _build_strategy(strategy_id: str) -> Strategy:
+    """Instantiate one catalog strategy at its own parameters."""
     key = strategy_id.strip().lower()
     if key == "cross_sectional":
         return CrossSectionalFactorStrategy(name="cross_sectional")
@@ -285,6 +295,12 @@ def build_strategy(strategy_id: str) -> Strategy:
     raise ValueError(f"Unknown strategy {strategy_id!r}. Available: {sorted(STRATEGY_CATALOG)}")
 
 
+def _with_buffer(strategy: Strategy, selection_buffer: float) -> Strategy:
+    if isinstance(strategy, CrossSectionalFactorStrategy):
+        return replace(strategy, selection_buffer=selection_buffer)
+    return strategy
+
+
 def build_allocator(
     strategy_ids: Sequence[str],
     *,
@@ -293,12 +309,13 @@ def build_allocator(
     target_vol: float | None = 0.12,
     max_single_weight: float = 0.25,
     max_sector_weight: float | None = 0.40,
+    selection_buffer: float = 0.0,
 ) -> MultiStrategyAllocator:
     """Build a ``MultiStrategyAllocator`` from catalog strategy IDs."""
     deduped = list(dict.fromkeys(s.strip().lower() for s in strategy_ids if s.strip()))
     if not deduped:
         raise ValueError("At least one strategy must be selected")
-    strategies = [build_strategy(sid) for sid in deduped]
+    strategies = [_with_buffer(build_strategy(sid), selection_buffer) for sid in deduped]
     return MultiStrategyAllocator(
         strategies=strategies,
         method=allocation_method,
@@ -397,8 +414,12 @@ def run_backtest_on_panel(
     min_trade_notional: float = 0.0,
     cash_buffer_pct: float = 0.0,
     fit_target_to_capital: bool = False,
+    selection_buffer: float = 0.0,
 ) -> dict[str, Any]:
     """Run causal multi-strategy backtest and format a bounded JSON response.
+
+    ``selection_buffer`` widens the rank band a cross-sectional sleeve keeps a
+    held name in (0 is the plain top-k); the response states it when it is on.
 
     ``min_trade_notional`` and ``cash_buffer_pct`` are the two order rules a
     paper account trades under. Both default to off: a request that does not
@@ -415,6 +436,7 @@ def run_backtest_on_panel(
         target_vol=target_vol,
         max_single_weight=max_single_weight,
         max_sector_weight=max_sector_weight,
+        selection_buffer=selection_buffer,
     )
     bt_cfg = PortfolioBacktestConfig(
         initial_cash=initial_cash,
@@ -470,19 +492,24 @@ def run_backtest_on_panel(
                 entry[str(col)] = round(float(row[col]), 6)
             sleeve_weight_points.append(entry)
 
-    neutralizing = [
-        s
-        for s in allocator.strategies
-        if isinstance(s, CrossSectionalFactorStrategy) and s.neutralize_sector
+    cross_sectional_sleeves = [
+        s for s in allocator.strategies if isinstance(s, CrossSectionalFactorStrategy)
     ]
+    neutralizing = [s for s in cross_sectional_sleeves if s.neutralize_sector]
     sector_summary = (
         _sector_neutralization_summary(panel, min_group_size=neutralizing[0].min_group_size)
         if neutralizing
         else None
     )
 
+    buffered = [s.name for s in allocator.strategies if getattr(s, "selection_buffer", 0.0) > 0]
     return sanitize_json(
         {
+            **(
+                {"selection_buffer": {"buffer": selection_buffer, "strategies": buffered}}
+                if buffered
+                else {}
+            ),
             "equity_curve": equity_points,
             "metrics": res.metrics,
             "cost_attribution": res.cost_attribution,
@@ -501,15 +528,46 @@ def run_backtest_on_panel(
     )
 
 
+BUFFER_SUFFIX = "@buffer="
+
+
+def split_candidate_key(raw: str) -> tuple[str, float | None]:
+    """A walk-forward candidate key and the selection buffer it names, if any.
+
+    ``cross_sectional@buffer=0.5`` is the catalog strategy built with a buffer of
+    0.5; a key without the suffix is the strategy at its own parameters. A suffix
+    that is not a buffer within 0 and 1 is refused.
+    """
+    clean = raw.strip().lower()
+    if BUFFER_SUFFIX not in clean:
+        if "@" in clean:
+            raise ValueError(
+                f"Candidate {raw!r} names a parameter the walk-forward does not take; "
+                f"only '{BUFFER_SUFFIX}<share>' is read"
+            )
+        return clean, None
+    base, _, value = clean.partition(BUFFER_SUFFIX)
+    buffer: float | None = None
+    try:
+        buffer = float(value)
+    except ValueError:
+        buffer = None
+    if buffer is None or not (0.0 <= buffer <= 1.0):
+        raise ValueError(f"Candidate {raw!r} names a selection_buffer that is not within 0 and 1")
+    return base.strip(), buffer
+
+
 def _candidate_factory(key: str) -> CandidateFactory:
-    clean = key.strip().lower()
-    composite = WALKFORWARD_COMPOSITES.get(clean)
+    base, buffer = split_candidate_key(key)
+    composite = WALKFORWARD_COMPOSITES.get(base)
     if composite is not None:
         member_ids, alloc_method = composite
-        return lambda m=member_ids, a=alloc_method: build_allocator(m, allocation_method=a)
+        return lambda m=member_ids, a=alloc_method, b=buffer: build_allocator(
+            m, allocation_method=a, selection_buffer=b or 0.0
+        )
 
     def _make() -> Strategy:
-        return build_strategy(clean)
+        return build_strategy(base, selection_buffer=buffer or 0.0)
 
     # Validate eagerly so invalid keys raise clear ValueError before running splits
     _make()
