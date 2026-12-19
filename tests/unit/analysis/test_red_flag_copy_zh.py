@@ -52,3 +52,52 @@ def test_detail_reads_in_chinese_and_makes_no_absolute_claim() -> None:
     for flag in flags:
         assert flag["detail"].endswith("。")
         assert not any(word in flag["detail"].lower() for word in BANNED)
+
+
+def test_operating_revenue_row_is_read_as_revenue() -> None:
+    """yfinance labels the top line ``Operating Revenue`` on current frames."""
+    from datetime import UTC, datetime
+
+    from app.analysis.fundamental import financial_quality
+
+    dates = ["2024-09-30", "2025-09-30"]
+    block = {
+        "income_statement": {"dates": dates, "data": {"Operating Revenue": [390.0, 400.0]}},
+        "cash_flow": {"dates": dates, "data": {"Operating Cash Flow": [110.0, 120.0]}},
+    }
+
+    quality = financial_quality(
+        block, symbol="TEST", as_of=datetime(2025, 12, 1, tzinfo=UTC), source="s"
+    )
+
+    assert quality["status"] == "available"
+    assert quality["revenue_trend"]["cagr"] is not None
+    assert "revenue_cagr" in {record["name"] for record in quality["evidence"]}
+
+
+def test_a_period_without_a_value_is_left_out_of_the_trend() -> None:
+    """yfinance frames end in a column whose cells are still empty."""
+    from datetime import UTC, datetime
+
+    from app.analysis.fundamental import financial_quality
+
+    dates = ["2025-09-30", "2024-09-30", "2023-09-30"]
+    block = {
+        "income_statement": {
+            "dates": dates,
+            "data": {"Operating Revenue": [400.0, 390.0, float("nan")]},
+        },
+        "cash_flow": {
+            "dates": dates,
+            "data": {"Operating Cash Flow": [120.0, 110.0, float("nan")]},
+        },
+    }
+
+    quality = financial_quality(
+        block, symbol="TEST", as_of=datetime(2025, 12, 1, tzinfo=UTC), source="s"
+    )
+
+    trend = quality["revenue_trend"]
+    assert trend["periods"] == ["2024-09-30", "2025-09-30"]
+    assert trend["cagr"] == 0.0256
+    assert all(row["growth"] is not None for row in trend["yoy_growth"])

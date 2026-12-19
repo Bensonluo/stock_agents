@@ -8,6 +8,7 @@ the numbers show and flags what contradicts them.
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from typing import Any
 
@@ -22,7 +23,9 @@ MARGIN_EROSION_PP = 5.0
 CFO_NI_FLAG = 0.8
 
 # yfinance statement row names (with common aliases).
-_REVENUE_ROWS = ("Total Revenue", "Revenues")
+# yfinance labels the top line "Total Revenue" on older frames and
+# "Operating Revenue" on current ones.
+_REVENUE_ROWS = ("Total Revenue", "Revenues", "Operating Revenue")
 _GROSS_PROFIT_ROWS = ("Gross Profit",)
 _NET_INCOME_ROWS = ("Net Income", "Net Income Common Stockholders")
 _CFO_ROWS = ("Operating Cash Flow", "Total Cash From Operating Activities")
@@ -111,10 +114,12 @@ def _series(statement: Any, row_names: tuple[str, ...]) -> list[tuple[str, float
     for name in row_names:
         values = data.get(name)
         if isinstance(values, list) and dates and len(values) == len(dates):
+            # A cell without a number (an empty tail column) is no
+            # observation: it takes no period, so it cannot open the trend.
             pairs = [
                 (str(period), float(value))
                 for period, value in zip(dates, values, strict=True)
-                if value is not None
+                if isinstance(value, int | float) and math.isfinite(value)
             ]
             if pairs:
                 # yfinance statement columns run newest -> oldest.

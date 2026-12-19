@@ -206,6 +206,7 @@ class ReportService:
             "financial_data": data.get("financial_data") or {},
             "technical_analysis": data.get("technical_analysis") or {},
             "fundamental_analysis": fundamental,
+            "evidence_records": data.get("evidence_records") or {},
             "sentiment_flat": sentiment,
             "overall_sentiment": overall_sentiment,
             "risk_flat": risk,
@@ -564,12 +565,14 @@ class ReportService:
         index: dict[str, Any] = {}
         for symbol in c["symbols"]:
             analysis = c["technical_analysis"].get(symbol) or {}
-            records = list(analysis.get("evidence") or [])
+            # Records the ReAct executor kept out of the tool outputs.
+            records = list(c["evidence_records"].get(symbol) or [])
+            records += list(analysis.get("evidence") or [])
             records += list((analysis.get("weekly_sma") or {}).get("evidence") or [])
-            records += list(
-                ((c["fundamental_analysis"].get(symbol) or {}).get("quality") or {}).get("evidence")
-                or []
-            )
+            fundamental = c["fundamental_analysis"].get(symbol) or {}
+            records += list((fundamental.get("quality") or {}).get("evidence") or [])
+            # One record per metric the fundamental scores read.
+            records += list(fundamental.get("score_evidence") or [])
             records += list(
                 (
                     (c["fundamental_analysis"].get(symbol) or {}).get("valuation_scenarios") or {}

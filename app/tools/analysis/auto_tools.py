@@ -11,6 +11,7 @@ from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
 from app.analysis.fundamental import financial_quality
+from app.analysis.fundamental.scoring import cutoff_as, score_evidence
 from app.analysis.sentiment import (
     calculate_overall as _calculate_overall,
 )
@@ -20,7 +21,7 @@ from app.analysis.sentiment import (
 from app.analysis.sentiment import (
     score_news,
 )
-from app.analysis.technical import weekly_sma_summary
+from app.analysis.technical import analyze_daily, weekly_sma_summary
 from app.analysis.valuation import scenario_valuation
 from app.config import get_settings
 from app.tools.analysis.fundamental import (
@@ -31,13 +32,7 @@ from app.tools.analysis.fundamental import (
     _calculate_overall_score,
     _recommendation,
 )
-from app.tools.analysis.technical import (
-    _calculate_indicators,
-    _calculate_sentiment,
-    _find_support_resistance,
-    _generate_signals,
-    _to_dataframe,
-)
+from app.tools.analysis.technical import _to_dataframe
 from app.tools.data.consensus import fetch_cn_consensus, fetch_us_consensus
 from app.tools.data.fetcher import (
     BENCHMARK_TICKERS,
@@ -58,6 +53,8 @@ from app.tools.data.option_signals import (
     fetch_sse_option_snapshot,
 )
 from app.tools.data.qvix_store import get_qvix_store
+from app.tools.data.statements import fetch_statements
+from app.tools.evidence_channel import EVIDENCE_KEY
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -286,6 +283,22 @@ async def _fetch_and_split(symbol: str) -> dict[str, Any] | None:
     }
 
 
+async def attach_statements(symbol: str, financial: dict[str, Any]) -> dict[str, Any]:
+    """Add the three statements to a financial block that carries none.
+
+    The statement-quality engine reads them; a block that already has them
+    is returned as it is, and a failed download changes nothing. Only the
+    tool that reads them calls this: the fetch seam serves five tools, and
+    each of them downloading the statements would ask Yahoo five times over.
+    """
+    if not isinstance(financial, dict) or "income_statement" in financial:
+        return financial
+    block = await asyncio.to_thread(fetch_statements, symbol)
+    if not block:
+        return financial
+    return {**financial, **block}
+
+
 async def _fetch_option_snapshot() -> dict[str, Any] | None:
     """SSE option snapshot + QVIX context merged (data_agent._fetch_option_snapshot twin).
 
@@ -305,13 +318,30 @@ async def _fetch_option_snapshot() -> dict[str, Any] | None:
     return merged
 
 
+def _to_side_channel(result: dict[str, Any]) -> dict[str, Any]:
+    """Move a result's ``evidence`` list to the side-channel key, when it has one."""
+    evidence = result.get("evidence")
+    if isinstance(evidence, list) and evidence:
+        return {key: value for key, value in result.items() if key != "evidence"} | {
+            EVIDENCE_KEY: evidence
+        }
+    return {key: value for key, value in result.items() if key != "evidence"}
+
+
 def _weekly_sma(symbol: str, hist: dict[str, Any]) -> dict[str, Any]:
-    """Weekly SMA trend features; evidence list is dropped to save LLM tokens."""
+    """Weekly SMA trend features; the evidence rides the side channel.
+
+    ``_evidence`` is lifted out of the tool output by the ReAct executor
+    before the model reads it, so it costs no tokens.
+    """
     try:
-        return weekly_sma_summary(hist, symbol=symbol, include_evidence=False)
+        summary = weekly_sma_summary(
+            hist, symbol=symbol, source="market_data_history", include_evidence=True
+        )
     except Exception as e:
         logger.warning(f"[auto_tools] weekly SMA summary failed for {symbol}: {e}")
         return {"status": "error", "reason": str(e)}
+    return _to_side_channel(summary)
 
 
 class AnalyzeTechnicalSimpleInput(BaseModel):
@@ -340,21 +370,15 @@ async def analyze_technical(symbol: str) -> dict[str, Any]:
         if df.empty or len(df) < 20:
             return {"error": f"Insufficient data points for {symbol} ({len(df)} rows)"}
 
-        indicators = _calculate_indicators(df)
-        signals = _generate_signals(df, indicators)
-        support, resistance = _find_support_resistance(df)
-        sentiment = _calculate_sentiment(signals, indicators)
-
-        return {
-            "symbol": symbol,
-            "current_price": market.get("current_price"),
-            "indicators": indicators,
-            "signals": signals,
-            "support": support,
-            "resistance": resistance,
-            "sentiment": sentiment,
-            "weekly_sma": _weekly_sma(symbol, hist),
-        }
+        # The pipeline's own daily engine, so both paths state the same
+        # numbers with the same evidence; the evidence rides the side channel.
+        daily = analyze_daily(
+            hist,
+            symbol=symbol,
+            current_price=market.get("current_price"),
+            source="market_data_history",
+        )
+        return _to_side_channel({**daily, "weekly_sma": _weekly_sma(symbol, hist)})
     except Exception as e:
         logger.error(f"Technical analysis failed for {symbol}: {e}")
         return {"error": f"Technical analysis failed: {e}"}
@@ -379,22 +403,39 @@ async def analyze_fundamental(symbol: str) -> dict[str, Any]:
     mkt = data["market_data"].get(symbol, {})
     metrics = financial.get("metrics", {})
 
+    # The statement-quality view reads the three statements, which the
+    # snapshot's metrics-only block does not carry.
+    financial = await attach_statements(symbol, financial)
+
     profitability = _analyze_profitability(metrics)
     valuation = _analyze_valuation(metrics, mkt)
     health = _analyze_financial_health(metrics)
     growth = _analyze_growth(financial)
     overall = _calculate_overall_score(profitability, valuation, health, growth)
-
-    return {
-        "symbol": symbol,
+    components = {
         "profitability": profitability,
         "valuation": valuation,
         "financial_health": health,
         "growth": growth,
-        "overall_score": overall,
-        "recommendation": _recommendation(overall["score"]),
-        "quality": _financial_quality_view(symbol, financial),
     }
+
+    quality_view = _financial_quality_view(symbol, financial)
+    # The records ride the top-level side-channel key once; a nested copy
+    # would be lifted too and listed twice.
+    quality = {key: value for key, value in quality_view.items() if key != "_evidence"}
+    return _to_side_channel(
+        {
+            **components,
+            "symbol": symbol,
+            "overall_score": overall,
+            "recommendation": _recommendation(overall["score"]),
+            "quality": quality,
+            "_evidence": [
+                *score_evidence(symbol, metrics, components, cutoff_as(mkt)),
+                *(quality_view.get("_evidence") or []),
+            ],
+        }
+    )
 
 
 class AnalyzeValuationSimpleInput(BaseModel):
@@ -426,9 +467,9 @@ async def analyze_valuation(symbol: str) -> dict[str, Any]:
         revenue_growth=metrics.get("revenue_growth"),
         source="financial_metrics",
     )
-    # Evidence trail stays server-side; the LLM needs scenarios + assumptions.
-    result.pop("evidence", None)
-    return result
+    # Evidence trail rides the side channel; the LLM needs scenarios +
+    # assumptions.
+    return _to_side_channel(result)
 
 
 def _financial_quality_view(symbol: str, financial: dict[str, Any]) -> dict[str, Any]:
@@ -449,6 +490,7 @@ def _financial_quality_view(symbol: str, financial: dict[str, Any]) -> dict[str,
         ),
         "cash_quality": quality.get("cash_quality"),
         "red_flags": quality.get("red_flags", []),
+        "_evidence": quality.get("evidence", []),
     }
 
 

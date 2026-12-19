@@ -20,6 +20,7 @@ from app.react_agent.state import ReActState, create_initial_react_state, merge_
 from app.research import synthesize
 from app.services.report_service import derive_recommendation
 from app.tools import get_all_tools, get_tool, register_all_tools
+from app.tools.evidence_channel import add_records, take_evidence
 from app.utils.llm_json import extract_json
 from app.utils.logging import get_logger
 
@@ -181,6 +182,17 @@ async def tool_execute_node(state: ReActState) -> dict[str, Any]:
             )
             continue
 
+        kept: list = []
+        if isinstance(result, dict) and tool_name != "generate_report":
+            # The evidence a tool computed stays server-side: the model reads
+            # the result without it, the report's drawer lists it.
+            result, kept = take_evidence(result)
+            symbol = result.get("symbol")
+            if kept and isinstance(symbol, str):
+                add_records(
+                    accumulated_tool_results.setdefault("evidence_records", {}), symbol, kept
+                )
+
         tool_result_messages.append(
             ToolMessage(content=str(result), tool_call_id=tool_id, name=tool_name)
         )
@@ -265,6 +277,13 @@ def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
                 all_news.extend(r.get("news_data") or [])
         if all_news:
             data["news_data"] = all_news
+
+    # Evidence the executor lifted out of the tool outputs (server-side).
+    kept_evidence = {
+        sym: list(rows) for sym, rows in (tr.get("evidence_records") or {}).items() if rows
+    }
+    if kept_evidence:
+        data["evidence_records"] = kept_evidence
 
     # analyze_technical / fundamental / valuation / assess_risk: result has
     # "symbol" key, already indexed

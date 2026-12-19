@@ -10,9 +10,11 @@ growth component always worked this way; the other three now match).
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from app.analysis.fundamental.trends import trend_annotation
+from app.analysis.technical.engine import make_evidence
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -44,6 +46,93 @@ _HEALTH_SPECS: tuple[_Spec, ...] = (
 )
 
 
+# Growth's bands: (key-less) max points, direction and tiers; its metric keys.
+_GROWTH_SPEC: tuple[int, str, tuple[tuple[float, int], ...]] = (
+    50,
+    "at_least",
+    ((0.20, 50), (0.10, 40), (0.05, 30), (0.0, 20), (-0.10, 10)),
+)
+_GROWTH_KEYS = ("revenue_growth", "earnings_growth")
+_UNIT = {"pe_ratio": "multiple", "pb_ratio": "multiple", "ps_ratio": "multiple"}
+
+
+def score_evidence(
+    symbol: str,
+    metrics: dict,
+    components: dict[str, dict],
+    cutoff: datetime,
+) -> list[dict[str, Any]]:
+    """One record per metric a component read: its value and the band it earned."""
+    read: list[tuple[str, str, int, str, tuple[tuple[float, int], ...]]] = []
+    groups = (
+        ("profitability", _PROFITABILITY_SPECS),
+        ("valuation", _VALUATION_SPECS),
+        ("financial_health", _HEALTH_SPECS),
+    )
+    for component, specs in groups:
+        for key, max_points, direction, tiers in specs:
+            if key in components[component].get("details", {}):
+                read.append((component, key, max_points, direction, tiers))
+    growth = components["growth"]
+    if growth.get("status") == "available":
+        max_points, direction, tiers = _GROWTH_SPEC
+        read.extend(
+            ("growth", key, max_points, direction, tiers)
+            for key in _GROWTH_KEYS
+            if key in growth["details"]
+        )
+    return [_record(symbol, metrics[spec[1]], *spec, cutoff) for spec in read]
+
+
+def _record(
+    symbol: str,
+    value: float,
+    component: str,
+    key: str,
+    max_points: int,
+    direction: str,
+    tiers: tuple[tuple[float, int], ...],
+    cutoff: datetime,
+) -> dict[str, Any]:
+    points = _tier_points(value, direction, tiers)
+    sign = "<=" if direction.startswith("at_most") else ">="
+    band = next(
+        (
+            f"{sign} {format(threshold, 'g')} -> {tier_points} of {max_points} points"
+            for threshold, tier_points in tiers
+            if points == tier_points and _in_tier(value, threshold, sign)
+        ),
+        f"outside every band -> 0 of {max_points} points",
+    )
+    return make_evidence(
+        symbol=symbol,
+        name=key,
+        value=value,
+        unit=_UNIT.get(key, "ratio"),
+        cutoff=cutoff,
+        source="financial_metrics",
+        formula=f"{key} {format(value, 'g')} {band}",
+        params={"component": component, "points": points, "max_points": max_points},
+        domain="fundamental",
+    ).model_dump(mode="json")
+
+
+def _in_tier(value: float, threshold: float, sign: str) -> bool:
+    return value <= threshold if sign == "<=" else value >= threshold
+
+
+def cutoff_as(mkt: dict) -> datetime:
+    raw = mkt.get("as_of")
+    if isinstance(raw, str):
+        try:
+            return datetime.fromisoformat(raw)
+        except ValueError:
+            pass
+    elif isinstance(raw, datetime):
+        return raw
+    return datetime.now(UTC)
+
+
 def analyze_fundamental_scoring(
     financial_data: dict, market_data: dict | None = None
 ) -> dict[str, Any]:
@@ -60,14 +149,19 @@ def analyze_fundamental_scoring(
             health = _analyze_financial_health(metrics)
             growth = _analyze_growth(fin)
             overall = _calculate_overall_score(profitability, valuation, health, growth)
-            results[symbol] = {
-                "symbol": symbol,
+            components = {
                 "profitability": profitability,
                 "valuation": valuation,
                 "financial_health": health,
                 "growth": growth,
+            }
+            results[symbol] = {
+                "symbol": symbol,
+                **components,
                 "overall_score": overall,
                 "recommendation": _recommendation(overall["score"]),
+                # The metrics each score read, for the report's evidence drawer.
+                "score_evidence": score_evidence(symbol, metrics, components, cutoff_as(mkt)),
             }
             # Multi-period trend annotation (pure): reads the history the
             # data layer attached, changes no score above. Absent history →

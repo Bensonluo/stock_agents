@@ -64,6 +64,7 @@ from app.tools.data.option_signals import (  # noqa: E402
 )
 from app.tools.data.provider_health import record_provider_outcome  # noqa: E402
 from app.tools.data.qvix_store import get_qvix_store  # noqa: E402
+from app.tools.data.statements import statement_to_dict  # noqa: E402
 from app.tools.data.tencent_spot import tencent_cn_spot_table  # noqa: E402
 
 
@@ -969,17 +970,7 @@ class DataCollectionAgent(BaseAgent):
             dates (period end + reporting lag) so backtests cannot peek at
             statements before they were filed.
         """
-        if df is None or df.empty:
-            return {}
-
-        from app.backtest import stamp_visibility
-
-        return stamp_visibility(
-            {
-                "dates": [d.strftime("%Y-%m-%d") for d in df.columns],
-                "data": {row: df.loc[row].tolist() for row in df.index},
-            }
-        )
+        return statement_to_dict(df)
 
 
 class AkShareDataAgent(BaseAgent):
