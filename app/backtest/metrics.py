@@ -954,9 +954,15 @@ def _capture(strategy: np.ndarray, benchmark: np.ndarray) -> float | None:
     return round(float(np.sum(strategy)) / benchmark_return, 6)
 
 
+# A bar return is read to six decimals; two curves holding the same bar leave a
+# rounding difference far below this.
+_BATTING_TOLERANCE = 1e-9
+
+
 def _benchmark_relative(equity: pd.Series, benchmark_equity: pd.Series | None) -> dict[str, Any]:
-    """Beta, annualized alpha, up / down capture, tracking error and the
-    information ratio against a benchmark.
+    """Beta, annualized alpha, up / down capture and its ratio, the batting
+    average, the deepest fall of each curve over the shared bars, tracking error
+    and the information ratio against a benchmark.
 
     Tracking error is the standard deviation of the active return (the run's
     bar return less the benchmark's), annualized with the square root of the
@@ -979,6 +985,11 @@ def _benchmark_relative(equity: pd.Series, benchmark_equity: pd.Series | None) -
         "tracking_error": None,
         "information_ratio": None,
         "benchmark_correlation": None,
+        "capture_ratio": None,
+        "batting_average": None,
+        "benchmark_max_drawdown": None,
+        "drawdown_reduction": None,
+        "benchmark_r_squared": None,
     }
     if benchmark_equity is None:
         return reading
@@ -1000,6 +1011,9 @@ def _benchmark_relative(equity: pd.Series, benchmark_equity: pd.Series | None) -
             reading["benchmark_correlation"] = (
                 round(correlation, 6) if np.isfinite(correlation) else None
             )
+            reading["benchmark_r_squared"] = (
+                round(correlation * correlation, 6) if np.isfinite(correlation) else None
+            )
     active = strategy - benchmark
     tracking_error = float(np.std(active)) * np.sqrt(TRADING_DAYS_PER_YEAR)
     reading["tracking_error"] = round(tracking_error, 6)
@@ -1013,4 +1027,20 @@ def _benchmark_relative(equity: pd.Series, benchmark_equity: pd.Series | None) -
     down = benchmark < 0
     reading["upside_capture"] = _capture(strategy[up], benchmark[up])
     reading["downside_capture"] = _capture(strategy[down], benchmark[down])
+    # The upside over the downside, the way a capture report states the pair as
+    # one number: above 1 took more of the gains than the losses. A downside
+    # that rounds away has nothing to stand against.
+    upside, downside = reading["upside_capture"], reading["downside_capture"]
+    if upside is not None and downside is not None and abs(downside) > 1e-9:
+        reading["capture_ratio"] = round(float(upside) / float(downside), 6)
+    # The share of the shared bars on which the run made more than the
+    # benchmark; a bar that matched it counts as not beating it, the same bar
+    # returns read off two curves leaving a rounding difference well under it.
+    reading["batting_average"] = round(float(np.mean(active > _BATTING_TOLERANCE)), 6)
+    # The deepest fall of each curve over the shared bars, and how much less the
+    # run fell than its benchmark (negative when it fell further).
+    run_drawdown = _max_drawdown(shared.iloc[:, 0])
+    benchmark_drawdown = _max_drawdown(shared.iloc[:, 1])
+    reading["benchmark_max_drawdown"] = round(benchmark_drawdown, 6)
+    reading["drawdown_reduction"] = round(benchmark_drawdown - run_drawdown, 6)
     return reading

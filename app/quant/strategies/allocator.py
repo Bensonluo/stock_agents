@@ -108,6 +108,12 @@ class MultiStrategySchedule:
     latest_inactive_sleeves: dict[str, str] = field(default_factory=dict)
     # One row per rebalance date: the sleeves that named no target, and why
     inactive_history: list[dict[str, str]] = field(default_factory=list)
+    # One row per rebalance date: the share of the sleeve book the overlays left
+    # in the target (the book's gross after the overlays over its gross before)
+    overlay_scale_history: pd.Series | None = None
+    # One frame per rebalance date: what each sleeve asked for in each name,
+    # before the allocator's overlays
+    book_contrib_history: dict[pd.Timestamp, pd.DataFrame] | None = None
 
 
 @dataclass
@@ -372,6 +378,8 @@ def run_multi_strategy_schedule(
     sleeve_ret_mat = pd.DataFrame(0.0, index=all_dates, columns=strat_names, dtype=float)
     combined_rows: list[pd.Series] = []
     sleeve_w_rows: list[dict[str, float]] = []
+    scale_rows: list[float] = []
+    asked_rows: dict[pd.Timestamp, pd.DataFrame] = {}
     last_inactive_sleeves: dict[str, str] = {}
     inactive_history: list[dict[str, str]] = []
 
@@ -413,6 +421,13 @@ def run_multi_strategy_schedule(
             current_weights=prev_combined,
             sleeve_held=prev_targets,
         )
+        pre_overlay = getattr(res, "sleeve_contributions", None)
+        pre_gross = float(pre_overlay.to_numpy().sum()) if pre_overlay is not None else 0.0
+        if pre_overlay is not None:
+            asked_rows[dt] = pre_overlay.copy()
+        scale_rows.append(
+            float(res.combined_weights.sum()) / pre_gross if pre_gross > 1e-9 else np.nan
+        )
         combined_rows.append(res.combined_weights.reindex(symbols).fillna(0.0))
         sleeve_w_rows.append(res.sleeve_weights)
         raw_inactive = res.overlay_meta.get("inactive_sleeves")
@@ -453,4 +468,6 @@ def run_multi_strategy_schedule(
         sleeve_correlation=sleeve_corr,
         latest_inactive_sleeves=last_inactive_sleeves,
         inactive_history=inactive_history,
+        overlay_scale_history=pd.Series(scale_rows, index=dates, dtype=float),
+        book_contrib_history=asked_rows,
     )

@@ -129,6 +129,8 @@ const mockBacktestRes: QuantBacktestResponse = {
       depth: 0.0812,
       bars_to_trough: 21,
       bars_to_recover: 38,
+      sleeve_contributions: null,
+      sleeve_blend: null,
     },
     {
       peak_date: '2025-03-03',
@@ -137,6 +139,8 @@ const mockBacktestRes: QuantBacktestResponse = {
       depth: 0.035,
       bars_to_trough: 9,
       bars_to_recover: null,
+      sleeve_contributions: null,
+      sleeve_blend: null,
     },
   ],
   metrics: {
@@ -163,6 +167,12 @@ const mockBacktestRes: QuantBacktestResponse = {
     alpha_annualized: 0.031,
     upside_capture: 0.86,
     downside_capture: 0.62,
+    capture_ratio: 1.39,
+    batting_average: 0.52,
+    benchmark_correlation: 0.84,
+    benchmark_r_squared: 0.71,
+    benchmark_max_drawdown: 0.182,
+    drawdown_reduction: 0.034,
     rolling_windows_252: null,
     rolling_positive_share_252: null,
     annualized_volatility: 0.085,
@@ -262,6 +272,8 @@ const mockWalkForwardRes: WalkForwardResponse = {
       depth: 0.072,
       bars_to_trough: 58,
       bars_to_recover: null,
+      sleeve_contributions: null,
+      sleeve_blend: null,
     },
   ],
   oos_metrics: {
@@ -280,6 +292,12 @@ const mockWalkForwardRes: WalkForwardResponse = {
     alpha_annualized: 0.048,
     upside_capture: 0.58,
     downside_capture: 0.44,
+    capture_ratio: 1.32,
+    batting_average: 0.47,
+    benchmark_correlation: 0.79,
+    benchmark_r_squared: 0.62,
+    benchmark_max_drawdown: 0.205,
+    drawdown_reduction: -0.012,
   },
   configs_tested: 2,
   trial_sharpes: [1.45, 0.92],
@@ -796,22 +814,59 @@ describe('Quant Workbench panels', () => {
       'Alpha (Annual) 3.10%',
       'Upside Capture 0.86x',
       'Downside Capture 0.62x',
+      'Capture Ratio 1.39x',
+      'Batting Average 52.0%',
+      'Correlation 0.84',
+      'R² 0.71',
       'Tracking Error —',
       'Information Ratio —',
     ])
   })
 
   it('MultiStrategyPanel states no benchmark section when the run had no benchmark reading', async () => {
-    Object.assign(mockBacktestRes.metrics, { beta: null, alpha_annualized: null, upside_capture: null, downside_capture: null })
+    Object.assign(mockBacktestRes.metrics, { beta: null, alpha_annualized: null, upside_capture: null, downside_capture: null, capture_ratio: null, batting_average: null, benchmark_correlation: null, benchmark_r_squared: null, benchmark_max_drawdown: null, drawdown_reduction: null })
     render(<MultiStrategyPanel catalog={mockCatalog} />)
     fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
     await screen.findByText('Min Track Record', { exact: true })
 
     expect(screen.queryByRole('heading', { name: 'vs Benchmark' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Benchmark Fall & Windows' }),
+    ).not.toBeInTheDocument()
     // The curve still carries a benchmark path, so the beta chart says it is short.
     expect(screen.getByText('与基准共享的 bar 不足 126 根,不画滚动 beta')).toBeInTheDocument()
   })
 
+  const fallCards = (title: string) => {
+    const section = screen.getByRole('heading', { name: title }).parentElement as HTMLElement
+    return [...section.querySelectorAll('[data-metric-label]')].map(
+      (el) => `${el.textContent} ${el.nextElementSibling?.textContent}`,
+    )
+  }
+
+  it('MultiStrategyPanel states the fall against the benchmark in a group of its own', async () => {
+    render(<MultiStrategyPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /Run Portfolio Backtest/i }))
+    // Stated on their own: an earlier test may have taken the readings off the fixture.
+    Object.assign(mockBacktestRes.metrics, { benchmark_max_drawdown: 0.182, drawdown_reduction: 0.034 })
+    await screen.findByRole('heading', { name: 'Benchmark Fall & Windows' })
+
+    expect(fallCards('Benchmark Fall & Windows')).toEqual([
+      'Benchmark Max Drawdown 18.20%',
+      'Drawdown Reduction +3.40%',
+    ])
+  })
+
+  it('WalkForwardPanel states the out-of-sample fall against the benchmark in a group of its own', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Purged Walk-Forward' }))
+    await screen.findByRole('heading', { name: 'OOS Benchmark Fall & Windows' })
+
+    expect(fallCards('OOS Benchmark Fall & Windows')).toEqual([
+      'OOS Benchmark Max Drawdown 20.50%',
+      'OOS Drawdown Reduction -1.20%',
+    ])
+  })
   it('MultiStrategyPanel draws no rolling beta when the curve carries no benchmark path', async () => {
     Object.assign(mockBacktestRes, {
       equity_curve: mockBacktestRes.equity_curve.map(({ benchmark: _benchmark, ...point }) => point),
@@ -838,6 +893,10 @@ describe('Quant Workbench panels', () => {
       'OOS Alpha (Annual) 4.80%',
       'OOS Upside Capture 0.58x',
       'OOS Downside Capture 0.44x',
+      'OOS Capture Ratio 1.32x',
+      'OOS Batting Average 47.0%',
+      'OOS Correlation 0.79',
+      'OOS R² 0.62',
       'OOS Tracking Error —',
       'OOS Information Ratio —',
     ])

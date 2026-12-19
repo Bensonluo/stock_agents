@@ -471,6 +471,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
           <DrawdownEpisodesTable episodes={result.oos_drawdown_episodes} />
 
           <MetricCardGroups
+            exportName="quant-walkforward-metrics.csv"
             columns="grid-cols-2 lg:grid-cols-3"
             groups={[
               {

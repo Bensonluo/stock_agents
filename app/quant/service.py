@@ -14,12 +14,14 @@ import numpy as np
 import pandas as pd
 
 from app.backtest.metrics import drawdown_episodes
+from app.quant.backtest.attribution import drawdown_sleeve_contributions
 from app.quant.backtest.engine import PortfolioBacktestConfig, backtest_multi_strategy
 from app.quant.backtest.walkforward import (
     CandidateFactory,
     PurgedWalkForwardConfig,
     run_purged_walk_forward,
 )
+from app.quant.backtest.warmup import since_first_target
 from app.quant.data.loader import PRESET_UNIVERSES
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.data.universe import INDEX_UNIVERSES, MEMBERSHIP_CAVEAT, MEMBERSHIP_POINT_IN_TIME
@@ -594,7 +596,16 @@ def run_backtest_on_panel(
             ),
             "equity_curve": equity_points,
             "metrics": res.metrics,
-            "drawdown_episodes": drawdown_episodes(eq),
+            "drawdown_episodes": drawdown_sleeve_contributions(
+                drawdown_episodes(eq),
+                eq,
+                res.sleeve_returns,
+                res.sleeve_weights_history,
+                res.overlay_scale_history,
+                res.book_contrib_history,
+                res.weights_history,
+                panel.returns(),
+            ),
             "cost_attribution": res.cost_attribution,
             "sleeve_attribution": res.sleeve_attribution,
             "sleeve_weights_history": sleeve_weight_points,
@@ -609,6 +620,7 @@ def run_backtest_on_panel(
             "manifest": res.manifest,
             "sector_neutralization": sector_summary,
             "lot_fit": res.lot_fit,
+            "since_first_target": since_first_target(eq, res.lot_fit, benchmark_equity=bm_norm),
             "capital_fit": res.capital_fit,
             **({"rebalance_neighbours": neighbours} if neighbours is not None else {}),
         }

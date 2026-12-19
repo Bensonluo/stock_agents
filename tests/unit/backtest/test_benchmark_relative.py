@@ -126,3 +126,88 @@ class TestActiveRisk:
         assert compute_metrics(_curve(BENCH))["information_ratio"] is None
         short = compute_metrics(_curve(BENCH), benchmark_equity=_curve(BENCH).iloc[:3])
         assert short["tracking_error"] is None and short["information_ratio"] is None
+
+
+class TestCaptureRatioAndBattingAverage:
+    def test_the_capture_ratio_is_the_upside_over_the_downside(self):
+        # The run takes half of each benchmark gain and a quarter of each loss.
+        bench = [0.01, -0.01] * 40
+        run = [0.005 if r > 0 else -0.0025 for r in bench]
+
+        metrics = compute_metrics(_curve(run), benchmark_equity=_curve(bench))
+
+        assert metrics["upside_capture"] == pytest.approx(0.5, rel=0.01)
+        assert metrics["downside_capture"] == pytest.approx(0.25, rel=0.01)
+        assert metrics["capture_ratio"] == pytest.approx(2.0, rel=0.02)
+
+    def test_the_batting_average_counts_the_bars_the_run_beat_the_benchmark(self):
+        bench = [0.01, -0.01, 0.01, -0.01] * 15
+        run = [0.02, -0.005, -0.002, -0.02] * 15
+
+        metrics = compute_metrics(_curve(run), benchmark_equity=_curve(bench))
+
+        # It beat the benchmark on the first two bars of each four and lost the rest.
+        assert metrics["batting_average"] == pytest.approx(0.5, abs=1e-9)
+
+    def test_a_bar_that_matched_the_benchmark_counts_as_not_beating_it(self):
+        bench = [0.01, -0.01, 0.01, -0.01] * 15
+        run = [0.02, -0.02, *[r for r in bench[2:]]]
+
+        metrics = compute_metrics(_curve(run), benchmark_equity=_curve(bench))
+
+        # Only its first bar beat the benchmark; its second lost twice as much.
+        assert metrics["batting_average"] == pytest.approx(1 / 60, abs=1e-6)
+
+    def test_a_run_that_sat_out_the_benchmark_losses_states_no_capture_ratio(self):
+        bench = [0.01, -0.01] * 40
+        run = [0.002 if r > 0 else 0.0 for r in bench]
+
+        metrics = compute_metrics(_curve(run), benchmark_equity=_curve(bench))
+
+        assert metrics["downside_capture"] == 0.0
+        assert metrics["capture_ratio"] is None
+
+    def test_without_a_benchmark_both_state_nothing(self):
+        metrics = compute_metrics(_curve(BENCH))
+
+        assert metrics["capture_ratio"] is None
+        assert metrics["batting_average"] is None
+
+
+class TestBenchmarkDrawdown:
+    def test_the_deepest_falls_are_read_on_the_shared_bars(self):
+        # One losing bar in the middle of a rising record, so each fall is one bar deep.
+        bench = [0.01] * 20 + [-0.04] + [0.01] * 20
+        run = [0.01] * 20 + [-0.02] + [0.01] * 20
+
+        metrics = compute_metrics(_curve(run), benchmark_equity=_curve(bench))
+
+        assert metrics["benchmark_max_drawdown"] == pytest.approx(0.04, abs=1e-6)
+        assert metrics["drawdown_reduction"] == pytest.approx(0.02, abs=1e-6)
+
+    def test_a_run_that_fell_further_than_its_benchmark_states_a_negative_reduction(self):
+        bench = [0.01] * 20 + [-0.01] + [0.01] * 20
+        run = [0.01] * 20 + [-0.03] + [0.01] * 20
+
+        metrics = compute_metrics(_curve(run), benchmark_equity=_curve(bench))
+
+        assert metrics["drawdown_reduction"] == pytest.approx(-0.02, abs=1e-6)
+
+    def test_a_run_with_noise_against_its_benchmark_states_its_r_squared(self):
+        rng = np.random.default_rng(3)
+        bench = list(rng.normal(0.0, 0.01, 120))
+        run = [r + float(rng.normal(0.0, 0.01)) for r in bench]
+
+        metrics = compute_metrics(_curve(run), benchmark_equity=_curve(bench))
+
+        assert 0.3 < metrics["benchmark_r_squared"] < 0.7
+        assert metrics["benchmark_r_squared"] == pytest.approx(
+            metrics["benchmark_correlation"] ** 2, abs=2e-6
+        )
+
+    def test_without_a_benchmark_the_three_state_nothing(self):
+        metrics = compute_metrics(_curve(BENCH))
+
+        assert metrics["benchmark_max_drawdown"] is None
+        assert metrics["drawdown_reduction"] is None
+        assert metrics["benchmark_r_squared"] is None

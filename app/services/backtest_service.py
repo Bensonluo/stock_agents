@@ -169,6 +169,12 @@ def _benchmark_reading(
         "downside_capture": metrics.get("downside_capture"),
         "tracking_error": metrics.get("tracking_error"),
         "information_ratio": metrics.get("information_ratio"),
+        "capture_ratio": metrics.get("capture_ratio"),
+        "batting_average": metrics.get("batting_average"),
+        "benchmark_max_drawdown": metrics.get("benchmark_max_drawdown"),
+        "drawdown_reduction": metrics.get("drawdown_reduction"),
+        "benchmark_correlation": metrics.get("benchmark_correlation"),
+        "benchmark_r_squared": metrics.get("benchmark_r_squared"),
     }
 
 

@@ -477,7 +477,19 @@ class TestLegacyBenchmark:
             "downside_capture",
             "tracking_error",
             "information_ratio",
+            "capture_ratio",
+            "batting_average",
+            "benchmark_max_drawdown",
+            "drawdown_reduction",
+            "benchmark_correlation",
+            "benchmark_r_squared",
         }
+        # Sitting on its benchmark, it fell as far and moved in step with it.
+        assert benchmark["drawdown_reduction"] == pytest.approx(0.0, abs=1e-6)
+        assert benchmark["benchmark_r_squared"] == pytest.approx(1.0, abs=1e-3)
+        # It took the benchmark's gains and losses alike and beat it on no bar.
+        assert benchmark["capture_ratio"] == pytest.approx(1.0, rel=1e-3)
+        assert benchmark["batting_average"] == pytest.approx(0.0, abs=1e-6)
         # The benchmark's own path, as points on the run's dates, to draw beside the equity.
         curve = result["benchmark_equity"]
         assert [p["date"] for p in curve] == [p["date"] for p in result["equity"]]

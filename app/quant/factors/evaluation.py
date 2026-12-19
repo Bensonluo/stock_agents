@@ -5,6 +5,7 @@ Reuses the repository's canonical IC/ICIR and Newey-West HAC statistics
 - Multi-horizon IC decay (with next-open execution to avoid overnight look-ahead).
 - Rank-quantile forward return breakdown, long-short spread, and monotonicity.
 - Factor rank autocorrelation and top-quantile membership turnover.
+- The rank IC read again by calendar month and by year.
 - Cross-factor average Spearman correlation matrix for redundancy auditing.
 """
 
@@ -47,6 +48,50 @@ def compute_factor_ic_series(
         rho = _spearman_pair(f_aligned.loc[dt], r_aligned.loc[dt], min_obs=min_symbols)
         values.append(np.nan if rho is None else rho)
     return pd.Series(values, index=common_dates, dtype=float, name="rank_ic")
+
+
+def ic_calendar(ic_series: pd.Series, *, nw_lags: int | None = None) -> dict[str, list[Any]]:
+    """The rank IC read again by calendar month and by year.
+
+    A mean over the whole window is one number over every year and every
+    month of it; the way Alphalens' monthly IC heatmap reads a factor, these
+    rows state when the IC was made. A year's row reads its runs through
+    ``ic_summary`` (mean IC, the share of runs that were positive and the
+    t-statistic with its Newey-West reading); a month's cell states its mean
+    IC and its runs alone, since a month holds too few runs for a
+    t-statistic to say much. A period the IC never states a value for is
+    left out, so a factor with no IC reads two empty lists.
+    """
+    stated = ic_series.replace([np.inf, -np.inf], np.nan).dropna()
+    if stated.empty:
+        return {"yearly": [], "monthly": []}
+
+    yearly: list[dict[str, Any]] = []
+    for year, part in stated.groupby(stated.index.year):
+        summary = ic_summary([float(v) for v in part.to_numpy()], nw_lags=nw_lags)
+        if summary is None:
+            continue
+        yearly.append(
+            {
+                "year": int(year),
+                "runs": summary["runs"],
+                "ic_mean": summary["ic_mean"],
+                "ic_positive_rate": summary["ic_positive_rate"],
+                "t_stat": summary["t_stat"],
+                "t_stat_nw": summary.get("t_stat_nw"),
+            }
+        )
+
+    monthly: list[dict[str, Any]] = []
+    for month, part in stated.groupby(stated.index.strftime("%Y-%m")):
+        monthly.append(
+            {
+                "month": str(month),
+                "runs": int(len(part)),
+                "ic_mean": round(float(part.mean()), 6),
+            }
+        )
+    return {"yearly": yearly, "monthly": monthly}
 
 
 def _assign_quantile_buckets(series: pd.Series, n_quantiles: int) -> pd.Series:
@@ -203,6 +248,7 @@ def evaluate_factor(
         nw_lags = max(horizon - 1, 1) if rebalance_freq is None else 1
         by_horizon[int(horizon)] = {
             "ic": ic_summary(valid_ics, nw_lags=nw_lags),
+            "ic_calendar": ic_calendar(ic_series, nw_lags=nw_lags),
             "quantiles": _quantile_analysis(eval_factor, fwd, n_quantiles=n_quantiles),
         }
 

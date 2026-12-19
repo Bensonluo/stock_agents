@@ -121,6 +121,135 @@ def compute_sleeve_attribution(
     }
 
 
+def _book_contributions(
+    equity: pd.Series,
+    held_weights: pd.DataFrame,
+    name_returns: pd.DataFrame,
+    book_contrib_history: Mapping[pd.Timestamp, pd.DataFrame],
+) -> pd.DataFrame | None:
+    """What each sleeve made on the book the run actually held, per bar.
+
+    A bar's profit and loss is split name by name (the weight held on the bar
+    before times the name's return), and a name's part goes to the sleeves in
+    the shares they asked for it at the rebalance in force, so a fill, a whole
+    lot or a held-back resize changes no sleeve's share of what was held. A
+    name no sleeve asked for goes to none of them.
+    """
+    if not book_contrib_history or held_weights is None or name_returns is None:
+        return None
+    names = held_weights.columns
+    sleeves = sorted({str(c) for frame in book_contrib_history.values() for c in frame.columns})
+    rebalance_dates = [pd.Timestamp(d) for d in sorted(book_contrib_history)]
+    held = held_weights.reindex(equity.index).shift(1).fillna(0.0)
+    returns = name_returns.reindex(equity.index).reindex(columns=names).fillna(0.0)
+    per_bar = pd.DataFrame(0.0, index=equity.index, columns=sleeves)
+    in_force = (
+        np.searchsorted(
+            np.array(rebalance_dates, dtype="datetime64[ns]"), equity.index.values, side="left"
+        )
+        - 1
+    )
+    for k, date in enumerate(rebalance_dates):
+        bars = in_force == k
+        if not bars.any():
+            continue
+        asked = book_contrib_history[date].reindex(index=names, columns=sleeves).fillna(0.0)
+        asked_abs = asked.abs().sum(axis=1)
+        share = asked.div(asked_abs.where(asked_abs > 1e-12, np.nan), axis=0).fillna(0.0)
+        pnl = held.loc[bars] * returns.loc[bars]
+        per_bar.loc[bars] = pnl.to_numpy() @ share.to_numpy()
+    return per_bar
+
+
+def drawdown_sleeve_contributions(
+    episodes: Sequence[Mapping[str, Any]],
+    equity: pd.Series,
+    sleeve_returns: pd.DataFrame | None,
+    sleeve_weights_history: pd.DataFrame | None,
+    overlay_scale_history: pd.Series | None = None,
+    book_contrib_history: Mapping[pd.Timestamp, pd.DataFrame] | None = None,
+    held_weights: pd.DataFrame | None = None,
+    name_returns: pd.DataFrame | None = None,
+) -> list[dict[str, Any]]:
+    """Each drawdown episode with what every strategy sleeve made it lose or earn.
+
+    The way a tear sheet names the positions a drawdown came from, an episode
+    is read from the bar after its peak through its trough, and each sleeve's
+    return over those bars is added up weighted by the sleeve weight held on
+    the bar before (``compute_sleeve_attribution`` reads the same weights). A
+    sleeve that held no weight on a bar adds nothing. The contributions are
+    stated as they add up; the episode's depth is its own, and the two need not
+    match to the last digit, since costs and the drift of the book between
+    rebalances are the portfolio's and no sleeve's. A sleeve's shadow return is
+    read on its own book before the allocator's overlays, so each is scaled by
+    the share the overlays left in the target at the rebalance in force
+    (``overlay_scale_history``; one when a schedule states none). Each episode
+    also states ``sleeve_blend``, the contributions added up: the sleeve book
+    moves by more or less than the equity does, so the two are stated side by
+    side rather than made to agree. A run that states no sleeve return returns
+    its episodes as they were.
+
+    With the book the run held (``held_weights``, ``name_returns``) and what
+    each sleeve asked for at each rebalance (``book_contrib_history``), the
+    contributions are read off that book instead (``_book_contributions``):
+    they then add up to what the held book made over the fall, and the
+    shadow returns and the overlay scale are not read.
+    """
+    if len(episodes) == 0:
+        return []
+    book = _book_contributions(equity, held_weights, name_returns, book_contrib_history or {})
+    if book is not None:
+        stated: list[dict[str, Any]] = []
+        for episode in episodes:
+            window = (equity.index > pd.Timestamp(episode["peak_date"])) & (
+                equity.index <= pd.Timestamp(episode["trough_date"])
+            )
+            row = dict(episode)
+            contributions = {str(n): round(float(v), 6) for n, v in book.loc[window].sum().items()}
+            row["sleeve_contributions"] = contributions
+            row["sleeve_blend"] = round(sum(contributions.values()), 6)
+            stated.append(row)
+        return stated
+    if sleeve_returns is None or sleeve_returns.empty:
+        return [dict(episode) for episode in episodes]
+    daily_w = (
+        sleeve_weights_history.reindex(equity.index)
+        .ffill()
+        .shift(1)
+        .fillna(0.0)
+        .reindex(columns=sleeve_returns.columns, fill_value=0.0)
+        if sleeve_weights_history is not None and not sleeve_weights_history.empty
+        else pd.DataFrame(0.0, index=equity.index, columns=sleeve_returns.columns)
+    )
+    returns = sleeve_returns.reindex(equity.index).fillna(0.0)
+    scale = (
+        overlay_scale_history.reindex(equity.index).ffill().shift(1).fillna(1.0)
+        if overlay_scale_history is not None and not overlay_scale_history.empty
+        else pd.Series(1.0, index=equity.index)
+    )
+    stated: list[dict[str, Any]] = []
+    for episode in episodes:
+        after_peak = equity.index > pd.Timestamp(episode["peak_date"])
+        through_trough = equity.index <= pd.Timestamp(episode["trough_date"])
+        window = after_peak & through_trough
+        row = dict(episode)
+        row["sleeve_contributions"] = {
+            str(name): round(
+                float(
+                    (
+                        daily_w.loc[window, name] * scale.loc[window] * returns.loc[window, name]
+                    ).sum()
+                ),
+                6,
+            )
+            for name in sleeve_returns.columns
+        }
+        # The sleeve book's own return over the fall, the contributions added up.
+        row["sleeve_blend"] = round(sum(row["sleeve_contributions"].values()), 6)
+        stated.append(row)
+    return stated
+
+
 def _state_sleeves_without_signal(
     sleeves: dict[str, dict[str, Any]],
     dates: pd.Index,

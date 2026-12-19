@@ -6,11 +6,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from app.analysis.ic import ic_summary
 from app.quant.data.panel import MarketPanel
 from app.quant.factors.evaluation import (
     compute_factor_ic_series,
     evaluate_factor,
     factor_correlation_matrix,
+    ic_calendar,
 )
 
 
@@ -121,3 +123,62 @@ class TestFactorEvaluation:
         assert corr.loc["f1", "f1"] == pytest.approx(1.0)
         assert corr.loc["f1", "f2"] > 0.95
         assert abs(corr.loc["f1", "f3"]) < 0.25
+
+
+class TestIcCalendar:
+    def _series(self) -> pd.Series:
+        dates = pd.bdate_range("2023-11-15", periods=260)
+        values = np.linspace(-0.05, 0.15, 260)
+        values[250:] = np.nan
+        return pd.Series(values, index=dates, name="rank_ic")
+
+    def test_yearly_rows_read_the_whole_run_through_each_year(self):
+        series = self._series()
+        rows = ic_calendar(series, nw_lags=4)["yearly"]
+        assert [row["year"] for row in rows] == sorted(set(series.dropna().index.year))
+        assert len(rows) == 2
+        for row in rows:
+            part = series[series.index.year == row["year"]].dropna()
+            expected = ic_summary([float(v) for v in part.to_numpy()], nw_lags=4)
+            assert row == {
+                "year": row["year"],
+                "runs": len(part),
+                "ic_mean": expected["ic_mean"],
+                "ic_positive_rate": expected["ic_positive_rate"],
+                "t_stat": expected["t_stat"],
+                "t_stat_nw": expected["t_stat_nw"],
+            }
+
+    def test_monthly_cells_are_the_monthly_mean_and_stated_without_a_t_statistic(self):
+        series = self._series()
+        cells = ic_calendar(series, nw_lags=4)["monthly"]
+        stated = series.dropna()
+        assert [c["month"] for c in cells] == sorted(set(stated.index.strftime("%Y-%m")))
+        first = stated[stated.index < "2023-12-01"]
+        assert cells[0]["runs"] == len(first)
+        assert cells[0]["ic_mean"] == round(float(first.mean()), 6)
+        assert set(cells[0]) == {"month", "runs", "ic_mean"}
+        # A rising series makes its later months read higher than its first one.
+        assert cells[-1]["ic_mean"] > cells[0]["ic_mean"]
+
+    def test_a_series_that_states_nothing_reads_no_rows(self):
+        empty = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+        assert ic_calendar(empty, nw_lags=1) == {"yearly": [], "monthly": []}
+
+    def test_evaluate_factor_states_the_calendar_beside_each_horizon(self):
+        panel, signal, _ = _panel_with_known_alpha()
+        sheet = evaluate_factor(signal, panel, horizons=(1, 5))
+        for horizon in ("1", "5"):
+            calendar = sheet["by_horizon"][int(horizon)]["ic_calendar"]
+            assert calendar["yearly"][0]["year"] == 2024
+            assert calendar["yearly"][0]["runs"] > 0
+            assert calendar["monthly"][0]["month"] == "2024-01"
+            # A month is listed when the horizon states at least one IC in it:
+            # the window ends inside May, and the longer horizon stops first.
+            series = compute_factor_ic_series(
+                signal.reindex(index=panel.dates, columns=panel.close.columns).astype(float),
+                panel.forward_returns(int(horizon), execution="next_open"),
+            ).dropna()
+            assert [c["month"] for c in calendar["monthly"]] == sorted(
+                set(series.index.strftime("%Y-%m"))
+            )

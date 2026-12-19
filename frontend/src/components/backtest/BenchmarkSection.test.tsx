@@ -25,6 +25,12 @@ describe('BenchmarkSection', () => {
           downside_capture: 1.2,
           tracking_error: 0.14,
           information_ratio: -0.3,
+          capture_ratio: 0.75,
+          batting_average: 0.46,
+          benchmark_correlation: 0.8,
+          benchmark_r_squared: 0.64,
+          benchmark_max_drawdown: 0.15,
+          drawdown_reduction: -0.02,
         }}
       />,
     )
@@ -37,6 +43,15 @@ describe('BenchmarkSection', () => {
     expect(text).toContain('Downside Capture1.20x')
     expect(text).toContain('Tracking Error14.00%')
     expect(text).toContain('Information Ratio-0.30')
+    expect(text).toContain('Capture Ratio0.75x')
+    expect(text).toContain('Batting Average46.0%')
+    expect(text).toContain('Correlation0.80')
+    expect(text).toContain('R²0.64')
+    expect(text).not.toContain('Benchmark Max Drawdown')
+    // The fall against the benchmark is a group of its own, named after the benchmark.
+    const fall = screen.getByRole('region', { name: '^GSPC Fall' }).textContent
+    expect(fall).toContain('Benchmark Max Drawdown15.00%')
+    expect(fall).toContain('Drawdown Reduction-2.00%')
   })
 
   it('says so when the benchmark data did not arrive', () => {

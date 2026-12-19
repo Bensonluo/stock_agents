@@ -15,6 +15,12 @@ describe('readBenchmarkReading', () => {
         downside_capture: 1.2,
         tracking_error: 0.14,
         information_ratio: -0.3,
+        capture_ratio: 0.75,
+        batting_average: 0.46,
+        benchmark_correlation: 0.8,
+        benchmark_r_squared: 0.64,
+        benchmark_max_drawdown: 0.15,
+        drawdown_reduction: -0.02,
       }),
     ).toEqual({
       symbol: '^GSPC',
@@ -27,6 +33,12 @@ describe('readBenchmarkReading', () => {
       downsideCapture: 1.2,
       trackingError: 0.14,
       informationRatio: -0.3,
+      captureRatio: 0.75,
+      battingAverage: 0.46,
+      correlation: 0.8,
+      rSquared: 0.64,
+      benchmarkMaxDrawdown: 0.15,
+      drawdownReduction: -0.02,
     })
   })
 
@@ -43,6 +55,12 @@ describe('readBenchmarkReading', () => {
       downsideCapture: null,
       trackingError: null,
       informationRatio: null,
+      captureRatio: null,
+      battingAverage: null,
+      correlation: null,
+      rSquared: null,
+      benchmarkMaxDrawdown: null,
+      drawdownReduction: null,
     })
   })
 
@@ -58,6 +76,12 @@ describe('readBenchmarkReading', () => {
       downsideCapture: null,
       trackingError: null,
       informationRatio: null,
+      captureRatio: null,
+      battingAverage: null,
+      correlation: null,
+      rSquared: null,
+      benchmarkMaxDrawdown: null,
+      drawdownReduction: null,
     })
   })
 

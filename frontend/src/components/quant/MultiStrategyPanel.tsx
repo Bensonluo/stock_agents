@@ -45,9 +45,11 @@ import {
   tailRiskCards,
 } from './sharpeConfidence'
 import { smartSharpeCards } from './smartSharpe'
+import { ExposureChart } from './ExposureChart'
 import { RollingSharpeChart } from './RollingSharpeChart'
 import { RollingVolatilityChart } from './RollingVolatilityChart'
 import { RebalanceNeighboursNote } from './RebalanceNeighboursNote'
+import { SinceFirstTargetNote } from './SinceFirstTargetNote'
 import { SleeveSignalNote } from './SleeveSignalNote'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
@@ -478,8 +480,10 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <MinimumTradeNote lotFit={result.lot_fit} />
           <CashTargetNote lotFit={result.lot_fit} />
           <EndOfRunNote result={result} />
+          <SinceFirstTargetNote result={result} />
           <RebalanceNeighboursNote result={result} />
           <MetricCardGroups
+            exportName="quant-backtest-metrics.csv"
             columns="grid-cols-2 lg:grid-cols-4"
             groups={[
               {
@@ -585,6 +589,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               <DrawdownChart data={result.equity_curve} />
               <RollingSharpeChart points={result.equity_curve} />
               <RollingVolatilityChart points={result.equity_curve} />
+              <ExposureChart points={result.equity_curve} firstTargetDate={result.lot_fit?.first_target_date ?? null} />
               <RollingBetaChart points={result.equity_curve} />
               <PeriodReturnTable points={result.equity_curve} />
               <WinPeriodsTable metrics={result.metrics} />

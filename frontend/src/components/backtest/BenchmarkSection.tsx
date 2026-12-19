@@ -35,20 +35,34 @@ export function BenchmarkSection({ benchmark }: BenchmarkSectionProps) {
     downside_capture: reading.downsideCapture,
     tracking_error: reading.trackingError,
     information_ratio: reading.informationRatio,
+    capture_ratio: reading.captureRatio,
+    batting_average: reading.battingAverage,
+    benchmark_correlation: reading.correlation,
+    benchmark_r_squared: reading.rSquared,
+    benchmark_max_drawdown: reading.benchmarkMaxDrawdown,
+    drawdown_reduction: reading.drawdownReduction,
   })
-  const title = `vs ${reading.symbol}`
+  const [movement, ...rest] = relative
+  const groups = rest.map((group) => ({
+    ...group,
+    // `vs Benchmark` names the subject in its own title; this takes the symbol.
+    // The page states the benchmark's rolling windows in its `Rolling Window`
+    // group, so here the group is the fall alone.
+    title: group.title.replace('Benchmark Fall & Windows', `${reading.symbol} Fall`),
+  }))
   return (
     <MetricCardGroups
       columns="grid-cols-2 lg:grid-cols-3"
       groups={[
         {
-          title,
+          title: `vs ${reading.symbol}`,
           cards: [
             { label: 'Benchmark Return', value: signed(reading.totalReturn) },
             { label: 'Excess', value: signed(reading.excess) },
-            ...(relative.length ? relative[0].cards : []),
+            ...(movement ? movement.cards : []),
           ],
         },
+        ...groups,
       ]}
     />
   )

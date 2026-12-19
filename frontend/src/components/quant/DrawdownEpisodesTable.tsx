@@ -1,5 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { readDrawdownEpisodes } from '@/lib/drawdown-episodes'
+import { readDrawdownEpisodes, sleeveBlendGap } from '@/lib/drawdown-episodes'
 
 import { fmtPct } from './format'
 
@@ -10,6 +10,8 @@ const CELL = 'px-2 py-1 text-right font-mono'
 export function DrawdownEpisodesTable({ episodes }: { episodes: unknown }) {
   const rows = readDrawdownEpisodes(episodes)
   if (!rows) return null
+  const sleeves = rows.some((e) => e.sleeve_contributions)
+  const gap = sleeves ? sleeveBlendGap(rows) : null
   return (
     <Card>
       <CardHeader>
@@ -17,7 +19,9 @@ export function DrawdownEpisodesTable({ episodes }: { episodes: unknown }) {
         <CardDescription>
           Each stretch the equity spent below a former peak, deepest first: its depth, the bars
           from the peak to the trough, and the bars to close back at the peak. An episode the run
-          ended inside has not recovered.
+          ended inside has not recovered. A multi-strategy run also names the sleeves whose
+          returns added most to each fall: its weight at the bar before, times its return,
+          added over the fall.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -31,6 +35,7 @@ export function DrawdownEpisodesTable({ episodes }: { episodes: unknown }) {
                 <th className={HEAD}>Depth</th>
                 <th className={HEAD}>Bars to Trough</th>
                 <th className={HEAD}>Bars to Recover</th>
+                {sleeves && <th className={HEAD}>Sleeves over the Fall</th>}
               </tr>
             </thead>
             <tbody>
@@ -42,11 +47,28 @@ export function DrawdownEpisodesTable({ episodes }: { episodes: unknown }) {
                   <td className={`${CELL} text-red-600`}>{fmtPct(episode.depth, 2)}</td>
                   <td className={CELL}>{episode.bars_to_trough}</td>
                   <td className={CELL}>{episode.bars_to_recover ?? 'not yet'}</td>
+                  {sleeves && (
+                    <td className={`${CELL} whitespace-nowrap`}>
+                      {episode.sleeve_contributions
+                        ?.map(
+                          ([name, value]) =>
+                            `${name} ${value < 0 ? '-' : '+'}${fmtPct(Math.abs(value), 2)}`,
+                        )
+                        .join(' · ') ?? '—'}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {gap && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            The sleeve book moved {fmtPct(gap.blend, 2)} over a fall the equity took{' '}
+            {fmtPct(gap.depth, 2)}: the sleeves are read on the book the run held, bar by bar
+            and before costs, so a gap that wide is costs or a book changed inside the fall.
+          </p>
+        )}
       </CardContent>
     </Card>
   )

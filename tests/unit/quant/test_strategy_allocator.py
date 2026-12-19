@@ -301,3 +301,44 @@ class TestMultiStrategyScheduleZeroLookahead:
             atol=1e-12,
         )
         assert full_sched.sleeve_returns.shape[1] == 4
+
+
+def test_schedule_states_the_scale_each_rebalances_overlays_put_on_the_sleeve_book():
+    panel = _make_panel_with_benchmark()
+    allocator = MultiStrategyAllocator(
+        strategies=[
+            CrossSectionalFactorStrategy(factor_names=("momentum_6_1",), top_k=3),
+            DualMomentumStrategy(lookbacks=(63, 126), top_k=3, target_vol=0.12),
+        ],
+        method="risk_parity",
+        regime_tilts=False,
+        target_vol=0.12,
+    )
+    sched = run_multi_strategy_schedule(allocator, panel, rebalance_freq="monthly")
+    scale = sched.overlay_scale_history
+
+    assert scale.index.equals(sched.combined_weights.index)
+    assert (scale.dropna() > 0).all() and (scale.dropna() <= 1 + 1e-9).all()
+    # The last rebalance read on its own: the sleeve book before the overlays,
+    # times the scale, is the book the overlays left.
+    res = allocator.allocate(panel.slice_until(sched.combined_weights.index[-1]))
+    pre_gross = float(res.sleeve_contributions.to_numpy().sum())
+    assert pre_gross > 1e-9
+    # A per-name cap can take more from one name than another, so the share is
+    # read as the gross says it, to within a point.
+    assert float(scale.iloc[-1]) * pre_gross == pytest.approx(
+        float(res.combined_weights.sum()), abs=0.01
+    )
+
+
+def test_a_schedule_whose_overlays_change_nothing_states_a_scale_of_one():
+    panel = _make_panel_with_benchmark()
+    allocator = MultiStrategyAllocator(
+        strategies=[CrossSectionalFactorStrategy(factor_names=("momentum_6_1",), top_k=3)],
+        method="equal",
+        regime_tilts=False,
+        target_vol=None,
+    )
+    sched = run_multi_strategy_schedule(allocator, panel, rebalance_freq="monthly")
+
+    assert (sched.overlay_scale_history.dropna() == 1.0).all()

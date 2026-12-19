@@ -19,6 +19,8 @@ import { IndexMembershipNote } from './IndexMembershipNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { MultipleTestingNote } from './MultipleTestingNote'
 import { FactorWindowNote } from './FactorWindowNote'
+import { FactorIcCalendar } from './FactorIcCalendar'
+import { FactorQuantileTable } from './FactorQuantileTable'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
 import { fmtNum, fmtPct, parseSymbols } from './format'
@@ -246,6 +248,9 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             <SectorNeutralizationNote summary={result.sector_neutralization} />
             <FactorWindowNote result={result} />
             <MultipleTestingNote result={result} />
+
+            <FactorQuantileTable result={result} />
+            <FactorIcCalendar result={result} />
 
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-xs">

@@ -130,6 +130,10 @@ class PortfolioBacktestResult:
     manifest: dict[str, Any]
     sleeve_weights_history: pd.DataFrame | None = None
     sleeve_returns: pd.DataFrame | None = None
+    # The share of the sleeve book the overlays left, one row per rebalance
+    overlay_scale_history: pd.Series | None = None
+    # What each sleeve asked for at each rebalance; see the schedule
+    book_contrib_history: dict[pd.Timestamp, pd.DataFrame] | None = None
     sleeve_attribution: dict[str, Any] | None = None
     # What whole lots did to the target at each executed rebalance; see lot_fit.py
     lot_fit: dict[str, Any] = field(default_factory=dict)
@@ -686,6 +690,8 @@ def backtest_multi_strategy(
         manifest=base.manifest,
         sleeve_weights_history=ms.sleeve_weights_history,
         sleeve_returns=ms.sleeve_returns,
+        overlay_scale_history=ms.overlay_scale_history,
+        book_contrib_history=ms.book_contrib_history,
         sleeve_attribution=sleeve_attr,
         lot_fit=lot_fit_readout,
         capital_fit=base.capital_fit,

@@ -1,0 +1,33 @@
+import type { MetricCardGroup } from '@/components/quant/MetricCardGroups'
+
+/** A field holding the separator, a quote or a line break, quoted the RFC 4180 way. */
+function csvField(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+}
+
+/**
+ * The cards of a result's metric groups as a CSV a spreadsheet opens: one row
+ * per card under its section, each value as the page states it.
+ */
+export function metricsCsv(groups: MetricCardGroup[]): string {
+  const rows = ['section,metric,value']
+  for (const group of groups) {
+    for (const card of group.cards) {
+      rows.push([group.title, card.label, card.value].map(csvField).join(','))
+    }
+  }
+  return rows.join('\r\n') + '\r\n'
+}
+
+/** Downloads the CSV under the name a surface gives its result; nothing when it states no card. */
+export function downloadMetricsCsv(groups: MetricCardGroup[], filename: string): void {
+  if (!groups.some((group) => group.cards.length > 0)) return
+  const url = URL.createObjectURL(new Blob([metricsCsv(groups)], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
