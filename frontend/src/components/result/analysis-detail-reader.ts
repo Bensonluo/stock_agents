@@ -4,6 +4,8 @@
 // 需要时由页面上的「原始字段」展开。键不在数据里就不出这一行。
 
 import { ratingZh, recommendationZh, signalZh, strengthZh, trendKeyZh } from '@/lib/key-vocabulary'
+import { SCORE_PARTS as COMPONENTS, readScorePart } from '@/lib/score-parts'
+import { qualityReading } from '@/lib/quality-reading'
 
 export type DetailKind = 'technical' | 'fundamental' | 'other'
 
@@ -27,12 +29,6 @@ const pct = (value: unknown): string | null => {
 
 type Scale = 'num' | 'pct'
 
-const COMPONENTS: { key: string; label: string }[] = [
-  { key: 'profitability', label: '盈利能力' },
-  { key: 'valuation', label: '估值' },
-  { key: 'financial_health', label: '财务健康' },
-  { key: 'growth', label: '成长' },
-]
 
 const METRICS: { key: string; label: string; scale: Scale; digits?: number }[] = [
   { key: 'roe', label: '净资产收益率', scale: 'pct' },
@@ -43,11 +39,11 @@ const METRICS: { key: string; label: string; scale: Scale; digits?: number }[] =
   { key: 'pb_ratio', label: '市净率', scale: 'num' },
   { key: 'ps_ratio', label: '市销率', scale: 'num' },
   { key: 'ev_ebitda', label: 'EV/EBITDA', scale: 'num' },
-  { key: 'revenue_growth', label: '营收增长', scale: 'pct' },
-  { key: 'earnings_growth', label: '盈利增长', scale: 'pct' },
   { key: 'debt_to_equity', label: '负债权益比', scale: 'num' },
   { key: 'current_ratio', label: '流动比率', scale: 'num' },
   { key: 'quick_ratio', label: '速动比率', scale: 'num' },
+  { key: 'revenue_growth', label: '营收增长', scale: 'pct' },
+  { key: 'earnings_growth', label: '盈利增长', scale: 'pct' },
 ]
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -107,10 +103,9 @@ const fundamentalReading = (block: Record<string, unknown>): ReaderRow[] => {
   const recommendation =
     recommendationZh(block.recommendation) || null
   const components = COMPONENTS.flatMap(({ key, label }) => {
-    const component = asRecord(block[key])
-    const componentScore = num(component.score, 0)
-    const componentRating =
-      ratingZh(component.rating) || null
+    const part = readScorePart(block, key)
+    const componentScore = part ? num(part.score, 0) : null
+    const componentRating = ratingZh(part?.rating) || null
     const text =
       componentScore === null
         ? null
@@ -120,15 +115,13 @@ const fundamentalReading = (block: Record<string, unknown>): ReaderRow[] => {
     return row(label, text)
   })
   const metrics = METRICS.flatMap(({ key, label, scale, digits }) => {
-    const found = COMPONENTS.find(({ key: component }) => asRecord(asRecord(block[component]).details)[key] !== undefined)
-    const value = found ? asRecord(asRecord(block[found.key]).details)[key] : undefined
+    const found = COMPONENTS.find(
+      ({ key: component }) => readScorePart(block, component)?.details[key] !== undefined,
+    )
+    const value = found ? readScorePart(block, found.key)?.details[key] : undefined
     return row(label, scale === 'num' ? num(value, digits) : pct(value))
   })
-  const quality = asRecord(block.quality)
-  const qualityRows =
-    quality.status === 'available'
-      ? [...row('营收复合增速', pct(quality.revenue_cagr)), ...row('经营现金流 / 净利润', num(quality.cfo_to_net_income))]
-      : []
+  const qualityRows = qualityReading(block.quality).map(({ label, value }) => ({ label, value }))
   return [...row('综合评分', scoreText), ...row('建议', recommendation), ...components, ...metrics, ...qualityRows]
 }
 
@@ -139,6 +132,14 @@ const READER: Record<DetailKind, (block: Record<string, unknown>) => ReaderRow[]
 }
 
 // 读不出(数据不是按代码分组、一条指标也没有)时返回 null,页面照原样罗列。
+// The block the pipeline page reads a fundamental reading from: what the report states for each
+// symbol when it states any (it carries the quality readings the analysis block does not), else the
+// analysis block itself.
+export const fundamentalDetailSource = (
+  stated: unknown,
+  analysis: unknown,
+): Record<string, unknown> => (Object.keys(asRecord(stated)).length > 0 ? asRecord(stated) : asRecord(analysis))
+
 export const detailReader = (kind: DetailKind, data: unknown): SymbolReading[] | null => {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return null
   const readings = Object.entries(data as Record<string, unknown>)

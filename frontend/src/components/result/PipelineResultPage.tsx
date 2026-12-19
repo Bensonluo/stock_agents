@@ -14,6 +14,7 @@ import {
 import type { AnalysisResult } from './types'
 import { MarketOverview } from './MarketOverview'
 import { AnalysisDetail } from './AnalysisDetail'
+import { fundamentalDetailSource } from './analysis-detail-reader'
 import { EvidenceIndexSection } from './EvidenceIndex'
 import { SentimentAnalysis } from './SentimentAnalysis'
 import { RiskAssessment } from './RiskAssessment'
@@ -555,7 +556,10 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                     ))}
                   <AnalysisDetail
                     kind="fundamental"
-                    data={result.fundamental_analysis}
+                    data={fundamentalDetailSource(
+                      result.report?.sections?.fundamental_analysis?.by_symbol,
+                      result.fundamental_analysis,
+                    )}
                     expanded={expandedSection === 'fundamental'}
                     onToggle={() => setExpandedSection(expandedSection === 'fundamental' ? null : 'fundamental')}
                   />

@@ -76,6 +76,50 @@ describe('ReactResultPage', () => {
     expect(screen.queryByText(/very_strong|strong_bearish|overbought/)).not.toBeInTheDocument()
   })
 
+  it('shows the four scores behind a symbol\'s fundamental score', async () => {
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      report: {
+        sections: {
+          fundamental_analysis: {
+            overall_rating: 'hold',
+            by_symbol: {
+              AAPL: {
+                recommendation: 'hold',
+                overall_score: { score: 52 },
+                profitability: 'excellent',
+                profitability_score: 71,
+                valuation: 'very_poor',
+                valuation_score: 30,
+                financial_health: 'good',
+                financial_health_score: 66,
+                growth: { score: 41, rating: 'neutral' },
+                quality: { status: 'available', revenue_cagr: 0.077, cfo_to_net_income: 1.0978, red_flags: [] },
+              },
+            },
+          },
+        },
+      },
+    } as never)
+    render(<ReactResultPage threadId="react-1" />)
+    const card = (await screen.findByRole('list', { name: '评分构成' })).closest('div')!.parentElement as HTMLElement
+    expect(within(card).getByText('盈利能力')).toBeInTheDocument()
+    expect(within(card).getByText('估值')).toBeInTheDocument()
+    expect(within(card).getByText('财务健康')).toBeInTheDocument()
+    expect(within(card).getByText('成长')).toBeInTheDocument()
+    expect(within(card).getByText('71 / 100')).toBeInTheDocument()
+    expect(within(card).getByText('30 / 100')).toBeInTheDocument()
+    expect(within(card).getByText('66 / 100')).toBeInTheDocument()
+    expect(within(card).getByText('41 / 100')).toBeInTheDocument()
+    expect(within(card).queryByText(/strong|weak|neutral/)).not.toBeInTheDocument()
+    expect(within(card).getByText('报表质量')).toBeInTheDocument()
+    expect(within(card).getByText('营收复合增速')).toBeInTheDocument()
+    expect(within(card).getByText('7.7%')).toBeInTheDocument()
+    expect(within(card).getByText('经营现金流 / 净利润')).toBeInTheDocument()
+    expect(within(card).getByText('1.10')).toBeInTheDocument()
+    expect(within(card).getByText('四项之中，盈利能力得分较高（71 / 100），估值得分较低（30 / 100）。')).toBeInTheDocument()
+  })
+
   it('says under the title what was asked, not the id of the run', async () => {
     vi.spyOn(API, 'getReactResult').mockResolvedValue({
       ...RESULT,

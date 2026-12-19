@@ -1,5 +1,8 @@
 'use client'
 
+import { scoreProfileZh } from '@/lib/score-profile'
+import { qualityReading } from '@/lib/quality-reading'
+import { SCORE_PARTS, readScorePart } from '@/lib/score-parts'
 import { useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -25,6 +28,32 @@ import type { SymbolCatalysts } from './types'
 import { BarChart3, Brain, Database, Newspaper, PieChart, Shield } from 'lucide-react'
 
 // ReAct 结构化报告组件 —— 把 answer(JSON)渲染成人类可读的投资报告
+// The four scores a fundamental score is read from; a part the result does not state adds no row.
+const ScoreBreakdown = ({ f }: { f: any }) => {
+  const rows = SCORE_PARTS.map(part => ({
+    ...part,
+    value: readScorePart(f, part.key)?.score,
+  })).filter((part): part is { key: string; label: string; value: number } => part.value !== null)
+  if (rows.length === 0) return null
+  const profile = scoreProfileZh(rows)
+  return (
+    <div>
+    <ul aria-label="评分构成" className="space-y-1.5">
+      {rows.map(part => (
+        <li key={part.key} className="flex items-center justify-between gap-2">
+          <span className="text-slate-500">{part.label}</span>
+          <span className="flex flex-1 items-center justify-end gap-3">
+            <Progress value={part.value} className="h-1.5 w-20" />
+            <span className="w-16 whitespace-nowrap text-right font-medium">{formatNumber(part.value, 0)} / 100</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+    {profile && <p className="text-xs text-slate-500">{profile}</p>}
+    </div>
+  )
+}
+
 export function ReactReport({ answer, report: structuredReport }: {
   answer: string
   report: Record<string, any> | null
@@ -404,7 +433,18 @@ export function ReactReport({ answer, report: structuredReport }: {
                         <Progress value={score} className="h-2" />
                       </div>
                     )}
+                    <ScoreBreakdown f={f} />
                     <div className="flex justify-between"><span className="text-slate-500">建议</span><span className="font-medium">{actionZh(f.recommendation)}</span></div>
+                    {qualityReading(f.quality).length > 0 && (
+                      <div>
+                        <p className="mb-1 text-xs text-slate-500">报表质量</p>
+                        <ul aria-label="报表质量" className="space-y-1.5">
+                          {qualityReading(f.quality).map(q => (
+                            <li key={q.label} className="flex justify-between"><span className="text-slate-500">{q.label}</span><span className="font-medium">{q.value}</span></li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                     {f.valuation_scenarios?.status === 'available' && (
                       <div>
                         <p className="text-xs text-slate-500 mb-1">估值情景（假设区间，非目标价）</p>

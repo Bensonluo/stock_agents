@@ -5,13 +5,14 @@ import { useSearchParams } from 'next/navigation'
 import { ReactResultPage } from '@/components/result/ReactResultPage'
 import { PipelineResultPage } from '@/components/result/PipelineResultPage'
 import { Loader2 } from 'lucide-react'
+import { resultMode } from '@/lib/result-mode'
 
 function ResultPage() {
   const searchParams = useSearchParams()
   const threadId = searchParams.get('thread_id')
   const mode = searchParams.get('mode')
 
-  if (mode === 'react' && threadId) {
+  if (resultMode(threadId, mode) === 'react' && threadId) {
     return <ReactResultPage threadId={threadId} />
   }
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { fireEvent } from '@testing-library/react'
 import { AnalysisDetail } from './AnalysisDetail'
-import { detailReader } from './analysis-detail-reader'
+import { detailReader, fundamentalDetailSource } from './analysis-detail-reader'
 
 const technical = {
   AAPL: {
@@ -78,6 +78,56 @@ describe('detailReader', () => {
     expect(read['营收增长']).toBe('11.7%')
     expect(read['负债权益比']).toBe('0.84')
     expect(read['营收复合增速']).toBe('7.7%')
+  })
+
+  it('reads a fundamental block the report states flat, the way a real report carries it', () => {
+    const rows = detailReader('fundamental', {
+      AAPL: {
+        overall_score: 61,
+        rating: 'good',
+        recommendation: 'buy',
+        profitability: 'excellent',
+        profitability_score: 100,
+        profitability_details: { roe: 1.42257 },
+        valuation: 'very_poor',
+        valuation_score: 10,
+        valuation_details: { pe_ratio: 36.59372 },
+        financial_health: 'good',
+        financial_health_score: 60,
+        financial_health_details: { debt_to_equity: 0.84286 },
+        growth: { score: 80, rating: 'excellent', details: { revenue_growth: 0.117 } },
+        quality: { status: 'available', revenue_cagr: 0.077, cfo_to_net_income: 1.0978 },
+      },
+    })?.[0].rows ?? []
+    const read = Object.fromEntries(rows.map((row) => [row.label, row.value]))
+    expect(read['盈利能力']).toBe('100 · 优秀')
+    expect(read['估值']).toBe('10 · 很弱')
+    expect(read['财务健康']).toBe('60 · 良好')
+    expect(read['成长']).toBe('80 · 优秀')
+    expect(read['净资产收益率']).toBe('142.3%')
+    expect(read['市盈率']).toBe('36.59')
+    expect(read['负债权益比']).toBe('0.84')
+    expect(read['营收增长']).toBe('11.7%')
+    expect(read['营收复合增速']).toBe('7.7%')
+  })
+
+  it('reads the fundamental block the report states, which carries the quality readings the analysis block lacks', () => {
+    const analysis = { AAPL: { overall_score: { score: 61 }, quality: { revenue_trend: { periods: ['2024-09-30'] } } } }
+    const stated = { AAPL: { ...analysis.AAPL, quality: { status: 'available', revenue_cagr: 0.077 } } }
+    expect(fundamentalDetailSource(stated, analysis)).toBe(stated)
+    expect(fundamentalDetailSource({}, analysis)).toBe(analysis)
+    const rows = detailReader('fundamental', fundamentalDetailSource(stated, analysis))?.[0].rows ?? []
+    expect(rows.map((row) => row.label)).toContain('营收复合增速')
+  })
+
+  it('keeps the metrics of one component together: the debt ratios before the growth rates', () => {
+    const labels = (detailReader('fundamental', fundamental)?.[0].rows ?? []).map((row) => row.label)
+    expect(labels.slice(labels.indexOf('市净率') + 1)).toEqual([
+      '负债权益比',
+      '营收增长',
+      '营收复合增速',
+      '经营现金流 / 净利润',
+    ])
   })
 
   it('reads nothing for a block it has no reading of', () => {
