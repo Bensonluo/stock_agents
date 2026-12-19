@@ -24,6 +24,11 @@ export function IndexMembershipNote({ membership }: IndexMembershipNoteProps) {
         {membership.as_of ?? '未公布'}
       </div>
       <div>{sectorLine(membership)}</div>
+      {membership.point_in_time === false && (
+        <div className="font-medium text-amber-700">
+          此次使用最新公布的成分和行业分类回看历史，后来加入的股票也被当作过去的成分，可能使回测偏乐观（幸存者偏差）。
+        </div>
+      )}
       <div>{membership.caveat}</div>
       {membership.members_stale && (
         <div>

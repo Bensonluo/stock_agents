@@ -8,13 +8,17 @@
 - GET /api/history/search - 搜索记录
 """
 
+import asyncio
 import json
 import logging
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
+from app.config import get_settings
+from app.services.directional_replay_v2 import evaluate_direction_v2
 from app.services.ic_service import (
+    evaluate_calibration_groups,
     evaluate_confidence_calibration,
     evaluate_decision_ic,
     evaluate_ic_decay,
@@ -22,6 +26,7 @@ from app.services.ic_service import (
     evaluate_topk_portfolio,
 )
 from app.storage.database import AnalysisRecord, get_database
+from app.tools.data.directional_history import fetch_directional_history
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -296,6 +301,78 @@ async def decision_confidence_calibration(
     except Exception as e:  # noqa: BLE001
         logger.error(f"[History API] 置信度校准失败: {e}")
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.get("/ic/calibration/groups")
+async def decision_calibration_groups(
+    horizon_bars: int = Query(20, ge=1, le=250),
+    limit: int = Query(200, ge=1, le=1000),
+):
+    """Legacy diagnostics separated by execution path and formula version."""
+    return await evaluate_calibration_groups(horizon_bars=horizon_bars, limit=limit)
+
+
+@router.get("/direction-v2")
+async def strict_direction_replay(
+    horizon_bars: int = Query(20, ge=1, le=250),
+    limit: int = Query(20, ge=1, le=50),
+):
+    """Opt-in strict replay, isolated from legacy creation-date statistics."""
+    if not get_settings().directional_replay_v2_enabled:
+        return {
+            "method": "direction_close_after_observation_v2",
+            "status": "disabled",
+            "reason": "feature_disabled",
+            "horizon_bars": horizon_bars,
+            "counts": {},
+            "observations": [],
+        }
+
+    records = get_database().list_records(status="completed", limit=limit)
+    attempted: set[str] = set()
+    omitted: set[str] = set()
+
+    async def bounded_history(symbol: str):
+        if symbol not in attempted and len(attempted) >= 10:
+            omitted.add(symbol)
+            return {"status": "request_budget_exhausted"}
+        attempted.add(symbol)
+        return await fetch_directional_history(symbol)
+
+    try:
+        async with asyncio.timeout(20):
+            result = await evaluate_direction_v2(records, bounded_history, horizon_bars=horizon_bars)
+    except TimeoutError:
+        return {
+            "method": "direction_close_after_observation_v2",
+            "status": "unavailable",
+            "reason": "request_timed_out",
+            "horizon_bars": horizon_bars,
+            "counts": {},
+            "observations": [],
+            "records_examined": len(records),
+            "symbols_attempted": len(attempted),
+        }
+
+    counts = result["counts"]
+    if counts.get("evaluated"):
+        status, reason = "ok", None
+    elif counts.get("excluded_missing_price_convention") or counts.get("excluded_missing_calendar"):
+        status, reason = "unavailable", "price_or_calendar_unverified"
+    elif counts.get("excluded_source_unavailable"):
+        status, reason = "unavailable", "source_unavailable"
+    elif counts.get("pending_maturity") or counts.get("pending_entry"):
+        status, reason = "unavailable", "pending_maturity"
+    else:
+        status, reason = "unavailable", "no_eligible_claims"
+    return {
+        **result,
+        "status": status,
+        "reason": reason,
+        "records_examined": len(records),
+        "symbols_attempted": len(attempted),
+        "symbols_omitted_by_limit": len(omitted),
+    }
 
 
 @router.get("/ic/regime")

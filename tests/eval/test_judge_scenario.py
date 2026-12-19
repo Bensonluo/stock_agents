@@ -67,7 +67,9 @@ class TestJudgeOverRealPipelineReport:
         _install_transport(monkeypatch, recorder)
         _enable_judge(monkeypatch)
 
-        state, report = await _run_pipeline(_synthetic_state())
+        scenario = _synthetic_state()
+        scenario["query"] = "分析 TEST"
+        state, report = await _run_pipeline(scenario)
         text = json.dumps(report, ensure_ascii=False, default=str)
         assert len(text) > 0
 

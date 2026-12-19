@@ -12,8 +12,10 @@ Vantage block whose cooldown state is module-global.
 """
 
 import asyncio
+import re
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 import requests
@@ -443,7 +445,8 @@ async def fetch_stock_data(symbol: str) -> dict[str, Any] | None:
 
 
 async def fetch_historical(
-    symbol: str, period: str = DEFAULT_HISTORY_PERIOD, *, include_amount: bool = False
+    symbol: str, period: str = DEFAULT_HISTORY_PERIOD, *, include_amount: bool = False,
+    include_metadata: bool = False,
 ) -> dict[str, Any]:
     """Fetch historical prices with fallback.
 
@@ -451,9 +454,24 @@ async def fetch_historical(
     source currency, wherever the source reports it. The A-share volume of
     this payload is in 手 (100-share lots), so close times volume is about
     one hundredth of the traded value; a liquidity measure needs the exact
-    figure. The default payload keeps its shape.
+    figure. ``include_metadata`` records the selected provider and explicitly
+    requested adjustment. The Yahoo chart leg can also return its exchange code
+    and timezone when the provider reports them. The actual basis is unknown.
+    The default payload keeps its shape.
     """
-    cache_key = f"hist_{symbol}_{period}" + ("_amount" if include_amount else "")
+    cache_key = f"hist_{symbol}_{period}" + ("_amount" if include_amount else "") + ("_metadata" if include_metadata else "")
+
+    def annotate(result: dict[str, Any], provider: str, adjustment_request: str = "unknown") -> None:
+        if include_metadata:
+            # Provider request parameters do not establish the exact returned
+            # adjustment basis or a complete exchange session calendar.
+            result["history_metadata"] = {
+                "provider": provider,
+                "adjustment_request": adjustment_request,
+                "adjustment": "unknown",
+                "exchange": "unknown",
+                "timezone": "unknown",
+            }
     cached = _cache_get(cache_key)
     if cached:
         return cached
@@ -483,6 +501,7 @@ async def fetch_historical(
                     "close": df["Close"].tolist(),
                     "volume": df["Volume"].tolist(),
                 }
+                annotate(result, "yfinance")
                 record_provider_outcome("yfinance-hist", "ok")
                 note_provider_result("yfinance-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)
@@ -504,6 +523,7 @@ async def fetch_historical(
         try:
             result = await _finnhub_historical(symbol, period)
             if result and result.get("dates"):
+                annotate(result, "finnhub")
                 record_provider_outcome("finnhub-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)
                 return result
@@ -521,6 +541,7 @@ async def fetch_historical(
             result = await _alphavantage_historical(symbol, period)
             if result and result.get("dates"):
                 if _history_covers_period(result, period):
+                    annotate(result, "alphavantage")
                     record_provider_outcome("alphavantage-hist", "ok")
                     _cache_set(cache_key, result, ttl=60)
                     return result
@@ -552,6 +573,7 @@ async def fetch_historical(
             hist = market.get("historical_data")
             if hist and hist.get("dates"):
                 payload = {"symbol": symbol, "period": period, **hist}
+                annotate(payload, "tencent-hk", "forward_adjusted")
                 record_provider_outcome("tencent-hk-hist", "ok")
                 note_provider_result("tencent-hk-hist", "ok")
                 _cache_set(cache_key, payload, ttl=60)
@@ -575,6 +597,7 @@ async def fetch_historical(
                     "period": period,
                     **{k: v for k, v in hist.items()},
                 }
+                annotate(result, "eastmoney-hk", "forward_adjusted")
                 record_provider_outcome("eastmoney-hk-hist", "ok")
                 note_provider_result("eastmoney-hk-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)
@@ -593,6 +616,7 @@ async def fetch_historical(
         start_date = (datetime.now() - timedelta(days=days)).strftime("%Y%m%d")
 
         df = None
+        hist_provider = "unknown"
         if _is_chinese_symbol(symbol):
             # provider_leg_open is False while the back-off has the leg paused:
             # East Money is not attempted and the call goes straight to Tencent.
@@ -611,6 +635,7 @@ async def fetch_historical(
                         )
 
                     df = await asyncio.to_thread(hist_fn)
+                    hist_provider = "akshare-eastmoney-cn"
                 except Exception as e:
                     logger.warning(f"[akshare-hist] East Money failed for {symbol}: {e}")
                     em_error = f"{type(e).__name__}: {e}"
@@ -634,6 +659,7 @@ async def fetch_historical(
                     )
                     if fallback is not None:
                         df = fallback
+                        hist_provider = "akshare-tencent-cn"
             else:
                 record_provider_outcome("akshare-cn-hist", "ok")
                 note_provider_result("akshare-cn-hist", "ok")
@@ -652,6 +678,7 @@ async def fetch_historical(
                     )
 
                 df = await asyncio.to_thread(hist_fn)
+                hist_provider = "akshare-hk"
             except Exception as e:
                 logger.warning(f"[akshare-hist] HK failed for {symbol}: {e}")
                 hk_error = f"{type(e).__name__}: {e}"
@@ -675,6 +702,7 @@ async def fetch_historical(
             sina = await _sina_us_hist(symbol, period) if sina_attempted else None
             if sina and sina.get("dates"):
                 result = {"symbol": symbol, "period": period, **sina}
+                annotate(result, "akshare-sina-us", "forward_adjusted")
                 record_provider_outcome("sina-us-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)
                 return result
@@ -706,6 +734,7 @@ async def fetch_historical(
             # Only a source that reports the column can pass it on.
             if include_amount and "amount" in df:
                 result["amount"] = df["amount"].tolist()
+            annotate(result, hist_provider, "forward_adjusted")
             _cache_set(cache_key, result, ttl=60)
             return result
     except Exception as e:
@@ -750,6 +779,27 @@ async def fetch_historical(
                         "close": quotes.get("close", []),
                         "volume": quotes.get("volume", []),
                     }
+                    annotate(result, "yahoo-chart")
+                    if include_metadata:
+                        chart_meta = result_list[0].get("meta") or {}
+                        if isinstance(chart_meta, dict):
+                            vendor_exchange = chart_meta.get("exchangeName")
+                            tz_name = chart_meta.get("exchangeTimezoneName")
+                            metadata = result["history_metadata"]
+                            if isinstance(vendor_exchange, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,32}", vendor_exchange):
+                                metadata["exchange"] = vendor_exchange
+                                metadata["exchange_namespace"] = "yahoo"
+                            if isinstance(tz_name, str) and len(tz_name) <= 80:
+                                try:
+                                    tz = ZoneInfo(tz_name)
+                                    # Convert provider timestamps to the explicitly
+                                    # reported exchange timezone, not host timezone.
+                                    exchange_dates = [datetime.fromtimestamp(t, tz).strftime("%Y-%m-%d") for t in timestamps]
+                                except (ZoneInfoNotFoundError, ValueError, TypeError, OverflowError, OSError):
+                                    pass
+                                else:
+                                    metadata["timezone"] = tz_name
+                                    result["dates"] = exchange_dates
                     record_provider_outcome("yahoo-api-hist", "ok")
                     note_provider_result("yahoo-api-hist", "ok")
                     _cache_set(cache_key, result, ttl=60)
@@ -794,6 +844,7 @@ async def fetch_historical(
                     "close": df["Close"].tolist(),
                     "volume": df["Volume"].tolist() if "Volume" in df else [],
                 }
+                annotate(result, "stooq")
                 record_provider_outcome("stooq-hist", "ok")
                 note_provider_result("stooq-hist", "ok")
                 _cache_set(cache_key, result, ttl=60)

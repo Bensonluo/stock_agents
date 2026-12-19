@@ -214,6 +214,7 @@ describe('IndexMembershipNote', () => {
     expect(note.textContent).toContain('2026-11-28')
     expect(note.textContent).toContain('100% 的成分股有分类,共 26 个行业。')
     expect(note.textContent).toContain(CSI300.caveat)
+    expect(note.textContent).toContain('幸存者偏差')
     expect(note.textContent).not.toContain('未能刷新')
   })
 

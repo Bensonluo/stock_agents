@@ -155,6 +155,54 @@ class TestIncludeAmount:
         assert set(result) == _DEFAULT_KEYS
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("em_frame", "expected_provider"),
+        [(True, "akshare-eastmoney-cn"), (False, "akshare-tencent-cn")],
+    )
+    async def test_history_metadata_is_opt_in_and_names_the_selected_leg(
+        self, monkeypatch, em_frame, expected_provider
+    ) -> None:
+        fake = _FakeAk(em_frame=_em_frame() if em_frame else None, tx_frame=_tx_frame())
+        _install(monkeypatch, fake)
+        plain = await fetch_historical("600519", "3y")
+        enriched = await fetch_historical("600519", "3y", include_metadata=True)
+        assert set(plain) == _DEFAULT_KEYS
+        assert enriched["close"] == plain["close"]
+        assert enriched["history_metadata"] == {
+            "provider": expected_provider,
+            "adjustment_request": "forward_adjusted",
+            "adjustment": "unknown",
+            "exchange": "unknown",
+            "timezone": "unknown",
+        }
+        assert "history_metadata" not in await fetch_historical("600519", "3y")
+
+    @pytest.mark.asyncio
+    async def test_yfinance_default_adjustment_is_unknown_and_cache_is_isolated(self, monkeypatch):
+        frame = pd.DataFrame(
+            {"Open": [9.0], "High": [11.0], "Low": [8.0], "Close": [10.0], "Volume": [100]},
+            index=pd.to_datetime(["2026-09-22"]),
+        )
+        class Ticker:
+            def __init__(self, symbol):
+                self.symbol = symbol
+
+            def history(self, **kwargs):
+                assert kwargs == {"period": "3y"}
+                return frame
+
+        monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=Ticker))
+        monkeypatch.setattr(get_settings(), "yfinance_enabled", True)
+        enriched = await fetch_historical("AAPL", "3y", include_metadata=True)
+        plain = await fetch_historical("AAPL", "3y")
+        assert enriched["history_metadata"] == {
+            "provider": "yfinance", "adjustment_request": "unknown", "adjustment": "unknown",
+            "exchange": "unknown", "timezone": "unknown",
+        }
+        assert "history_metadata" not in plain
+        assert plain["close"] == enriched["close"] == [10.0]
+
+    @pytest.mark.asyncio
     async def test_a_frame_without_the_column_adds_no_key(self, monkeypatch) -> None:
         fake = _FakeAk(em_frame=_em_frame(with_amount=False), tx_frame=_tx_frame())
         _install(monkeypatch, fake)

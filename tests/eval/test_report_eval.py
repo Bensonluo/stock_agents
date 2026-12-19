@@ -95,6 +95,7 @@ class TestScenarioEvals:
         a constant-rate decline is a zero-variance series the classifier
         honestly refuses (the iteration-76 fixture lesson)."""
         state = _synthetic_state()
+        state["query"] = "分析 TEST"
         bench = state["market_data"]["TEST"]["benchmark_historical_data"]
         price, closes = 200.0, []
         for i in range(len(bench["dates"])):
@@ -144,6 +145,7 @@ class TestScenarioEvals:
         report stays schema-compliant and the surviving dimensions stay
         visible in the reasoning."""
         state = _synthetic_state("TEST", seed=5)
+        state["query"] = "分析 TEST"
         state["market_data"]["TEST"].pop("historical_data", None)
         state["market_data"].pop("benchmark_historical_data", None)
         state, report = await _run_pipeline(state)

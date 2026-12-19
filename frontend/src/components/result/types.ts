@@ -6,8 +6,10 @@ export interface AnalysisResult {
     decisions?: Record<string, {
       symbol: string
       action: string
+      decision_status?: 'assessed' | 'insufficient_data' | 'risk_limited'
       confidence: number
-      score: number
+      score: number | null
+      rationale?: string
       component_scores?: {
         technical?: number
         fundamental?: number
@@ -28,7 +30,7 @@ export interface AnalysisResult {
       buy_recommendations: number
       sell_recommendations: number
       hold_recommendations: number
-      avg_confidence: number
+      avg_confidence: number | null
     }
     // IC 反馈边的 provenance：本次 run 的复合分混合来自静态 45/30/15
     // 还是测得的维度 IC（决策层每次 run 顶层发射，一块对整次 run）。

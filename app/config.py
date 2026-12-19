@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     # directional dimension clears the evidence gates (runs + dispersion).
     # False = the fixed 45/30/15 blend, always.
     ic_adaptive_weights_enabled: bool = True
+    # Strict replay requires verified exchange sessions and adjusted prices.
+    # Opt-in while the production provider contract is still incomplete.
+    directional_replay_v2_enabled: bool = False
 
     # Daily watchlist auto-run (opt-in scheduler; off by default — behavior is
     # unchanged until explicitly enabled). One analysis workflow per calendar

@@ -29,6 +29,20 @@ RELIABILITY_BINS = 5
 _BIN_EDGE_EPSILON = 1e-9
 
 
+def claim_direction(action: Any) -> str | None:
+    """Normalize the action vocabulary shared by historical replays."""
+    action = str(action or "").lower()
+    if "buy" in action:
+        return "buy"
+    if "sell" in action:
+        return "sell"
+    if "add" in action:
+        return "buy"
+    if "reduce" in action:
+        return "sell"
+    return None
+
+
 def directional_claims(result: dict[str, Any]) -> dict[str, tuple[str, float]]:
     """Extract ``{symbol: (direction, confidence)}`` from a stored result.
 
@@ -41,16 +55,8 @@ def directional_claims(result: dict[str, Any]) -> dict[str, tuple[str, float]]:
     """
     claims: dict[str, tuple[str, float]] = {}
     for symbol, decision in decision_entries(result):
-        action = str(decision.get("action") or "")
-        if "buy" in action:
-            direction = "buy"
-        elif "sell" in action:
-            direction = "sell"
-        elif "add" in action:
-            direction = "buy"
-        elif "reduce" in action:
-            direction = "sell"
-        else:
+        direction = claim_direction(decision.get("action"))
+        if direction is None:
             continue
         confidence = decision.get("confidence")
         if not isinstance(confidence, int | float) or isinstance(confidence, bool):

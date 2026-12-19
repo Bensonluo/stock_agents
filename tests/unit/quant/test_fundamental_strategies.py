@@ -359,7 +359,16 @@ class TestAllocatorAndBacktestIntegration:
         assert len(result["folds"]) >= 2
         assert result["configs_tested"] == 3
         assert result["oos_metrics"]["total_return"] is not None
-        assert result["deflated_sharpe"] is not None
+        assert result["deflated_sharpe"] is None
+        assert any(
+            fold["selected_candidate"] == "fundamental_value_quality"
+            for fold in result["folds"]
+        )
+        assert all(
+            fold["candidate_eligibility"]["multi_fundamental_risk_parity"]["status"]
+            == "insufficient_history"
+            for fold in result["folds"]
+        )
 
 
 class TestApiAndDailyCycleWiring:

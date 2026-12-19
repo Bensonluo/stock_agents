@@ -11,6 +11,7 @@ import {
   QUANT_API,
   defaultStrategyIds,
   type QuantCatalog,
+  type WalkForwardFold,
   type WalkForwardResponse,
 } from '@/lib/quant-api'
 import {
@@ -27,6 +28,8 @@ import {
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { MAX_WALKFORWARD_CANDIDATES, expandCandidates, readBufferList } from '@/lib/selection-buffer'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
+import { WalkForwardInputSnapshot } from './WalkForwardInputSnapshot'
+import { WalkForwardFactorCoverage } from './WalkForwardFactorCoverage'
 import { benchmarkGroups } from './benchmarkGroups'
 import { DrawdownEpisodesTable } from './DrawdownEpisodesTable'
 import { OmegaCurveChart } from './OmegaCurveChart'
@@ -37,16 +40,19 @@ import { trackRecordReading } from '@/lib/track-record'
 import { extremeReading, readRollingExtremes } from '@/lib/rolling-extremes'
 import { readRollingQuarter, readRollingYear, rollingReading } from '@/lib/rolling-windows'
 import { IndexMembershipNote } from './IndexMembershipNote'
+import { ResearchDataCoverageNote } from './ResearchDataCoverageNote'
+import { researchDataDisclosure } from '@/lib/research-data-disclosure'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { UnpricedTailNote } from './UnpricedTailNote'
 import { RunRulesNote } from './RunRulesNote'
 import { WalkForwardCadenceNote } from './WalkForwardCadenceNote'
+import { WalkForwardComparisonNote } from './WalkForwardComparisonNote'
 import { FoldConsistencyNote } from './FoldConsistencyNote'
 import { readWalkForwardEfficiency, wfeLabel } from '../../lib/walk-forward-efficiency'
 import { PboNote } from './PboNote'
 import { sr0HurdleLabel } from '@/lib/walkforward-readout'
 import { UniverseSelect } from './UniverseSelect'
-import { withOosBenchmark } from '@/lib/oos-benchmark-curve'
+import { withOosBenchmark, withOosInitialEquity } from '@/lib/oos-benchmark-curve'
 import { RollingBetaChart } from './RollingBetaChart'
 import { RollingSharpeChart } from './RollingSharpeChart'
 import { RollingVolatilityChart } from './RollingVolatilityChart'
@@ -109,6 +115,62 @@ function readNumberFields(fields: NumberFields): Numbers | string {
   const fitMaxWeight = fields.fitTargetToCapital ? readFitCap(fields.fitCap) : null
   if (typeof fitMaxWeight === 'string') return fitMaxWeight
   return { cash, impact, orderRules, fitMaxWeight }
+}
+
+type EligibilityInfo = NonNullable<WalkForwardFold['candidate_eligibility']>[string]
+
+function EligibilityFailure({ info, catalog }: { info: EligibilityInfo; catalog?: QuantCatalog }) {
+  const failure = info.first_invalid
+  if (!failure) return null
+  const strategy = catalog?.strategies.find((item) => item.id === failure.strategy)?.name_zh ?? failure.strategy
+  const factors = failure.missing_factors.map((name) =>
+    catalog?.factors.find((item) => item.name === name)?.name_zh ?? name
+  )
+  return (
+    <span>
+      {' '}· 首次异常 {failure.date} · 策略 {strategy}
+      {factors.length > 0 && <> · 缺失因子 {factors.join('、')}</>}
+      {typeof info.invalid_count === 'number' && <> · 共 {info.invalid_count} 次异常信号</>}
+    </span>
+  )
+}
+
+export function WalkForwardEligibilityNote({ folds, catalog }: { folds: WalkForwardFold[]; catalog?: QuantCatalog }) {
+  const named = folds.filter((fold) => fold.candidate_eligibility)
+  if (!named.length) return null
+  const empty = named.filter((fold) => fold.status === 'no_eligible_candidate' || fold.status === 'no_rankable_candidate').length
+  const missing = named.flatMap((fold) =>
+    Object.entries(fold.candidate_eligibility ?? {})
+      .filter(([, info]) => info.status !== 'eligible' || info.ranking === 'undefined_sharpe')
+      .map(([name, info]) => ({ fold: fold.fold, name, ...info, displayStatus: info.ranking === 'undefined_sharpe' ? info.ranking : info.status }))
+  )
+  const reasons: Record<string, string> = {
+    insufficient_history: '历史长度不足',
+    missing_fundamentals: '缺少基本面数据',
+    missing_factor_data: '部分因子缺少有效数据',
+    no_valid_scores: '没有可用因子评分',
+    no_tradable_assets: '没有可交易标的',
+    undefined_sharpe: '训练期夏普无法计算',
+  }
+  return (
+    <div role="note" aria-label="候选参评情况" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+      <p>共 {named.length} 折，其中 {empty} 折没有可排名候选，未计入样本外曲线。</p>
+      {missing.length > 0 && (
+        <>
+          <p>部分候选数据不足时，相关折的候选比较不完整，多重检验指标可能无法计算。</p>
+          <ul className="mt-2 space-y-1">
+            {missing.slice(0, 10).map((item) => (
+              <li key={`${item.fold}-${item.name}`}>
+                第 {item.fold + 1} 折 · {item.name} · {reasons[item.displayStatus] ?? item.displayStatus}（至少 {item.required_history} 根历史数据）
+                <EligibilityFailure info={item} catalog={catalog} />
+              </li>
+            ))}
+          </ul>
+          {missing.length > 10 && <p>另有 {missing.length - 10} 条未参评记录未展开。</p>}
+        </>
+      )}
+    </div>
+  )
 }
 
 export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
@@ -243,6 +305,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const oosPoints = result
     ? withOosBenchmark(result.oos_equity, result.oos_benchmark_equity)
     : []
+  const oosChartPoints = withOosInitialEquity(oosPoints, result?.oos_initial_equity)
 
   return (
     <div className="space-y-6">
@@ -461,14 +524,20 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         <>
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
+          <ResearchDataCoverageNote dataMeta={result.data_meta} />
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
           <UnpricedTailNote tail={result.data_meta.unpriced_tail_bars} />
           <RunRulesNote rules={result.rules} />
           <WalkForwardCadenceNote result={result} />
+          <WalkForwardComparisonNote status={result.oos_benchmark_status} />
+          <WalkForwardEligibilityNote folds={result.folds} catalog={catalog} />
+          <WalkForwardFactorCoverage folds={result.folds} catalog={catalog} />
+          <WalkForwardInputSnapshot snapshot={result.input_snapshot} dataMeta={result.data_meta} />
           <PboNote result={result} />
           <DrawdownEpisodesTable episodes={result.oos_drawdown_episodes} />
 
           <MetricCardGroups
+            exportNotes={researchDataDisclosure(result.data_meta)}
             exportName="quant-walkforward-metrics.csv"
             columns="grid-cols-2 lg:grid-cols-3"
             groups={[
@@ -570,7 +639,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
           <Card>
             <CardContent className="p-6 space-y-6">
               <EquityBenchmarkChart
-                data={oosPoints}
+                data={oosChartPoints}
                 title="拼接的样本外资金曲线"
               />
 
@@ -620,7 +689,17 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                           {f.test_start} → {f.test_end}
                         </td>
                         <td className="px-2.5 py-2">
-                          <Badge variant="secondary">{f.selected_candidate}</Badge>
+                          {f.selected_candidate
+                            ? <Badge variant="secondary">{f.selected_candidate}</Badge>
+                            : <span>{f.status === 'no_rankable_candidate' ? '候选无法排名' : '无可参评候选'}</span>}
+                          {f.candidate_eligibility && (
+                            <details className="mt-1">
+                              <summary>候选资格</summary>
+                              {Object.entries(f.candidate_eligibility).map(([name, info]) => (
+                                <p key={name}>{name} · {info.ranking === 'undefined_sharpe' ? '夏普无法计算' : info.status === 'eligible' ? '可参评' : info.status} · 所需历史 {info.required_history} 根<EligibilityFailure info={info} catalog={catalog} /></p>
+                              ))}
+                            </details>
+                          )}
                         </td>
                         <td className="px-2.5 py-2 text-right font-mono">{fmtNum(f.train_sharpe, 2)}</td>
                         <td className="px-2.5 py-2 text-right font-mono">{fmtNum(f.test_sharpe, 2)}</td>

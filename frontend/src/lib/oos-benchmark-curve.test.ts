@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withOosBenchmark } from './oos-benchmark-curve'
+import { withOosBenchmark, withOosInitialEquity } from './oos-benchmark-curve'
 
 const points = [
   { date: '2024-08-22', equity: 1_000_000, return: 0 },
@@ -31,5 +31,23 @@ describe('withOosBenchmark', () => {
 
     expect(out[0].benchmark).toBe(1_000_000)
     expect(out[1]).not.toHaveProperty('benchmark')
+  })
+})
+
+describe('withOosInitialEquity', () => {
+  it('shows the initial capital before the first loss on both paths', () => {
+    const path = withOosBenchmark([
+      { date: '2024-08-22', equity: 900_000, return: -0.1 },
+    ], [{ date: '2024-08-22', equity: 950_000 }])
+    expect(withOosInitialEquity(path, { date: '2024-08-21', equity: 1_000_000 })).toEqual([
+      { date: '2024-08-21', equity: 1_000_000, benchmark: 1_000_000 },
+      { date: '2024-08-22', equity: 900_000, return: -0.1, benchmark: 950_000 },
+    ])
+    expect(path).toHaveLength(1)
+  })
+
+  it('does not invent an initial point for old or empty responses', () => {
+    expect(withOosInitialEquity(points, undefined)).toEqual(points)
+    expect(withOosInitialEquity([], { date: '2024-08-21', equity: 1_000_000 })).toEqual([])
   })
 })

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import UTC
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -18,6 +19,7 @@ from app.agents import (
     SentimentAnalysisAgent,
     TechnicalAnalysisAgent,
 )
+from app.analysis.ic import displayed_decision_snapshot
 from app.monitoring import get_connection_manager, get_monitor
 from app.monitoring.workflow_status import (
     add_log,
@@ -473,6 +475,13 @@ class MultiAgentOrchestrator:
                     "risk_assessment": result.get("risk_assessment"),
                     "execution_metadata": result.get("execution_metadata"),
                 }
+
+                if final_status == "completed":
+                    snapshot = displayed_decision_snapshot(
+                        result_data, source="pipeline", observed_at=datetime.now(UTC).isoformat()
+                    )
+                    if snapshot is not None:
+                        result_data["decision_snapshot"] = snapshot
 
                 db.update_status(
                     thread_id=thread_id,

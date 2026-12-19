@@ -15,12 +15,17 @@ import pandas as pd
 
 from app.backtest.metrics import drawdown_episodes
 from app.quant.backtest.attribution import drawdown_sleeve_contributions
-from app.quant.backtest.engine import PortfolioBacktestConfig, backtest_multi_strategy
+from app.quant.backtest.engine import (
+    PortfolioBacktestConfig,
+    _resolve_defaults,
+    backtest_multi_strategy,
+)
 from app.quant.backtest.walkforward import (
     CandidateFactory,
     PurgedWalkForwardConfig,
     run_purged_walk_forward,
 )
+from app.quant.backtest.walkforward_snapshot import close_coverage, panel_fingerprint
 from app.quant.backtest.warmup import since_first_target
 from app.quant.data.loader import PRESET_UNIVERSES
 from app.quant.data.panel import MarketPanel, RebalanceFreq
@@ -848,6 +853,15 @@ def run_walkforward_on_panel(
     factories: dict[str, Callable[[], Strategy | MultiStrategyAllocator]] = {
         name: _candidate_factory(name) for name in deduped
     }
+    candidate_configurations = {}
+    candidate_configurations_incomplete = []
+    for name, factory in factories.items():
+        candidate = factory()
+        if is_dataclass(candidate) and not isinstance(candidate, type):
+            candidate_configurations[name] = asdict(candidate)
+        else:
+            candidate_configurations[name] = None
+            candidate_configurations_incomplete.append(name)
     wf_cfg = PurgedWalkForwardConfig(
         train_bars=train_bars,
         test_bars=test_bars,
@@ -865,6 +879,7 @@ def run_walkforward_on_panel(
         fit_target_to_capital=fit_target_to_capital,
         fit_max_weight=fit_max_weight,
     )
+    cost, lot_size, t_plus_1, price_limits = _resolve_defaults(panel, bt_cfg)
     res = run_purged_walk_forward(
         panel, factories, wf_config=wf_cfg, bt_config=bt_cfg, estimate_pbo=estimate_pbo
     )
@@ -877,13 +892,63 @@ def run_walkforward_on_panel(
         }
         for dt in res.oos_equity.index
     ]
+    # This point is the capital immediately before the first scored day, not
+    # a test return. Use it for the chart and drawdown episode calculation.
+    initial_point = None
+    episode_equity = res.oos_equity
+    if not res.oos_equity.empty:
+        first_index = panel.dates.get_loc(res.oos_equity.index[0])
+        start_date = (
+            panel.dates[first_index - 1]
+            if first_index > 0
+            else res.oos_equity.index[0] - pd.Timedelta(days=1)
+        )
+        initial_point = {"date": start_date.strftime("%Y-%m-%d"), "equity": initial_cash}
+        anchor = pd.Series([initial_cash], index=pd.DatetimeIndex([start_date]))
+        episode_equity = pd.concat([anchor, res.oos_equity])
     return sanitize_json(
         {
             "folds": res.folds,
+            "input_snapshot": {
+                "schema_version": "1.0",
+                "panel_fingerprint": panel_fingerprint(panel),
+                "panel_fingerprint_version": "stock-agents-walkforward-panel-v1",
+                "market": panel.market,
+                "symbols": list(panel.symbols),
+                "start": panel.dates[0].strftime("%Y-%m-%d"),
+                "end": panel.dates[-1].strftime("%Y-%m-%d"),
+                "bars": panel.n_bars,
+                "close_coverage": close_coverage(panel),
+                "walkforward_config": asdict(wf_cfg),
+                "backtest_config": asdict(bt_cfg),
+                "resolved_cost_model": asdict(cost),
+                "resolved_execution": {
+                    "lot_size": lot_size,
+                    "enforce_t_plus_1": t_plus_1,
+                    "enforce_price_limits": price_limits,
+                },
+                "candidate_configurations": candidate_configurations,
+                "candidate_configurations_incomplete": candidate_configurations_incomplete,
+                "estimate_pbo": estimate_pbo,
+                "code_version": None,
+                "caveat": (
+                    "Fingerprint identifies the loaded panel; it does not archive it. "
+                    "Provider metadata and historical membership provenance are reported separately. "
+                    "Code version and working-tree changes are not captured; replay is not guaranteed. "
+                    "A null candidate configuration means its parameters are unavailable."
+                ),
+            },
             "oos_equity": oos_points,
             "oos_metrics": res.oos_metrics,
-            "oos_drawdown_episodes": drawdown_episodes(res.oos_equity),
+            "oos_initial_equity": initial_point,
+            "oos_drawdown_episodes": drawdown_episodes(episode_equity),
             "oos_benchmark_equity": _benchmark_points(res.oos_benchmark_equity),
+            "oos_benchmark_status": (
+                "no_test_periods" if res.oos_equity.empty else
+                "not_provided" if panel.benchmark_close is None else
+                "incomplete_prices" if res.oos_benchmark_equity is None else
+                "available"
+            ),
             "configs_tested": res.configs_tested,
             "trial_sharpes": res.trial_sharpes,
             "deflated_sharpe": res.deflated_sharpe,

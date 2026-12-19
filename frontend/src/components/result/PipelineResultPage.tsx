@@ -125,6 +125,8 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
   // 获取操作建议
   const getActionInfo = (action: string) => {
     const a = action?.toLowerCase() || 'hold'
+    if (a === 'add') return { text: '加仓', color: 'text-green-600', bg: 'bg-green-50 border-green-200', icon: TrendingUp }
+    if (a === 'reduce') return { text: '减仓', color: 'text-red-600', bg: 'bg-red-50 border-red-200', icon: TrendingDown }
     if (a.includes('buy')) return {
       text: '买入',
       color: 'text-green-600',
@@ -202,11 +204,27 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
     )
   }
 
-  const actionInfo = getActionInfo(decision?.action || '')
+  const missingDecision = (d: NonNullable<typeof decision>) =>
+    d.decision_status === 'insufficient_data' ||
+    (!d.decision_status && (d.score === null || d.rationale?.startsWith('Decision engine error')))
+  const decisionMissing = decision ? missingDecision(decision) : false
+  const baseActionInfo = getActionInfo(decision?.action || '')
+  const actionInfo = decisionMissing
+    ? { ...baseActionInfo, text: '暂无法判断' }
+    : decision?.decision_status === 'risk_limited'
+      ? { ...baseActionInfo, text: '风险限制，暂不增加暴露' }
+      : decision?.decision_status === 'assessed' && decision.action === 'hold'
+        ? { ...baseActionInfo, text: '当前信号中性' }
+      : baseActionInfo
   const ActionIcon = actionInfo.icon
   const portfolio = result.decision?.portfolio_summary
-  const weights = result.decision?.dimension_weights
   const allDecisions = Object.values(result.decision?.decisions ?? {})
+  const visibleDecisions = allDecisions.filter((d) => !missingDecision(d) && d.decision_status !== 'risk_limited')
+  const insufficientCount = allDecisions.filter(missingDecision).length
+  const riskLimitedCount = allDecisions.filter((d) => d.decision_status === 'risk_limited').length
+  const confidenceValues = visibleDecisions.map((d) => d.confidence).filter((value) => typeof value === 'number' && Number.isFinite(value))
+  const averageStrength = confidenceValues.length ? confidenceValues.reduce((a, b) => a + b, 0) / confidenceValues.length : null
+  const weights = result.decision?.dimension_weights
   const isMultiSymbol = (portfolio?.total_symbols ?? allDecisions.length) > 1
 
   return (
@@ -277,20 +295,29 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                 <div className="text-sm font-semibold text-slate-700">组合概览</div>
                 <div className="flex items-center gap-4 text-sm font-medium">
-                  <span className="text-green-600">{portfolio.buy_recommendations} 买入</span>
-                  <span className="text-amber-600">{portfolio.hold_recommendations} 持有</span>
-                  <span className="text-red-600">{portfolio.sell_recommendations} 卖出</span>
+                  <span className="text-green-600">{visibleDecisions.filter((d) => d.action.includes('buy') || d.action === 'add').length} 买入或加仓</span>
+                  <span className="text-amber-600">{visibleDecisions.filter((d) => d.action === 'hold').length} 持有</span>
+                  <span className="text-red-600">{visibleDecisions.filter((d) => d.action.includes('sell') || d.action === 'reduce').length} 卖出或减仓</span>
+                  {insufficientCount > 0 && <span>{insufficientCount} 暂无法判断</span>}
+                  {riskLimitedCount > 0 && <span>{riskLimitedCount} 风险限制</span>}
                 </div>
                 <div className="text-sm text-slate-500">
-                  共 {portfolio.total_symbols} 个标的 · 平均置信度{' '}
-                  <span className="font-semibold">{formatPercent(portfolio.avg_confidence, 0)}</span>
+                  共 {portfolio.total_symbols} 个标的 · 平均规则信号强度{' '}
+                  <span className="font-semibold">{formatPercent(averageStrength, 0)}</span>
                 </div>
               </div>
               <div>
                 <div className="text-xs font-medium text-slate-500 mb-1.5">全部标的建议</div>
                 <div className="space-y-1">
                   {allDecisions.map((d) => {
-                    const info = getActionInfo(d.action)
+                    const base = getActionInfo(d.action)
+                    const info = missingDecision(d)
+                      ? { ...base, text: '暂无法判断' }
+                      : d.decision_status === 'risk_limited'
+                        ? { ...base, text: '风险限制，暂不增加暴露' }
+                        : d.decision_status === 'assessed' && d.action === 'hold'
+                          ? { ...base, text: '当前信号中性' }
+                        : base
                     return (
                       <div
                         key={d.symbol}
@@ -299,7 +326,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                         <span className="font-medium text-slate-700">{d.symbol}</span>
                         <span className="flex items-center gap-4">
                           <span className={info.color}>{info.text}</span>
-                          <span className="text-slate-500">{formatPercent(d.confidence, 0)}</span>
+                          <span className="text-slate-500">{missingDecision(d) ? '暂无' : formatPercent(d.confidence, 0)}</span>
                         </span>
                       </div>
                     )
@@ -327,7 +354,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       {actionInfo.text}
                     </h2>
                     <p className="text-slate-600 mt-1">
-                      置信度 <span className="font-semibold">{formatPercent(decision.confidence, 1)}</span>
+                      规则信号强度 <span className="font-semibold">{decisionMissing ? '暂无' : formatPercent(decision.confidence, 1)}</span>
                     </p>
                   </div>
                 </div>
@@ -450,7 +477,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               )}
 
               {/* 价格目标 */}
-              {decision.price_targets && (
+              {!decisionMissing && decision.decision_status !== 'risk_limited' && decision.price_targets && (
                 <div className="mt-6 flex items-center gap-8 p-4 bg-white rounded-lg border">
                   <div className="flex items-center gap-2">
                     <DollarSign className="h-5 w-5 text-slate-400" />
@@ -481,7 +508,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               )}
 
               {/* 仓位建议 */}
-              {decision.position_size?.percentage_of_portfolio && (
+              {!decisionMissing && decision.decision_status !== 'risk_limited' && decision.position_size?.percentage_of_portfolio && (
                 <div className="mt-4 flex items-center gap-2 text-sm text-slate-600">
                   <PieChart className="h-4 w-4" />
                   <span>建议仓位：<strong>{decision.position_size.percentage_of_portfolio}%</strong> 的投资组合</span>

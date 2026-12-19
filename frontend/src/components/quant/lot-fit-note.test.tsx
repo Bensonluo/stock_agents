@@ -254,7 +254,7 @@ describe('panel wiring', () => {
     )
     expect(cashNote().textContent).toContain('6 / 24 次')
     // Each disclosure keeps its own role, so none hides another.
-    expect(screen.getAllByRole('note')).toHaveLength(2)
+    expect(screen.getByRole('note', { name: '行情覆盖' })).toBeInTheDocument()
     expect(screen.getAllByRole('status')).toHaveLength(1)
   })
 
@@ -265,7 +265,8 @@ describe('panel wiring', () => {
     run()
 
     await screen.findByText('索提诺比率')
-    expect(screen.queryByRole('note')).toBeNull()
+    expect(screen.queryByRole('note', { name: '整手取舍' })).toBeNull()
+    expect(screen.queryByRole('note', { name: '目标全为现金的调仓' })).toBeNull()
   })
 
   it('reads the starting capital from the run, not from the form', async () => {
@@ -294,7 +295,9 @@ describe('panel wiring', () => {
       '299 个目标股票里 4 个低于它'
     )
     // Each disclosure keeps its own role, so none hides another.
-    expect(screen.getAllByRole('note')).toHaveLength(3)
+    expect(lotNote()).toBeInTheDocument()
+    expect(cashNote()).toBeInTheDocument()
+    expect(screen.getByRole('note', { name: '行情覆盖' })).toBeInTheDocument()
   })
 
   it('sends the three order rules as the form holds them', async () => {

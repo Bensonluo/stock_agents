@@ -123,7 +123,9 @@ def _option_snapshot(percentile: float, current: float) -> dict[str, Any]:
 
 def _cn_state() -> dict[str, Any]:
     """Fresh single-CN-symbol state (seeded: deterministic buy band)."""
-    return _synthetic_state(CN)
+    state = _synthetic_state(CN)
+    state["query"] = f"分析 {CN}"
+    return state
 
 
 async def _run_pipeline(state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:

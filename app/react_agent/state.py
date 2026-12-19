@@ -48,6 +48,7 @@ class ReActState(TypedDict):
     risk_assessment: dict
     decision: dict
     report: dict | None
+    report_formula_version: str | None
     agent_outputs: Annotated[list[dict], add_items]
     errors: Annotated[list[dict], add_items]
     retry_count: int
@@ -98,6 +99,7 @@ def create_initial_react_state(
         "risk_assessment": {},
         "decision": {},
         "report": None,
+        "report_formula_version": None,
         "final_answer": None,
         "accumulated_cost": 0.0,
         "accumulated_tokens": {"input": 0, "output": 0},

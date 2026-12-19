@@ -142,9 +142,8 @@ class TestTheRulesAsARequestStatesThem:
         body = _post(walkforward_rules_client, min_trade_notional=1e9)
 
         assert body["rules"]["min_trade_notional"] == 1e9
-        assert body["oos_equity"]
-        assert all(point["return"] == 0.0 for point in body["oos_equity"])
-        assert {point["equity"] for point in body["oos_equity"]} == {float(CASH)}
+        assert body["oos_equity"] == []
+        assert any(f["status"] == "no_rankable_candidate" for f in body["folds"])
 
     @pytest.mark.parametrize(
         "rule",
@@ -188,7 +187,8 @@ class TestTheFitAsARequestAsksForIt:
         body = _post(walkforward_rules_client, fit_target_to_capital=True, fit_max_weight=0.001)
 
         assert body["rules"]["fit_max_weight"] == 0.001
-        assert {point["equity"] for point in body["oos_equity"]} == {float(CASH)}
+        assert body["oos_equity"] == []
+        assert any(f["status"] == "no_rankable_candidate" for f in body["folds"])
         assert any(point["return"] != 0.0 for point in uncapped["oos_equity"])
         assert _oos_returns(body) != _oos_returns(uncapped)
 
@@ -268,7 +268,10 @@ def test_the_response_states_the_walk_forward_efficiency(walkforward_rules_clien
 
     for fold in body["folds"]:
         assert fold["train_bars"] >= 1 and fold["test_bars"] >= 1
-        assert isinstance(fold["train_return"], int | float)
+        if fold["status"] == "ok":
+            assert isinstance(fold["train_return"], int | float)
+        else:
+            assert fold["train_return"] is None and fold["selected_candidate"] is None
     reading = body["walk_forward_efficiency"]
     if reading is not None:
         assert set(reading) == {"ratio", "folds_read", "folds_total"}

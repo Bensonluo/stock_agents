@@ -157,6 +157,25 @@ export const API = {
     }
     return response.json() as Promise<ConfidenceCalibrationResponse>
   },
+  getConfidenceCalibrationGroups: async (horizonBars = 20) => {
+    const response = await fetch(
+      `${API_BASE_URL}/api/history/ic/calibration/groups?horizon_bars=${horizonBars}`
+    )
+    if (!response.ok) {
+      throw new Error(await apiErrorMessage(response, 'Failed to get grouped calibration'))
+    }
+    return response.json() as Promise<ConfidenceCalibrationGroupsResponse>
+  },
+
+  getStrictDirectionReplay: async (horizonBars = 20) => {
+    const response = await fetch(
+      `${API_BASE_URL}/api/history/direction-v2?horizon_bars=${horizonBars}`
+    )
+    if (!response.ok) {
+      throw new Error(await apiErrorMessage(response, 'Failed to check strict replay'))
+    }
+    return response.json() as Promise<StrictDirectionReplayResponse>
+  },
 
   getTopKPortfolio: async (horizonBars = 20, topK = 1) => {
     const response = await fetch(
@@ -652,6 +671,39 @@ export interface ConfidenceCalibrationResponse {
   brier_skill_score?: number | null
   reliability?: ReliabilityBin[]
   execution_time?: number
+}
+
+export interface ConfidenceCalibrationGroup extends ConfidenceCalibrationResponse {
+  source: 'react' | 'pipeline' | 'unknown'
+  formula_version: string | null
+  formula_version_known: boolean
+  runs_skipped_reasons: Record<string, number>
+  claim_counts?: Record<string, number>
+}
+
+export interface ConfidenceCalibrationGroupsResponse {
+  method: string
+  horizon_bars: number
+  records_examined: number
+  groups: ConfidenceCalibrationGroup[]
+  caveat: string
+}
+
+export interface StrictDirectionReplayResponse {
+  status: 'disabled' | 'unavailable' | 'ok'
+  reason: string | null
+  horizon_bars: number
+  records_examined?: number
+  symbols_attempted?: number
+  symbols_omitted_by_limit?: number
+  counts: Record<string, number>
+  observations: Array<{
+    symbol: string
+    action: string
+    entry_date: string
+    exit_date: string
+    correct: boolean
+  }>
 }
 
 export interface TopKPortfolioResponse {

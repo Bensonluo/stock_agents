@@ -18,11 +18,13 @@ export function MetricCardGroups({
   groups,
   columns,
   exportName = null,
+  exportNotes = [],
 }: {
   groups: MetricCardGroup[]
   columns: string
   /** The file name a surface gives its CSV; no export when left out. */
   exportName?: string | null
+  exportNotes?: Array<{ label: string; value: string }>
 }) {
   const exported = exportName !== null && groups.some((group) => group.cards.length > 0)
   return (
@@ -32,7 +34,7 @@ export function MetricCardGroups({
           <button
             type="button"
             className="rounded-md border border-input px-3 py-1 text-xs text-muted-foreground hover:bg-accent"
-            onClick={() => downloadMetricsCsv(groups, exportName)}
+            onClick={() => downloadMetricsCsv(groups, exportName, exportNotes)}
           >
             导出指标 CSV
           </button>

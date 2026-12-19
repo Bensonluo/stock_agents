@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import numpy as np
@@ -83,14 +83,26 @@ class CrossSectionalFactorStrategy:
         candidates = tradable_candidates(work)
         active_factors: list[str] = []
         fundamental_factors_active: list[str] = []
+        factor_coverage: dict[str, dict[str, int | float | None]] = {}
         for fname, frame in factors.items():
-            if not frame.empty and frame.iloc[-1].reindex(candidates).notna().any():
+            valid_count = (
+                int(np.isfinite(frame.iloc[-1].reindex(candidates).to_numpy(dtype=float)).sum())
+                if not frame.empty else 0
+            )
+            eligible_count = len(candidates)
+            factor_coverage[fname] = {
+                "valid": valid_count,
+                "eligible": eligible_count,
+                "ratio": valid_count / eligible_count if eligible_count else None,
+            }
+            if valid_count:
                 active_factors.append(fname)
                 if reg.get(fname).requires_fundamentals:
                     fundamental_factors_active.append(fname)
 
         if self.require_fundamental_coverage and not fundamental_factors_active:
-            return zero_signal(self.name, panel, reason="missing_fundamentals")
+            empty = zero_signal(self.name, panel, reason="missing_fundamentals")
+            return replace(empty, metadata={**empty.metadata, "factor_coverage": factor_coverage})
 
         combined = combine_factors(
             factors,
@@ -102,7 +114,8 @@ class CrossSectionalFactorStrategy:
         scored = latest_scores.reindex(candidates).dropna().sort_values(ascending=False)
 
         if scored.empty:
-            return zero_signal(self.name, panel, reason="no_valid_scores", scores=latest_scores)
+            empty = zero_signal(self.name, panel, reason="no_valid_scores", scores=latest_scores)
+            return replace(empty, metadata={**empty.metadata, "factor_coverage": factor_coverage})
 
         if self.top_k is not None:
             k = max(1, min(int(self.top_k), len(scored)))
@@ -135,6 +148,7 @@ class CrossSectionalFactorStrategy:
             "combine_method": self.combine_method,
             "active_factors": active_factors,
             "fundamental_factors_active": fundamental_factors_active,
+            "factor_coverage": factor_coverage,
         }
         if self.selection_buffer > 0:
             metadata["selection_buffer"] = self.selection_buffer

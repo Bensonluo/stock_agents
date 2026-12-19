@@ -21,7 +21,7 @@ import hashlib
 import json
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable
-from math import sqrt
+from math import isfinite, sqrt
 from statistics import fmean, stdev
 from time import monotonic
 from typing import Any
@@ -30,6 +30,7 @@ from app.analysis.forecast_calibration import (
     brier_score,
     brier_skill_score,
     claim_correct,
+    claim_direction,
     directional_claims,
     reliability_curve,
 )
@@ -39,7 +40,9 @@ from app.analysis.ic import (
     MIN_IC_SYMBOLS,
     STATIC_DIMENSION_WEIGHTS,
     adaptive_dimension_weights,
+    conflicting_decision_symbols,
     decision_dimension_scores,
+    decision_entries,
     decision_formula_version,
     decision_scores,
     ic_summary,
@@ -64,7 +67,10 @@ MAX_DECAY_HORIZONS = 6
 MAX_HORIZON_BARS = 250
 
 CAVEAT = (
-    "Historical runs were produced by evolving decision formulas; " "IC aggregates across vintages."
+    "Historical runs were produced by evolving decision formulas; "
+    "legacy replay aggregates across vintages and execution paths using the "
+    "task creation date, not the report visibility time. Pipeline ranking scores "
+    "can be internal and need not have appeared in the report."
 )
 
 CALIBRATION_CAVEAT = (
@@ -106,7 +112,21 @@ def _new_bucket() -> _Bucket:
     }
 
 
-def _decisions_fingerprint(result: dict[str, Any], run_date: str) -> str | None:
+def _decision_source(record: AnalysisRecord, result: dict[str, Any]) -> str:
+    snapshot = result.get("decision_snapshot")
+    source = snapshot.get("source") if isinstance(snapshot, dict) else None
+    if source in ("react", "pipeline"):
+        return source
+    if record.thread_id.startswith("react-"):
+        return "react"
+    if record.thread_id.startswith("daily-"):
+        return "pipeline"
+    return "unknown"
+
+
+def _decisions_fingerprint(
+    result: dict[str, Any], run_date: str, *, source: str | None = None
+) -> str | None:
     """Stable (date, decisions-content) key for duplicate detection.
 
     A re-submitted request stores a new record carrying the same date and
@@ -116,11 +136,30 @@ def _decisions_fingerprint(result: dict[str, Any], run_date: str) -> str | None:
     block cannot be serialized (defensive: stored results are JSON
     already); callers treat that as unique.
     """
-    decisions = (result.get("decision") or {}).get("decisions")
-    if decisions is None:
-        decisions = result.get("decisions")
+    # Hash the same normalized claims used by replay. Exclude narrative copy,
+    # which may vary between retries without changing the measured decision.
+    entries = decision_entries(result)
+    if not entries:
+        return None
+    keys = ("action", "confidence", "score", "composite_score", "component_scores")
+    decisions = {
+        symbol: {key: decision[key] for key in keys if key in decision}
+        for symbol, decision in entries
+    }
+    snapshot = result.get("decision_snapshot")
+    if source is None:
+        source = snapshot.get("source") if isinstance(snapshot, dict) else None
     try:
-        blob = json.dumps(decisions, sort_keys=True, separators=(",", ":"), default=str)
+        blob = json.dumps(
+            {
+                "decisions": decisions,
+                "ranking_scores": decision_scores(result),
+                "dimension_scores": decision_dimension_scores(result),
+                "source": source,
+                "formula_version": decision_formula_version(result),
+            },
+            sort_keys=True, separators=(",", ":"), default=str,
+        )
     except (TypeError, ValueError):
         return None
     return f"{run_date}:{hashlib.sha256(blob.encode()).hexdigest()}"
@@ -235,7 +274,9 @@ async def _replay(
 
         # Duplicate defense: same date + same decisions content is one
         # measured sample no matter how many stored records carry it.
-        fingerprint = _decisions_fingerprint(result, run_date)
+        fingerprint = _decisions_fingerprint(
+            result, run_date, source=_decision_source(record, result)
+        )
         if fingerprint is not None:
             if fingerprint in seen_samples:
                 for bucket in buckets.values():
@@ -500,6 +541,7 @@ async def evaluate_confidence_calibration(
     limit: int = 200,
     records: list[AnalysisRecord] | None = None,
     fetch_history: HistoryFetcher | None = None,
+    deduplicate_by_claim: bool = False,
 ) -> dict[str, Any]:
     """Calibrate decision-layer confidence against realized outcomes.
 
@@ -523,8 +565,29 @@ async def evaluate_confidence_calibration(
     runs_evaluated = 0
     runs_pending = 0
     runs_skipped = 0
+    skip_reasons = {
+        "malformed_result": 0,
+        "missing_or_conflicting_decisions": 0,
+        "no_directional_action": 0,
+        "missing_or_invalid_strength": 0,
+        "missing_record_date": 0,
+        "missing_or_unusable_price_history": 0,
+    }
     runs_duplicate = 0
+    claim_counts = {
+        "examined": 0,
+        "evaluated": 0,
+        "pending_maturity": 0,
+        "no_directional_action": 0,
+        "missing_or_invalid_strength": 0,
+        "missing_record_date": 0,
+        "duplicate_record": 0,
+        "duplicate_claim": 0,
+        "missing_or_unusable_price_history": 0,
+        "conflicting_decision": 0,
+    }
     seen: set[str] = set()
+    seen_claims: set[tuple[Any, ...]] = set()
     series_cache: dict[str, tuple[list[str], list[float]] | None] = {}
 
     async def _series(symbol: str) -> tuple[list[str], list[float]] | None:
@@ -534,11 +597,17 @@ async def evaluate_confidence_calibration(
             except Exception as e:  # noqa: BLE001 - one dead symbol must not sink the run
                 logger.warning(f"[calibration] history fetch failed for {symbol}: {e}")
                 data = None
-            series_cache[symbol] = (
-                (list(data["dates"]), [float(c) for c in data["close"]])
-                if data and data.get("dates") and data.get("close")
-                else None
-            )
+            try:
+                dates = list(data["dates"]) if data and data.get("dates") else []
+                closes = [float(c) for c in data["close"]] if data and data.get("close") else []
+                if (not dates or len(dates) != len(closes)
+                        or any(not isinstance(d, str) for d in dates)
+                        or any(a >= b for a, b in zip(dates, dates[1:], strict=False))):
+                    series_cache[symbol] = None
+                else:
+                    series_cache[symbol] = dates, closes
+            except (ValueError, TypeError, KeyError):
+                series_cache[symbol] = None
         return series_cache[symbol]
 
     for record in records:
@@ -548,48 +617,97 @@ async def evaluate_confidence_calibration(
             result = None
         if not isinstance(result, dict):
             runs_skipped += 1
+            skip_reasons["malformed_result"] += 1
             continue
 
         claims = directional_claims(result)
+        entries = dict(decision_entries(result))
+        conflicts = conflicting_decision_symbols(result)
+        claim_counts["examined"] += len(entries) + len(conflicts)
+        claim_counts["conflicting_decision"] += len(conflicts)
+        for symbol, entry in entries.items():
+            if not claim_direction(entry.get("action")):
+                claim_counts["no_directional_action"] += 1
+            elif symbol not in claims:
+                claim_counts["missing_or_invalid_strength"] += 1
         run_date = (record.created_at or "")[:10]
-        if not claims or not run_date:
+        if not claims:
             runs_skipped += 1
+            if not entries:
+                skip_reasons["missing_or_conflicting_decisions"] += 1
+            elif any(claim_direction(entry.get("action")) for entry in entries.values()):
+                skip_reasons["missing_or_invalid_strength"] += 1
+            else:
+                skip_reasons["no_directional_action"] += 1
+            continue
+        if not run_date:
+            runs_skipped += 1
+            skip_reasons["missing_record_date"] += 1
+            claim_counts["missing_record_date"] += len(claims)
             continue
 
         # Same dedup key as the IC replay — a re-submitted request stores a
         # new record carrying the same date and claims; scoring both copies
         # double-counts one measurement in the Brier/reliability aggregates.
-        fingerprint = _decisions_fingerprint(result, run_date)
+        fingerprint = _decisions_fingerprint(
+            result, run_date, source=_decision_source(record, result)
+        )
         if fingerprint is not None:
             if fingerprint in seen:
                 runs_duplicate += 1
+                claim_counts["duplicate_record"] += len(claims)
                 continue
             seen.add(fingerprint)
 
         run_pairs: list[tuple[float, bool]] = []
         pending = False
+        claims_processed = 0
         for symbol, (direction, confidence) in claims.items():
+            if deduplicate_by_claim:
+                claim_key = (
+                    _decision_source(record, result),
+                    decision_formula_version(result),
+                    symbol,
+                    run_date,
+                    str(entries[symbol].get("action") or "").lower(),
+                    confidence,
+                )
+                if claim_key in seen_claims:
+                    claim_counts["duplicate_claim"] += 1
+                    continue
+                seen_claims.add(claim_key)
+            claims_processed += 1
             series = await _series(symbol)
             if series is None:
+                claim_counts["missing_or_unusable_price_history"] += 1
                 continue  # no data at all — the claim drops out
             dates, closes = series
             if run_date < dates[0]:
                 # Record predates the fetched window — bar 0 would be a later
                 # bar posing as the entry price. The claim drops out (not
                 # pending: uncovered data is a skip, not immaturity).
+                claim_counts["missing_or_unusable_price_history"] += 1
                 continue
             entry_i = bisect_left(dates, run_date)
             if entry_i >= len(dates):
                 pending = True
+                claim_counts["pending_maturity"] += 1
                 continue
             exit_i = entry_i + horizon_bars
             if exit_i >= len(closes):
                 pending = True
+                claim_counts["pending_maturity"] += 1
                 continue
             entry, exit_price = closes[entry_i], closes[exit_i]
-            if entry > 0 and exit_price > 0:
+            if isfinite(entry) and isfinite(exit_price) and entry > 0 and exit_price > 0:
                 run_pairs.append((confidence, claim_correct(direction, exit_price / entry - 1)))
+                claim_counts["evaluated"] += 1
+            else:
+                claim_counts["missing_or_unusable_price_history"] += 1
 
+        if not claims_processed:
+            runs_duplicate += 1
+            continue
         pairs.extend(run_pairs)
         if run_pairs:
             runs_evaluated += 1
@@ -597,6 +715,7 @@ async def evaluate_confidence_calibration(
             runs_pending += 1
         else:
             runs_skipped += 1
+            skip_reasons["missing_or_unusable_price_history"] += 1
 
     payload: dict[str, Any] = {
         "method": "brier_reliability",
@@ -605,7 +724,9 @@ async def evaluate_confidence_calibration(
         "runs_evaluated": runs_evaluated,
         "runs_pending_maturity": runs_pending,
         "runs_skipped": runs_skipped,
+        "runs_skipped_reasons": skip_reasons,
         "runs_duplicate": runs_duplicate,
+        "claim_counts": claim_counts,
         "caveat": CALIBRATION_CAVEAT,
     }
     if not pairs:
@@ -623,6 +744,86 @@ async def evaluate_confidence_calibration(
         status="ok",
     )
     return payload
+
+
+async def evaluate_calibration_groups(
+    *,
+    horizon_bars: int = 20,
+    limit: int = 200,
+    records: list[AnalysisRecord] | None = None,
+    fetch_history: HistoryFetcher | None = None,
+) -> dict[str, Any]:
+    """Report legacy calibration separately by execution path and formula version.
+
+    Historical records without an explicit path remain unknown. Versions are
+    never inferred from the current implementation.
+    """
+    if horizon_bars <= 0:
+        raise ValueError("horizon_bars must be positive")
+    records, fetch_history = _resolve_inputs(records, limit, fetch_history)
+    grouped: dict[tuple[str, str | None], list[AnalysisRecord]] = {}
+    for record in records:
+        try:
+            result = json.loads(record.result or "")
+        except (ValueError, TypeError):
+            result = {}
+        if not isinstance(result, dict):
+            result = {}
+        source = _decision_source(record, result)
+        version = decision_formula_version(result)
+        grouped.setdefault((source, version), []).append(record)
+
+    # A symbol may occur in several groups. Fetch its historical series once
+    # for this report, including failures, rather than once per formula.
+    history: dict[str, dict[str, Any] | None] = {}
+
+    async def cached(symbol: str) -> dict[str, Any] | None:
+        if symbol not in history:
+            try:
+                history[symbol] = await fetch_history(symbol)
+            except Exception:
+                history[symbol] = None
+        return history[symbol]
+
+    groups = []
+    for (source, version), group_records in sorted(
+        grouped.items(), key=lambda item: (item[0][0], item[0][1] or "")
+    ):
+        result = await evaluate_confidence_calibration(
+            horizon_bars=horizon_bars, records=group_records, fetch_history=cached,
+            deduplicate_by_claim=True,
+        )
+        groups.append({
+            "source": source,
+            "formula_version": version,
+            "formula_version_known": version is not None,
+            **result,
+            "exclusion_notes": {
+                "runs_skipped": (
+                    "Malformed or conflicting decisions, no directional claim with valid "
+                    "strength, missing record date, unavailable or invalid price history."
+                ),
+                "runs_pending_maturity": (
+                    "No claim in the record could be evaluated yet and at least one "
+                    "does not have the required forward observations."
+                ),
+                "runs_duplicate": (
+                    "Every valid directional claim was already present on the same record date "
+                    "within this source and formula group."
+                ),
+            },
+        })
+    return {
+        "method": "legacy_calibration_by_source_and_formula",
+        "horizon_bars": horizon_bars,
+        "records_examined": len(records),
+        "groups": groups,
+        "caveat": (
+            "These are legacy research diagnostics using the task creation date, not the "
+            "first close after report visibility. Unknown versions are grouped as unknown, "
+            "not assumed to share a formula. Do not treat the groups as calibrated win rates."
+        ),
+    }
 
 
 async def evaluate_topk_portfolio(

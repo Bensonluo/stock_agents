@@ -57,6 +57,8 @@ import { SleeveSignalNote } from './SleeveSignalNote'
 import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { IndexMembershipNote } from './IndexMembershipNote'
+import { ResearchDataCoverageNote } from './ResearchDataCoverageNote'
+import { researchDataDisclosure } from '@/lib/research-data-disclosure'
 import { LotFitNote } from './LotFitNote'
 import { MinimumTradeNote } from './MinimumTradeNote'
 import { ProviderBackoffNote } from './ProviderBackoffNote'
@@ -480,6 +482,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         <>
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
+          <ResearchDataCoverageNote dataMeta={result.data_meta} />
           <ProviderBackoffNote backoff={result.data_meta.provider_backoff} />
           <UnpricedTailNote tail={result.data_meta.unpriced_tail_bars} />
           <RunRulesNote rules={result.manifest.config} />
@@ -493,6 +496,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
           <SinceFirstTargetNote result={result} />
           <RebalanceNeighboursNote result={result} />
           <MetricCardGroups
+            exportNotes={researchDataDisclosure(result.data_meta)}
             exportName="quant-backtest-metrics.csv"
             columns="grid-cols-2 lg:grid-cols-4"
             groups={[

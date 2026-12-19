@@ -10,7 +10,7 @@ after multiple-testing selection bias.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -23,14 +23,18 @@ from app.quant.backtest.engine import (
     PortfolioBacktestResult,
     backtest_multi_strategy,
     backtest_strategy,
+    run_portfolio_backtest,
 )
 from app.quant.backtest.pbo import probability_of_backtest_overfitting
 from app.quant.backtest.wfe import walk_forward_efficiency
 from app.quant.data.panel import MarketPanel, RebalanceFreq
-from app.quant.strategies.allocator import MultiStrategyAllocator
-from app.quant.strategies.base import Strategy
+from app.quant.factors.library import DEFAULT_REGISTRY
+from app.quant.strategies.allocator import MultiStrategyAllocator, run_multi_strategy_schedule
+from app.quant.strategies.base import Strategy, generate_weight_schedule
+from app.quant.strategies.cross_sectional import CrossSectionalFactorStrategy
 
 CandidateFactory = Callable[[], Strategy | MultiStrategyAllocator]
+MAX_FACTOR_COVERAGE_ROWS = 25
 
 
 @dataclass(frozen=True)
@@ -143,6 +147,148 @@ def _finite_or_none(value: Any) -> float | None:
     return None
 
 
+class _AuditedStrategy:
+    """Capture data-quality failures from the actual stateful strategy calls."""
+
+    def __init__(
+        self,
+        strategy: Strategy,
+        failures: list[dict[str, Any]],
+        coverage: dict[tuple[str, str], dict[str, Any]],
+    ) -> None:
+        self._strategy = strategy
+        self._failures = failures
+        self._coverage = coverage
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._strategy, name)
+
+    def generate_weights(self, panel: MarketPanel, *, current_weights: pd.Series | None = None):
+        signal = self._strategy.generate_weights(panel, current_weights=current_weights)
+        for factor, counts in signal.metadata.get("factor_coverage", {}).items():
+            key = (self._strategy.name, factor)
+            summary = self._coverage.setdefault(key, {
+                "strategy": self._strategy.name,
+                "factor": factor,
+                "observations": 0,
+                "zero_denominator_observations": 0,
+                "min_ratio": None,
+                "min_date": None,
+                "min_valid": None,
+                "min_eligible": None,
+            })
+            summary["observations"] += 1
+            ratio = counts["ratio"]
+            if ratio is None:
+                summary["zero_denominator_observations"] += 1
+            elif summary["min_ratio"] is None or ratio < summary["min_ratio"]:
+                summary.update({
+                    "min_ratio": ratio,
+                    "min_date": panel.dates[-1].strftime("%Y-%m-%d"),
+                    "min_valid": counts["valid"],
+                    "min_eligible": counts["eligible"],
+                })
+        reason = signal.metadata.get("reason")
+        invalid_reasons = {
+            "insufficient_history",
+            "missing_fundamentals",
+            "no_valid_scores",
+            "no_tradable_assets",
+        }
+        missing_factors: list[str] = []
+        if isinstance(self._strategy, CrossSectionalFactorStrategy) and reason is None:
+            active = set(signal.metadata.get("active_factors", []))
+            missing_factors = [
+                name for name in self._strategy.factor_names if name not in active
+            ]
+        status = str(reason) if reason in invalid_reasons else None
+        if status is None and missing_factors:
+            status = "missing_factor_data"
+        if status is not None:
+            self._failures.append({
+                "date": panel.dates[-1].strftime("%Y-%m-%d"),
+                "strategy": self._strategy.name,
+                "status": status,
+                "missing_factors": missing_factors,
+            })
+        return signal
+
+
+def _train_candidate(
+    panel: MarketPanel,
+    start: int,
+    end: int,
+    factory: CandidateFactory,
+    cadence: RebalanceFreq,
+    config: PortfolioBacktestConfig,
+) -> tuple[PortfolioBacktestResult | None, dict[str, Any]]:
+    """Warm indicators with causal history, but trade and score only in the training window."""
+    obj = factory()
+    causal = panel.slice_until(panel.dates[end - 1])
+    rebalance_dates = causal.rebalance_dates(cadence)
+    eligible_dates = rebalance_dates[(rebalance_dates >= panel.dates[start]) &
+                                     (rebalance_dates < panel.dates[end - 1])]
+    members = obj.strategies if isinstance(obj, MultiStrategyAllocator) else [obj]
+    def required_history(strategy: Strategy) -> int:
+        minimum = int(getattr(strategy, "min_history", 1))
+        if isinstance(strategy, CrossSectionalFactorStrategy):
+            registry = strategy.registry or DEFAULT_REGISTRY
+            minimum = max([minimum, *(registry.get(name).min_bars for name in strategy.factor_names)])
+        return minimum
+
+    required = max((required_history(s) for s in members), default=1)
+    valid_dates = [dt for dt in eligible_dates if causal.dates.get_loc(dt) + 1 >= required]
+    detail: dict[str, Any] = {
+        "required_history": required,
+        "first_scored_signal": valid_dates[0].strftime("%Y-%m-%d") if valid_dates else None,
+        "scoring_start": panel.dates[start].strftime("%Y-%m-%d"),
+    }
+    if not valid_dates or valid_dates[0] != eligible_dates[0]:
+        detail["status"] = "insufficient_history"
+        return None, detail
+    failures: list[dict[str, Any]] = []
+    coverage: dict[tuple[str, str], dict[str, Any]] = {}
+    if isinstance(obj, MultiStrategyAllocator):
+        audited = replace(
+            obj, strategies=[_AuditedStrategy(member, failures, coverage) for member in members]
+        )
+        schedule = run_multi_strategy_schedule(
+            audited, causal, rebalance_freq=cadence, rebalance_dates=eligible_dates
+        ).combined_weights
+    else:
+        schedule = generate_weight_schedule(
+            _AuditedStrategy(obj, failures, coverage), causal, rebalance_freq=cadence, rebalance_dates=eligible_dates
+        )
+    detail["checked_rebalances"] = len(eligible_dates)
+    if coverage:
+        entries = sorted(
+            coverage.values(),
+            key=lambda entry: (
+                entry["min_ratio"] is None,
+                entry["min_ratio"] if entry["min_ratio"] is not None else 0,
+                entry["strategy"],
+                entry["factor"],
+            ),
+        )
+        detail["factor_coverage"] = {
+            "basis": "postprocessed_finite_scores_among_tradable_candidates",
+            "factors_total": len(entries),
+            "factors_omitted": max(0, len(entries) - MAX_FACTOR_COVERAGE_ROWS),
+            "rows": entries[:MAX_FACTOR_COVERAGE_ROWS],
+        }
+    if failures:
+        detail["status"] = failures[0]["status"]
+        detail["invalid_count"] = len(failures)
+        detail["first_invalid"] = failures[0]
+        return None, detail
+    detail["status"] = "eligible"
+    schedule = schedule.loc[(schedule.index >= panel.dates[start]) &
+                            (schedule.index <= panel.dates[end - 1])]
+    train = panel.slice_range(panel.dates[start], panel.dates[end - 1])
+    result = run_portfolio_backtest(train, schedule, config=config, strategy_name=obj.name if not isinstance(obj, MultiStrategyAllocator) else "multi_strategy")
+    return result, detail
+
+
 def _score_result(res: PortfolioBacktestResult) -> tuple[float, float]:
     """Deterministic selection objective: Sharpe primary, total return secondary."""
     sharpe = res.metrics.get("sharpe")
@@ -188,25 +334,30 @@ def run_purged_walk_forward(
     candidate_test_sharpes: list[dict[str, float | None]] = []
 
     for sp in splits:
-        # Train panel physically stops at `train_end - 1` (zero test-period visibility)
-        train_panel = panel.slice_range(dates[sp.train_start], dates[sp.train_end - 1])
-
         best_name: str | None = None
         best_score = (-1e12, -1e12)
         best_train_return: int | float | None = None
         fold_train_sharpes: dict[str, float | None] = {}
+        eligibility: dict[str, dict[str, Any]] = {}
 
         for name in sorted_names:
-            train_res = _eval_candidate(
-                train_panel, candidates[name], wf_cfg.rebalance_freq, bt_cfg
+            train_res, detail = _train_candidate(
+                panel, sp.train_start, sp.train_end, candidates[name], wf_cfg.rebalance_freq, bt_cfg
             )
+            eligibility[name] = detail
+            if train_res is None:
+                fold_train_sharpes[name] = None
+                continue
             tr_sharpe = train_res.metrics.get("sharpe")
             if isinstance(tr_sharpe, int | float) and np.isfinite(tr_sharpe):
                 trial_sharpes.append(float(tr_sharpe))
                 fold_train_sharpes[name] = round(float(tr_sharpe), 6)
             else:
                 fold_train_sharpes[name] = None
+                detail["ranking"] = "undefined_sharpe"
+                continue
 
+            detail["ranking"] = "rankable"
             score = _score_result(train_res)
             if score > best_score:
                 best_score = score
@@ -214,7 +365,30 @@ def run_purged_walk_forward(
                 # Read off the same result the selection read: no second run.
                 best_train_return = _finite_or_none(train_res.metrics.get("total_return"))
 
-        assert best_name is not None
+        if best_name is None:
+            folds_out.append({
+                "fold": sp.fold,
+                "train_start": dates[sp.train_start].strftime("%Y-%m-%d"),
+                "train_end": dates[sp.train_end - 1].strftime("%Y-%m-%d"),
+                "test_start": dates[sp.test_start].strftime("%Y-%m-%d"),
+                "test_end": dates[sp.test_end - 1].strftime("%Y-%m-%d"),
+                "purge_bars": wf_cfg.purge_bars,
+                "selected_candidate": None,
+                "train_sharpe": None,
+                "test_sharpe": None,
+                "test_return": None,
+                "train_return": None,
+                "train_bars": sp.train_end - sp.train_start,
+                "test_bars": sp.test_end - sp.test_start,
+                "candidate_train_sharpes": fold_train_sharpes,
+                "candidate_eligibility": eligibility,
+                "status": (
+                    "no_rankable_candidate"
+                    if any(info["status"] == "eligible" for info in eligibility.values())
+                    else "no_eligible_candidate"
+                ),
+            })
+            continue
         win_tr_sharpe = fold_train_sharpes[best_name]
         if win_tr_sharpe is not None:
             winner_train_sharpes.append(win_tr_sharpe)
@@ -225,21 +399,30 @@ def run_purged_walk_forward(
         fold_sharpes: dict[str, float | None] = {}
         oos_slices: dict[str, pd.Series] = {}
         # The winner always runs; the others only when the overfitting reading is asked for.
-        oos_names = sorted_names if estimate_pbo else [best_name]
+        oos_names = ([name for name in sorted_names if eligibility[name]["status"] == "eligible"]
+                     if estimate_pbo else [best_name])
         for name in oos_names:
             full = _eval_candidate(eval_panel, candidates[name], wf_cfg.rebalance_freq, bt_cfg)
             oos_slices[name] = full.daily_returns.iloc[sp.test_start : sp.test_end]
-            fold_equity = bt_cfg.initial_cash * (1.0 + oos_slices[name]).cumprod()
+            fold_curve = bt_cfg.initial_cash * (1.0 + oos_slices[name]).cumprod()
+            fold_equity = pd.concat([
+                pd.Series([bt_cfg.initial_cash], index=pd.DatetimeIndex([dates[sp.test_start - 1]])),
+                fold_curve,
+            ])
             fold_sharpes[name] = compute_metrics(fold_equity, initial_cash=bt_cfg.initial_cash).get(
                 "sharpe"
             )
-        if estimate_pbo:
+        if estimate_pbo and len(oos_names) == len(sorted_names):
             candidate_test_sharpes.append(fold_sharpes)
 
         oos_slice = oos_slices[best_name]
         oos_chunks.append(oos_slice)
 
-        fold_equity = bt_cfg.initial_cash * (1.0 + oos_slice).cumprod()
+        fold_curve = bt_cfg.initial_cash * (1.0 + oos_slice).cumprod()
+        fold_equity = pd.concat([
+            pd.Series([bt_cfg.initial_cash], index=pd.DatetimeIndex([dates[sp.test_start - 1]])),
+            fold_curve,
+        ])
         fold_metrics = compute_metrics(fold_equity, initial_cash=bt_cfg.initial_cash)
         folds_out.append(
             {
@@ -259,29 +442,57 @@ def run_purged_walk_forward(
                 "train_bars": sp.train_end - sp.train_start,
                 "test_bars": sp.test_end - sp.test_start,
                 "candidate_train_sharpes": fold_train_sharpes,
+                "candidate_eligibility": eligibility,
+                "status": "ok",
             }
         )
 
-    oos_returns = pd.concat(oos_chunks).sort_index()
+    oos_returns = (pd.concat(oos_chunks).sort_index() if oos_chunks
+                   else pd.Series(dtype=float, index=pd.DatetimeIndex([])))
     oos_equity = bt_cfg.initial_cash * (1.0 + oos_returns).cumprod()
     oos_equity.name = "oos_equity"
 
     bm_oos: pd.Series | None = None
     if panel.benchmark_close is not None:
-        bm_sub = panel.benchmark_close.reindex(oos_equity.index).ffill().bfill()
-        if bm_sub.dropna().shape[0] >= 2:
-            bm_oos = bt_cfg.initial_cash * (bm_sub / float(bm_sub.iloc[0]))
+        # Calculate each return on the full trading calendar before selecting
+        # test dates. Returns across embargo gaps must not enter the benchmark.
+        benchmark = panel.benchmark_close.reindex(dates)
+        valid = benchmark.where(np.isfinite(benchmark) & (benchmark > 0))
+        benchmark_returns = valid.div(valid.shift(1)).sub(1).reindex(oos_returns.index)
+        if len(benchmark_returns) and benchmark_returns.notna().all():
+            bm_oos = bt_cfg.initial_cash * (1.0 + benchmark_returns).cumprod()
 
+    # compute_metrics reads returns between equity points. Supply the common
+    # initial capital immediately before the first scored day so that both
+    # paths include the first test-day return, including in relative metrics.
+    metric_equity = oos_equity
+    metric_benchmark = bm_oos
+    if not oos_returns.empty:
+        first_index = dates.get_loc(oos_returns.index[0])
+        anchor_date = (
+            dates[first_index - 1]
+            if first_index > 0
+            else oos_returns.index[0] - pd.Timedelta(days=1)
+        )
+        anchor = pd.Series([bt_cfg.initial_cash], index=pd.DatetimeIndex([anchor_date]))
+        metric_equity = pd.concat([anchor, oos_equity])
+        metric_benchmark = pd.concat([anchor, bm_oos]) if bm_oos is not None else None
     oos_metrics = compute_metrics(
-        oos_equity,
-        benchmark_equity=bm_oos,
+        metric_equity,
+        benchmark_equity=metric_benchmark,
         initial_cash=bt_cfg.initial_cash,
     )
 
-    dsr = deflated_sharpe_ratio(
-        oos_returns.tolist(),
-        trial_sharpes,
-        n_configurations=len(sorted_names),
+    complete_candidate_set = all(
+        all(
+            item["status"] == "eligible" and item.get("ranking") == "rankable"
+            for item in fold["candidate_eligibility"].values()
+        )
+        for fold in folds_out if fold["status"] == "ok"
+    )
+    dsr = (
+        deflated_sharpe_ratio(oos_returns.tolist(), trial_sharpes, n_configurations=len(sorted_names))
+        if complete_candidate_set else None
     )
 
     oos_sharpe = oos_metrics.get("sharpe")
@@ -301,7 +512,7 @@ def run_purged_walk_forward(
         deflated_sharpe=dsr,
         is_vs_oos_degradation=degradation,
         candidate_test_sharpes=candidate_test_sharpes,
-        pbo=_fold_matrix_reading(candidate_test_sharpes),
+        pbo=_fold_matrix_reading(candidate_test_sharpes) if complete_candidate_set else None,
         walk_forward_efficiency=walk_forward_efficiency(folds_out),
     )
 
@@ -311,11 +522,7 @@ def run_purged_walk_forward(
 def _fold_matrix_reading(
     candidate_test_sharpes: list[dict[str, float | None]],
 ) -> dict[str, Any] | None:
-    """The probability of backtest overfitting off the folds' candidate Sharpes.
-
-    A window in which a candidate had no Sharpe (it never traded, so its return
-    never varied) reads 0: it is a result of the window, not a missing one.
-    """
+    """Read PBO from measured Sharpes; an undefined Sharpe is not a zero."""
     if not candidate_test_sharpes:
         return None
     names = sorted(candidate_test_sharpes[0])
@@ -325,7 +532,7 @@ def _fold_matrix_reading(
                 (
                     float(row.get(name))
                     if isinstance(row.get(name), int | float) and np.isfinite(row.get(name))
-                    else 0.0
+                    else np.nan
                 )
                 for name in names
             ]

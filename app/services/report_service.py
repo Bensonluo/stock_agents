@@ -645,7 +645,8 @@ class ReportService:
         if analysis.get("indicators"):
             return True
         fundamental = c["fundamental_analysis"].get(symbol) or {}
-        score = (fundamental.get("overall_score") or {}).get("score")
+        overall = fundamental.get("overall_score")
+        score = overall.get("score") if isinstance(overall, dict) else overall
         return isinstance(score, int | float) and math.isfinite(score)
 
     @classmethod
@@ -1013,15 +1014,18 @@ class ReportService:
         for symbol, decision in c["decisions"].items():
             action = decision.get("action", "hold")
             score = decision.get("score", 0)
+            actionable_levels = decision.get("decision_status") not in {"risk_limited", "insufficient_data"}
             summary["by_symbol"][symbol] = {
                 "action": action,
                 "confidence": decision.get("confidence"),
-                "position_size": cls._position_pct(decision),
-                "entry": (decision.get("price_targets") or {}).get("entry_zone"),
-                "stop_loss": (decision.get("price_targets") or {}).get("stop_loss"),
-                "take_profit": (decision.get("price_targets") or {}).get("take_profit"),
+                "position_size": cls._position_pct(decision) if actionable_levels else None,
+                "entry": (decision.get("price_targets") or {}).get("entry_zone") if actionable_levels else None,
+                "stop_loss": (decision.get("price_targets") or {}).get("stop_loss") if actionable_levels else None,
+                "take_profit": (decision.get("price_targets") or {}).get("take_profit") if actionable_levels else None,
                 "rationale": decision.get("rationale"),
             }
+            if decision.get("decision_status"):
+                summary["by_symbol"][symbol]["decision_status"] = decision["decision_status"]
             # Decision warnings (low-confidence notices, regime-conditional
             # buyer-risk warnings) are user-facing risk flags — the
             # recommendation card renders them. Warning-free decisions omit
@@ -1061,9 +1065,13 @@ class ReportService:
             if not any([fundamental, technical, sentiment, risk]):
                 rec = {
                     "action": "hold",
-                    "confidence": 0.3,
-                    "composite_score": 50.0,
-                    "reasoning": "Insufficient analysis data to derive a recommendation",
+                    "confidence": None,
+                    "composite_score": None,
+                    "decision_status": "insufficient_data",
+                    "reasoning": (
+                        "分析数据不足，暂无法生成建议。" if lang == "zh"
+                        else "Insufficient analysis data to derive a recommendation"
+                    ),
                 }
             else:
                 rec = derive_recommendation(
@@ -1075,11 +1083,15 @@ class ReportService:
                     dimension_weights=dimension_weights,
                     lang=lang,
                 )
+                rec["decision_status"] = (
+                    "insufficient_data" if rec.get("composite_score") is None else "assessed"
+                )
             # Same decision-layer warnings the pipeline decision agent emits
             # (shared generators in app/analysis/regime.py) so both paths
             # speak with one voice. Warning-free recs omit the key.
             warnings = (
-                decision_warnings(rec["action"], risk, rec.get("confidence") or 0)
+                (decision_warnings(rec["action"], risk, rec["confidence"])
+                 if rec.get("confidence") is not None else [])
                 + regime_warnings(rec["action"], c["market_regime"])
                 + option_regime_warnings(rec["action"], c.get("option_implied"))
             )
@@ -1139,7 +1151,7 @@ class ReportService:
         for symbol in c["symbols"]:
             rec = by_symbol.get(symbol, {}) or {}
             action = rec.get("action", "hold")
-            confidence = rec.get("confidence", 0.5)
+            confidence = rec.get("confidence")
             composite = rec.get("composite_score")
             m = market_summary.get(symbol) or c["market_data"].get(symbol, {}) or {}
             price = m.get("current_price")
@@ -1150,6 +1162,23 @@ class ReportService:
             # neutral fallback up as a real "hold" recommendation.
             tech_block = c["technical_analysis"].get(symbol)
             tech_usable = isinstance(tech_block, dict) and tech_block and "_error" not in tech_block
+            if rec.get("decision_status") == "insufficient_data":
+                missing_market = price is None and not tech_usable
+                parts.append(
+                    (f"⚠ {symbol}: 行情数据不可用，分析数据不足，暂无法判断。" if missing_market
+                     else f"⚠ {symbol}: 分析数据不足，暂无法判断。")
+                    if lang == "zh"
+                    else (f"⚠ {symbol}: market data unavailable; insufficient analysis data to make a judgement."
+                          if missing_market else f"⚠ {symbol}: insufficient analysis data to make a judgement.")
+                )
+                continue
+            if rec.get("decision_status") == "risk_limited":
+                parts.append(
+                    f"{symbol}: 风险限制，暂不增加暴露。"
+                    if lang == "zh"
+                    else f"{symbol}: risk limits prevent increasing exposure."
+                )
+                continue
             if price is None and not tech_usable:
                 if lang == "zh":
                     parts.append(
@@ -1168,15 +1197,23 @@ class ReportService:
             composite_str = (
                 f", {labels['composite']} {composite:.0f}/100" if composite is not None else ""
             )
+            strength = (
+                f"{confidence:.0%}" if isinstance(confidence, int | float) else None
+            )
+            action_label = labels[action]
+            if rec.get("decision_status") == "assessed" and action == "hold":
+                action_label = "当前信号中性" if lang == "zh" else "neutral signal"
             if lang == "zh":
+                strength_str = f"规则信号强度 {strength}" if strength is not None else "规则信号强度暂无"
                 parts.append(
-                    f"{company}({symbol}) 当前价 {price_str} — 建议: {labels[action]} "
-                    f"(置信度 {confidence:.0%}{composite_str})。"
+                    f"{company}({symbol}) 当前价 {price_str} — 建议: {action_label} "
+                    f"({strength_str}{composite_str})。"
                 )
             else:
+                strength_str = f"rule signal strength {strength}" if strength is not None else "rule signal strength unavailable"
                 parts.append(
-                    f"{company} ({symbol}) @ {price_str} — {labels['verdict']}: {labels[action]} "
-                    f"(confidence {confidence:.0%}{composite_str})."
+                    f"{company} ({symbol}) @ {price_str} — {labels['verdict']}: {action_label} "
+                    f"({strength_str}{composite_str})."
                 )
 
         overall_risk = (sections.get("risk_analysis", {}) or {}).get("overall_risk", "medium")

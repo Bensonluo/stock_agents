@@ -20,3 +20,15 @@ export function withOosBenchmark(
     return typeof benchmark === 'number' ? { ...point, benchmark } : { ...point }
   })
 }
+
+/** Add the initial capital to the equity chart without adding a scored return. */
+export function withOosInitialEquity(
+  points: ReadonlyArray<PricedPoint>,
+  initial: { date: string; equity: number } | null | undefined,
+): Array<{ date: string; equity: number; benchmark?: number }> {
+  if (!initial || !points.length) return [...points]
+  const anchor = points.some((point) => typeof point.benchmark === 'number')
+    ? { ...initial, benchmark: initial.equity }
+    : { ...initial }
+  return [anchor, ...points]
+}

@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from app.analysis.ic import displayed_decision_snapshot
 from app.api.analysis_capacity import reserve_analysis_slot
 from app.api.rate_limit import rate_limit
 from app.config import get_settings
@@ -331,10 +332,17 @@ def _save_to_db(thread_id: str, query: str, symbols: list[str], result: dict, st
         result_data = {
             "answer": result.get("answer", ""),
             "report": result.get("report"),
+            "formula_version": result.get("formula_version"),
             "iterations": result.get("iterations", 0),
             "tools_used": result.get("tools_used", []),
             "cost": result.get("cost", 0),
         }
+        if status == "completed":
+            snapshot = displayed_decision_snapshot(
+                result_data, source="react", observed_at=datetime.now(UTC).isoformat()
+            )
+            if snapshot is not None:
+                result_data["decision_snapshot"] = snapshot
 
         record = db.get_record(thread_id)
         if record:

@@ -396,11 +396,42 @@ export interface WalkForwardFold {
   test_start: string
   test_end: string
   purge_bars: number
-  selected_candidate: string
+  selected_candidate: string | null
   train_sharpe: number | null
   test_sharpe: number | null
   test_return: number | null
   candidate_train_sharpes?: Record<string, number | null>
+  status?: 'ok' | 'no_eligible_candidate' | 'no_rankable_candidate'
+  candidate_eligibility?: Record<string, {
+    required_history: number
+    first_scored_signal: string | null
+    scoring_start: string
+    status: string
+    ranking?: 'rankable' | 'undefined_sharpe'
+    checked_rebalances?: number
+    invalid_count?: number
+    factor_coverage?: {
+      basis: string
+      factors_total: number
+      factors_omitted: number
+      rows: Array<{
+        strategy: string
+        factor: string
+        observations: number
+        zero_denominator_observations: number
+        min_ratio: number | null
+        min_date: string | null
+        min_valid: number | null
+        min_eligible: number | null
+      }>
+    }
+    first_invalid?: {
+      date: string
+      strategy: string
+      status: string
+      missing_factors: string[]
+    }
+  }>
 }
 
 export interface DeflatedSharpeResult {
@@ -425,13 +456,55 @@ export interface WalkForwardRules {
   fit_max_weight: number
 }
 
+export interface WalkForwardInputSnapshot {
+  schema_version: string
+  panel_fingerprint: string
+  panel_fingerprint_version: string
+  market: string
+  symbols: string[]
+  start: string
+  end: string
+  bars: number
+  close_coverage?: {
+    denominator: string
+    panel_dates: number
+    symbols_total: number
+    symbols_returned: number
+    symbols_omitted: number
+    ranking: string
+    rows: Array<{
+      symbol: string
+      panel_dates: number
+      valid_closes: number
+      missing_or_nonfinite_closes: number
+      nonpositive_closes: number
+      first_valid_close_date: string | null
+      last_valid_close_date: string | null
+    }>
+    caveat: string
+  }
+  walkforward_config: Record<string, unknown>
+  backtest_config: Record<string, unknown>
+  resolved_cost_model: Record<string, unknown>
+  resolved_execution: Record<string, unknown>
+  candidate_configurations: Record<string, unknown>
+  candidate_configurations_incomplete?: string[]
+  estimate_pbo: boolean
+  code_version: string | null
+  caveat: string
+}
+
 export interface WalkForwardResponse {
   data_meta: QuantDataMeta
   folds: WalkForwardFold[]
+  input_snapshot?: WalkForwardInputSnapshot
   oos_equity: Array<{ date: string; equity: number; return: number }>
+  // Capital before the first test day. This is a chart anchor, not a test return.
+  oos_initial_equity?: { date: string; equity: number } | null
   // The benchmark's path over the same bars, started at the initial cash; null when the panel
   // carries none. Absent on an older response.
   oos_benchmark_equity?: Array<{ date: string; equity: number }> | null
+  oos_benchmark_status?: 'available' | 'not_provided' | 'incomplete_prices' | 'no_test_periods'
   oos_metrics: Record<string, number | null>
   oos_drawdown_episodes?: DrawdownEpisode[] | null
   configs_tested: number

@@ -12,9 +12,12 @@ import {
 import { Loader2, Target } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatStat } from '@/lib/format'
+import { CalibrationGroups } from '@/components/history/CalibrationGroups'
+import { StrictDirectionReplay } from '@/components/history/StrictDirectionReplay'
 import {
   API,
   type ConfidenceCalibrationResponse,
+  type ConfidenceCalibrationGroupsResponse,
   type DecisionICResponse,
   type ICDecayResponse,
   type RegimeBinSummary,
@@ -57,6 +60,8 @@ export function SignalQualityCard() {
   const [ic, setIc] = useState<DecisionICResponse | null>(null)
   const [decay, setDecay] = useState<ICDecayResponse | null>(null)
   const [calib, setCalib] = useState<ConfidenceCalibrationResponse | null>(null)
+  const [calibGroups, setCalibGroups] = useState<ConfidenceCalibrationGroupsResponse | null>(null)
+  const [calibGroupsError, setCalibGroupsError] = useState(false)
   const [regimeIc, setRegimeIc] = useState<RegimeConditionalICResponse | null>(null)
   const [topk, setTopk] = useState<TopKPortfolioResponse | null>(null)
   const [topK, setTopK] = useState(1)
@@ -89,6 +94,16 @@ export function SignalQualityCard() {
   useEffect(() => {
     void load(horizon)
   }, [horizon, load])
+
+  useEffect(() => {
+    let active = true
+    setCalibGroups(null)
+    setCalibGroupsError(false)
+    API.getConfidenceCalibrationGroups(parseInt(horizon))
+      .then((data) => { if (active) setCalibGroups(data) })
+      .catch(() => { if (active) setCalibGroupsError(true) })
+    return () => { active = false }
+  }, [horizon])
 
   // The decay curve is horizon-independent — fetch it once on mount.
   useEffect(() => {
@@ -128,15 +143,15 @@ export function SignalQualityCard() {
       ? null
       : calibGap >= 0.05
         ? {
-            text: `系统性过度自信——平均声称 ${(calib!.avg_confidence! * 100).toFixed(0)}%，实证只对 ${(calib!.base_rate! * 100).toFixed(0)}%`,
+            text: `本样本平均规则信号强度 ${(calib!.avg_confidence! * 100).toFixed(0)}%，方向命中率 ${(calib!.base_rate! * 100).toFixed(0)}%`,
             cls: CALIBRATION_GAP_CLS[calibrationGapTier(calibGap)],
           }
         : calibGap <= -0.05
           ? {
-              text: `系统性保守——实证正确率高出声称 ${(Math.abs(calibGap) * 100).toFixed(0)} 个百分点`,
+              text: `本样本方向命中率高于平均规则信号强度 ${(Math.abs(calibGap) * 100).toFixed(0)} 个百分点`,
               cls: CALIBRATION_GAP_CLS[calibrationGapTier(calibGap)],
             }
-          : { text: '置信度与实证正确率基本对齐（偏差 <5 个百分点）', cls: CALIBRATION_GAP_CLS[calibrationGapTier(calibGap)] }
+          : { text: '本样本平均信号强度与方向命中率相差不足 5 个百分点', cls: CALIBRATION_GAP_CLS[calibrationGapTier(calibGap)] }
   const reliabilityBins = calib?.reliability ?? []
   const verdict = tStatVerdict(tForVerdict)
 
@@ -147,11 +162,11 @@ export function SignalQualityCard() {
           <div>
             <CardTitle className="flex items-center gap-2">
               <Target className="h-5 w-5" />
-              决策信号质量 · 秩 IC 与置信度校准
+              决策信号质量 · 秩 IC 与信号强度诊断
             </CardTitle>
             <CardDescription>
-              复合分 vs 前向收益的 Spearman 秩 IC（逐 run 聚合为 ICIR）；置信度 vs 实证正确率的 Brier
-              校准
+              复合分与前向收益的秩 IC；规则信号强度与历史方向命中率的 Brier 诊断。
+              强度由规则计算，并非经过校准的胜率。
             </CardDescription>
           </div>
           <Select value={horizon} onValueChange={setHorizon} disabled={loading}>
@@ -325,7 +340,7 @@ export function SignalQualityCard() {
         {calib && calib.status === 'ok' && typeof calib.brier_score === 'number' ? (
           <div className="space-y-3 border-t pt-3">
             <div className="text-xs font-medium text-muted-foreground">
-              置信度校准 · Brier / 可靠性
+              信号强度诊断 · Brier / 可靠性
             </div>
             {calibVerdict && <div className={`text-sm font-semibold ${calibVerdict.cls}`}>{calibVerdict.text}</div>}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -350,7 +365,7 @@ export function SignalQualityCard() {
                 </div>
               </div>
               <div className="p-3 bg-muted/50 rounded-lg">
-                <div className="text-xs text-muted-foreground">平均声称置信度</div>
+                <div className="text-xs text-muted-foreground">平均规则信号强度</div>
                 <div className="text-lg font-bold">
                   {typeof calib.avg_confidence === 'number'
                     ? `${(calib.avg_confidence * 100).toFixed(0)}%`
@@ -369,7 +384,7 @@ export function SignalQualityCard() {
             {reliabilityBins.length > 0 && (
               <div className="space-y-1">
                 <div className="text-xs font-medium text-muted-foreground">
-                  可靠性分桶 · 声称 vs 实证
+                  可靠性分桶 · 强度 vs 实证
                 </div>
                 {reliabilityBins.map((bin) => {
                   const gap = bin.avg_confidence - bin.empirical_rate
@@ -382,7 +397,7 @@ export function SignalQualityCard() {
                         [{bin.bin_low.toFixed(1)}–{bin.bin_high.toFixed(1)}) · n={bin.n}
                       </span>
                       <span className="flex items-center gap-3">
-                        <span>声称 {(bin.avg_confidence * 100).toFixed(0)}%</span>
+                        <span>强度 {(bin.avg_confidence * 100).toFixed(0)}%</span>
                         <span>实证 {(bin.empirical_rate * 100).toFixed(0)}%</span>
                         <span
                           className={`font-semibold ${CALIBRATION_GAP_CLS[calibrationGapTier(gap)]}`}
@@ -404,12 +419,15 @@ export function SignalQualityCard() {
                 : ''}{' '}
               · 平盘对双向均判错 · hold 不参与
             </div>
-            <p className="text-[11px] text-muted-foreground/70">{calib.caveat}</p>
+            <p className="text-[11px] text-muted-foreground/70">
+              此汇总混合执行路径与公式版本，并使用任务创建日期取价。
+              规则信号强度是启发式分数，不能视为经过校准的胜率。
+            </p>
           </div>
         ) : calib ? (
           <div className="space-y-2 border-t pt-3">
             <p className="text-sm text-amber-600 dark:text-amber-400">
-              历史尚不足以校准置信度
+              历史尚不足以评估信号强度
             </p>
             <p className="text-xs text-muted-foreground">
               校准只需已成熟的 buy/sell 方向主张（hold 无方向主张、不参与）。当前{' '}
@@ -418,6 +436,11 @@ export function SignalQualityCard() {
             </p>
           </div>
         ) : null}
+        {calibGroups && <CalibrationGroups data={calibGroups} />}
+        {calibGroupsError && (
+          <p className="text-xs text-muted-foreground border-t pt-3">分组诊断暂不可用。</p>
+        )}
+        <StrictDirectionReplay horizon={parseInt(horizon)} />
         {regimeEntries.length > 0 && (
           <div className="space-y-1 border-t pt-3">
             <div className="text-xs font-medium text-muted-foreground">

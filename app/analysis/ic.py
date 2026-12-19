@@ -46,6 +46,10 @@ def decision_formula_version(result: dict[str, Any]) -> str | None:
     anything malformed) return ``None`` — legacy vintages, excluded by the
     same filter that mismatches them.
     """
+    snapshot = result.get("decision_snapshot")
+    if isinstance(snapshot, dict):
+        version = snapshot.get("formula_version")
+        return version if isinstance(version, str) and version else None
     version = (result.get("decision") or {}).get("formula_version")
     if version is None:
         version = result.get("formula_version")
@@ -85,7 +89,7 @@ def decision_scores(result: dict[str, Any]) -> dict[str, float]:
     are skipped — missing evidence is not a neutral vote.
     """
     scores: dict[str, float] = {}
-    for symbol, decision in decision_entries(result):
+    for symbol, decision in _ranking_decision_entries(result):
         value = decision.get("score")
         if not _is_score(value):
             value = decision.get("composite_score")
@@ -105,7 +109,7 @@ def decision_dimension_scores(result: dict[str, Any]) -> dict[str, dict[str, flo
     (or without any usable component) return ``{}``.
     """
     vectors: dict[str, dict[str, float]] = {}
-    for symbol, decision in decision_entries(result):
+    for symbol, decision in _ranking_decision_entries(result):
         components = decision.get("component_scores")
         if not isinstance(components, dict):
             continue
@@ -117,16 +121,30 @@ def decision_dimension_scores(result: dict[str, Any]) -> dict[str, dict[str, flo
 
 
 def decision_entries(result: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Normalize both stored decision shapes into ``(symbol, decision)`` pairs.
+    """Normalize stored decisions, rejecting conflicts with the displayed report.
 
     Shared by every history-replay consumer (scores, dimensions, and the
     forecast-calibration claims extractor).
     """
-    decisions = (result.get("decision") or {}).get("decisions")
+    report = result.get("report")
+    sections = report.get("sections") if isinstance(report, dict) else None
+    recommendations = sections.get("recommendations") if isinstance(sections, dict) else None
+    displayed = recommendations.get("by_symbol") if isinstance(recommendations, dict) else None
+    if not isinstance(displayed, dict):
+        displayed = {}
+
+    snapshot = result.get("decision_snapshot")
+    decisions = snapshot.get("decisions") if isinstance(snapshot, dict) else None
+    if decisions is None:
+        decision_block = result.get("decision")
+        decisions = decision_block.get("decisions") if isinstance(decision_block, dict) else None
     if decisions is None:
         decisions = result.get("decisions")
+    if decisions is None:
+        decisions = displayed
 
     entries: list[tuple[str, dict[str, Any]]] = []
+    raw_conflicts = conflicting_decision_symbols(result)
     if isinstance(decisions, dict):
         pairs: Any = decisions.items()
     elif isinstance(decisions, list):
@@ -134,9 +152,83 @@ def decision_entries(result: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]
     else:
         return entries
     for symbol, decision in pairs:
-        if symbol and isinstance(decision, dict):
+        if symbol and str(symbol) not in raw_conflicts and isinstance(decision, dict):
+            shown = displayed.get(symbol)
+            if isinstance(shown, dict) and any(
+                shown.get(key) is not None
+                and decision.get(key) is not None
+                and shown[key] != decision[key]
+                for key in ("action", "confidence")
+            ):
+                continue
             entries.append((str(symbol), decision))
     return entries
+
+
+def _ranking_decision_entries(result: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Internal ranking reads pipeline scores, which may not appear on the report."""
+    snapshot = result.get("decision_snapshot")
+    if isinstance(snapshot, dict) and snapshot.get("source") == "pipeline":
+        # Preserve the existing internal ranking series without attributing its
+        # non-displayed fields to the user-facing decision snapshot.
+        legacy = dict(result)
+        legacy.pop("decision_snapshot", None)
+        return decision_entries(legacy)
+    return decision_entries(result)
+
+
+def conflicting_decision_symbols(result: dict[str, Any]) -> set[str]:
+    """Identify explicit raw/report conflicts, even when a snapshot omitted them."""
+    report = result.get("report")
+    sections = report.get("sections") if isinstance(report, dict) else None
+    recommendations = sections.get("recommendations") if isinstance(sections, dict) else None
+    displayed = recommendations.get("by_symbol") if isinstance(recommendations, dict) else None
+    if not isinstance(displayed, dict):
+        return set()
+    block = result.get("decision")
+    raw = block.get("decisions") if isinstance(block, dict) else result.get("decisions")
+    if isinstance(raw, dict):
+        pairs = raw.items()
+    elif isinstance(raw, list):
+        pairs = ((d.get("symbol"), d) for d in raw if isinstance(d, dict))
+    else:
+        return set()
+    conflicts = set()
+    for symbol, entry in pairs:
+        shown = displayed.get(symbol)
+        if not symbol or not isinstance(entry, dict) or not isinstance(shown, dict):
+            continue
+        if any(shown.get(k) is not None and entry.get(k) is not None and shown[k] != entry[k]
+               for k in ("action", "confidence")):
+            conflicts.add(str(symbol))
+    return conflicts
+
+
+def displayed_decision_snapshot(result: dict[str, Any], *, source: str, observed_at: str) -> dict | None:
+    """Capture reported decisions without synthesizing fields absent from the run."""
+    report = result.get("report")
+    sections = report.get("sections") if isinstance(report, dict) else None
+    recs = sections.get("recommendations") if isinstance(sections, dict) else None
+    shown = recs.get("by_symbol") if isinstance(recs, dict) else None
+    if not isinstance(shown, dict) or not shown:
+        return None
+    safe = dict(decision_entries(result))
+    decisions = {}
+    for symbol, entry in shown.items():
+        if not isinstance(entry, dict) or symbol not in safe:
+            continue
+        # Preserve exactly the report's fields. Internal scores and rationale
+        # absent from the presentation are not claims displayed to the user.
+        decisions[symbol] = dict(entry)
+    if not decisions:
+        return None
+    return {
+        "schema_version": 1,
+        "source": source,
+        "observed_at": observed_at,
+        "formula_version": decision_formula_version(result),
+        "decisions": decisions,
+    }
 
 
 def information_coefficient(

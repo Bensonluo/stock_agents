@@ -225,9 +225,46 @@ class TestQuantResearchEndpoints:
         body = resp.json()
         assert len(body["folds"]) >= 2
         assert body["configs_tested"] == 3
-        assert len(body["oos_equity"]) >= 80
+        assert body["oos_equity"] == []
+        assert all(fold["selected_candidate"] is None for fold in body["folds"])
+        assert all(
+            fold["candidate_eligibility"]["dual_momentum"]["status"] == "insufficient_history"
+            for fold in body["folds"]
+        )
         assert "oos_metrics" in body
-        assert "deflated_sharpe" in body
+        assert body["deflated_sharpe"] is None
+
+        panel = _synthetic_api_panel(n_bars=500)
+
+        async def long_panel_loader(**kwargs):
+            return panel, {
+                "universe": kwargs.get("universe"),
+                "loaded_symbols": list(panel.symbols),
+                "failed_symbols": [],
+                "market": panel.market,
+                "bars": panel.n_bars,
+                "benchmark": "^GSPC",
+            }
+
+        app.dependency_overrides[get_panel_loader] = lambda: long_panel_loader
+        resp = quant_client.post(
+            "/api/quant/walkforward",
+            json={
+                "universe": "us_core_leaders",
+                "candidates": ["cross_sectional", "defensive", "dual_momentum"],
+                "train_bars": 150,
+                "test_bars": 40,
+                "purge_bars": 5,
+                "embargo_bars": 5,
+                "rebalance_freq": "monthly",
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        longer = resp.json()
+        assert len(longer["oos_equity"]) >= 80
+        assert any(fold["selected_candidate"] for fold in longer["folds"])
+        assert longer["oos_metrics"]["total_return"] is not None
+        assert longer["deflated_sharpe"] is None
 
 
 class TestQuantOMSEndpoints:

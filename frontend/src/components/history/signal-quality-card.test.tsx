@@ -27,6 +27,8 @@ vi.mock('@/lib/utils', async (importOriginal) => {
       getDecisionIC: vi.fn(),
       getDecisionICDecay: vi.fn(),
       getConfidenceCalibration: vi.fn(),
+      getConfidenceCalibrationGroups: vi.fn(),
+      getStrictDirectionReplay: vi.fn(),
       getRegimeConditionalIC: vi.fn(),
       getTopKPortfolio: vi.fn(),
     },
@@ -91,6 +93,9 @@ beforeEach(() => {
   vi.mocked(API.getConfidenceCalibration)
     .mockReset()
     .mockRejectedValue(new Error('offline'))
+  vi.mocked(API.getConfidenceCalibrationGroups)
+    .mockReset()
+    .mockRejectedValue(new Error('offline'))
   vi.mocked(API.getRegimeConditionalIC)
     .mockReset()
     .mockRejectedValue(new Error('offline'))
@@ -100,6 +105,20 @@ beforeEach(() => {
 })
 
 describe('SignalQualityCard', () => {
+  it('loads the grouped diagnostic for the selected window', async () => {
+    vi.mocked(API.getDecisionIC).mockResolvedValue(thinFixture)
+    vi.mocked(API.getConfidenceCalibrationGroups).mockResolvedValue({
+      method: 'legacy_calibration_by_source_and_formula',
+      horizon_bars: 20,
+      records_examined: 0,
+      groups: [],
+      caveat: '',
+    })
+    render(<SignalQualityCard />)
+    expect(await screen.findByText('暂无可分组的历史记录。')).toBeInTheDocument()
+    expect(API.getConfidenceCalibrationGroups).toHaveBeenCalledWith(20)
+  })
+
   it('renders the NW-based verdict, stat tiles, dedup disclosure and per-run rows after fetch', async () => {
     vi.mocked(API.getDecisionIC).mockResolvedValue(okFixture)
     render(<SignalQualityCard />)

@@ -224,8 +224,10 @@ def test_decision_agent_seam_inherits_the_gate() -> None:
     assert decision["confidence"] == 0.0
     assert decision["score"] is None
     assert "行情数据不可用" in decision["rationale"]
-    # Zero-confidence holds keep the established low-confidence warning.
-    assert any("置信度较低" in w for w in decision["warnings"])
+    # Missing evidence is a data failure rather than a low-strength signal.
+    assert decision["decision_status"] == "insufficient_data"
+    assert not any("置信度较低" in w for w in decision["warnings"])
+    assert decision["position_size"] is None
     # Per-dimension evidence stays honest for IC attribution: technical is
     # absent (None), the measured sentiment value is preserved as-is.
     assert decision["component_scores"]["technical"] is None

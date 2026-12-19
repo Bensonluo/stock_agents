@@ -294,6 +294,6 @@ describe('Index universe membership disclosure', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始检验' }))
 
     await screen.findByText(/因子报告/i)
-    expect(screen.queryByRole('note')).toBeNull()
+    expect(screen.queryByRole('note', { name: '指数成分股' })).toBeNull()
   })
 })

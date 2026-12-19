@@ -109,13 +109,11 @@ class DecisionMakingAgent(StatelessAgent):
                 results[symbol] = {
                     "symbol": symbol,
                     "action": "hold",
+                    "decision_status": "insufficient_data",
                     "confidence": 0.0,
-                    "score": 0.0,
+                    "score": None,
                     "component_scores": {},
-                    "position_size": {
-                        "percentage_of_portfolio": 0,
-                        "sizing_rationale": "Decision engine error; no position",
-                    },
+                    "position_size": None,
                     "price_targets": {},
                     "rationale": f"Decision engine error ({type(e).__name__}); defaulted to hold",
                     "warnings": [],
@@ -198,14 +196,13 @@ class DecisionMakingAgent(StatelessAgent):
         final_score = recommendation["composite_score"]
 
         # Get position size
-        position_size = self._calculate_position_size(
-            final_score,
-            risk.get("position_recommendation", {}),
-            technical,
+        position_size = (
+            self._calculate_position_size(final_score, risk.get("position_recommendation", {}), technical)
+            if final_score is not None else None
         )
 
         # Get entry/exit points (direction-aware: a sell mirrors the shape)
-        price_targets = self._calculate_price_targets(technical, risk, action)
+        price_targets = self._calculate_price_targets(technical, risk, action) if final_score is not None else {}
 
         # Canonical composite reasoning from the shared formula.
         rationale = recommendation["reasoning"]
@@ -213,6 +210,7 @@ class DecisionMakingAgent(StatelessAgent):
         return {
             "symbol": symbol,
             "action": action,
+            "decision_status": "insufficient_data" if final_score is None else "assessed",
             "confidence": confidence,
             "score": final_score,
             "component_scores": scores,
@@ -222,7 +220,7 @@ class DecisionMakingAgent(StatelessAgent):
             # Shared generators (app/analysis/regime.py) — the ReAct derived
             # recommendations emit the same warnings, so both decision
             # surfaces speak with one voice.
-            "warnings": decision_warnings(action, risk, confidence)
+            "warnings": (decision_warnings(action, risk, confidence) if final_score is not None else [])
             + regime_warnings(action, market_regime)
             + option_regime_warnings(action, option_implied),
         }
@@ -446,18 +444,22 @@ class DecisionMakingAgent(StatelessAgent):
         if not decisions:
             return {}
 
-        actions = [d["action"] for d in decisions.values()]
+        assessed = [d for d in decisions.values() if d.get("decision_status") not in {"insufficient_data", "risk_limited"}]
+        actions = [d["action"] for d in assessed]
+        confidences = [d["confidence"] for d in assessed if isinstance(d.get("confidence"), int | float)]
 
         return {
             "total_symbols": len(decisions),
             "buy_recommendations": actions.count("buy")
             + actions.count("strong_buy")
-            + actions.count("moderate_buy"),
+            + actions.count("moderate_buy") + actions.count("add"),
             "sell_recommendations": actions.count("sell")
             + actions.count("strong_sell")
-            + actions.count("moderate_sell"),
+            + actions.count("moderate_sell") + actions.count("reduce"),
             "hold_recommendations": actions.count("hold"),
-            "avg_confidence": sum(d["confidence"] for d in decisions.values()) / len(decisions),
+            "insufficient_data": sum(d.get("decision_status") == "insufficient_data" for d in decisions.values()),
+            "risk_limited": sum(d.get("decision_status") == "risk_limited" for d in decisions.values()),
+            "avg_confidence": sum(confidences) / len(confidences) if confidences else None,
         }
 
     async def _llm_decision_synthesis(

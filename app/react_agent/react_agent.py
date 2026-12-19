@@ -13,6 +13,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.graph import END, StateGraph
 
 from app.analysis.copy_zh import COMMITTEE_VERDICT_ZH, zh
+from app.analysis.ic import DECISION_FORMULA_VERSION
 from app.analysis.regime import decision_warnings, option_regime_warnings, regime_warnings
 from app.config import settings
 from app.react_agent.prompts import REASONING_SYSTEM_PROMPT
@@ -116,6 +117,7 @@ async def tool_execute_node(state: ReActState) -> dict[str, Any]:
     # manual-merge in `ReActAgent.analyze()` doesn't drop them either).
     accumulated_tool_results: dict[str, Any] = dict(state.get("tool_results") or {})
     report: dict[str, Any] | None = None
+    report_formula_version: str | None = None
 
     for tool_call in tool_calls:
         tool_name = tool_call.get("name", "")
@@ -202,6 +204,10 @@ async def tool_execute_node(state: ReActState) -> dict[str, Any]:
             # above is not always a Python literal (the repr of a numpy scalar is
             # not), and observe_node would then have no report to read.
             report = result
+            # Only a report built from the decisions assembled in this call
+            # can carry their formula version. Inline model output has no such
+            # trusted provenance and must remain unknown.
+            report_formula_version = (tool_args["data"].get("decision") or {}).get("formula_version")
 
         # Index result by symbol. Two shapes are possible:
         #   (a) `{"symbol": "AAPL", "indicators": ...}` — single-symbol tools
@@ -236,6 +242,7 @@ async def tool_execute_node(state: ReActState) -> dict[str, Any]:
     }
     if report is not None:
         update["report"] = report
+        update["report_formula_version"] = report_formula_version
     return update
 
 
@@ -373,19 +380,28 @@ def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
         position_cap = committee.get("position_cap_pct")
         action = recommendation["action"]
         confidence = recommendation["confidence"]
+        decision_status = "insufficient_data" if recommendation["composite_score"] is None else "assessed"
 
         if verdict in {"veto", "watch"}:
             if action in {"buy", "add"}:
+                decision_status = "risk_limited"
                 action = "hold"
             position_size = 0.0
             confidence = min(confidence, 0.5)
         elif verdict == "limit" and isinstance(position_cap, int | float):
             position_size = min(position_size, float(position_cap))
 
+        if decision_status == "insufficient_data":
+            # The sizing tool may have run independently of the missing quote
+            # gate; its price levels and sizing are not a valid recommendation.
+            sizing = {}
+            position_size = None
+
         decisions[sym] = {
             **(sizing if isinstance(sizing, dict) else {}),
             "symbol": sym,
             "action": action,
+            "decision_status": decision_status,
             "confidence": confidence,
             "score": recommendation["composite_score"],
             "position_size": position_size,
@@ -399,7 +415,7 @@ def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
         # gated action/confidence: a vetoed buy no longer exists, so its
         # counter-trend risk is not narrated. Warning-free recs omit the key.
         warnings = (
-            decision_warnings(action, risk, confidence)
+            (decision_warnings(action, risk, confidence) if decision_status != "insufficient_data" else [])
             + regime_warnings(action, market_regime)
             + option_regime_warnings(action, option_implied)
         )
@@ -407,7 +423,10 @@ def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
             decisions[sym]["warnings"] = warnings
 
     if decisions:
-        data["decision"] = {"decisions": decisions}
+        data["decision"] = {
+            "decisions": decisions,
+            "formula_version": DECISION_FORMULA_VERSION,
+        }
 
     return data
 
@@ -721,6 +740,7 @@ class ReActAgent:
         # payload inline. Promote it to a structured report so both the answer
         # (markdown) and the report dict match the generate_report path's shape.
         report = final_state.get("report")
+        report_formula_version = final_state.get("report_formula_version") if report is not None else None
         if report is None and isinstance(answer, str):
             salvaged = _salvage_inline_report(answer)
             if salvaged is not None:
@@ -733,6 +753,7 @@ class ReActAgent:
         return {
             "answer": answer,
             "report": report,
+            "formula_version": report_formula_version,
             "iterations": final_state.get("iteration", 0),
             "tools_used": final_state.get("tools_used", []),
             "cost": final_state.get("accumulated_cost", 0),

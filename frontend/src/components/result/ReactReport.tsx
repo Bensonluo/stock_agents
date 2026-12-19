@@ -148,18 +148,22 @@ export function ReactReport({ answer, report: structuredReport }: {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filterEntries(recEntries).map(([sym, rec]: [string, any]) => {
             const st = actionStyle(rec.action)
-            const composite = scoreOf(rec.composite_score)
-            const conf = typeof rec.confidence === 'number' ? rec.confidence : 0.5
+            // Older reports explicitly identified this exact fallback; its 50 / 0.3
+            // were placeholders rather than measured values.
+            const legacyMissing = rec.reasoning === 'Insufficient analysis data to derive a recommendation'
+            const missing = legacyMissing || rec.decision_status === 'insufficient_data'
+            const composite = missing ? null : scoreOf(rec.composite_score)
+            const conf = !missing && typeof rec.confidence === 'number' && Number.isFinite(rec.confidence) ? rec.confidence : null
             return (
               <Card key={sym} className={cn('ring-1', st.ring)}>
                 <CardContent className="p-5">
                   <div className="flex items-center justify-between mb-3">
                     <div>
                       <p className="text-xs text-slate-500">投资建议 · {sym}</p>
-                      <p className="text-2xl font-bold mt-0.5">{actionZh(rec.action)}</p>
+                      <p className="text-2xl font-bold mt-0.5">{legacyMissing || rec.decision_status === 'insufficient_data' ? '暂无法判断' : rec.decision_status === 'risk_limited' ? '风险限制，暂不增加暴露' : rec.decision_status === 'assessed' && rec.action === 'hold' ? '当前信号中性' : actionZh(rec.action)}</p>
                     </div>
                     <div className={cn('px-4 py-2 rounded-full', st.bg)}>
-                      <span className={cn('text-sm font-semibold', st.color)}>{(conf * 100).toFixed(0)}% 置信</span>
+                      <span className={cn('text-sm font-semibold', st.color)}>规则信号强度 {conf === null ? '暂无' : `${(conf * 100).toFixed(0)}%`}</span>
                     </div>
                   </div>
                   {composite !== null && (
@@ -171,7 +175,7 @@ export function ReactReport({ answer, report: structuredReport }: {
                       <Progress value={composite} className="h-2" />
                     </div>
                   )}
-                  {(rec.entry != null || rec.stop_loss != null || rec.take_profit != null || rec.position_size != null) && (
+                  {!missing && rec.decision_status !== 'risk_limited' && (rec.entry != null || rec.stop_loss != null || rec.take_profit != null || rec.position_size != null) && (
                     <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 mt-3 p-2.5 bg-slate-50 rounded-lg text-xs">
                       {rec.entry != null && (
                         <div className="flex justify-between"><span className="text-slate-500">建议买入区</span><span className="font-medium">{formatEntryBand(rec.entry, currencyForSymbol(sym))}</span></div>
@@ -227,7 +231,7 @@ export function ReactReport({ answer, report: structuredReport }: {
               {sw.excluded?.length > 0 && (
                 <p className="text-xs text-slate-400">未纳入：{sw.excluded.join('、')}（非买入类建议或缺少波动率数据）</p>
               )}
-              <p className="text-xs text-slate-400">方法：{sw.method === 'conviction_tilted_inverse_volatility' ? '置信度倾斜逆波动率加权，单票上限 ' + formatPercent(sw.max_weight, 0) : sw.method || '-'}</p>
+              <p className="text-xs text-slate-400">方法：{sw.method === 'conviction_tilted_inverse_volatility' ? '规则信号强度倾斜逆波动率加权，单票上限 ' + formatPercent(sw.max_weight, 0) : sw.method || '-'}</p>
             </div>
           </SectionCard>
         )

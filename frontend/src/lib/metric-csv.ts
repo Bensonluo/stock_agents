@@ -11,20 +11,24 @@ function csvField(value: string): string {
  * per card under its section, each value as the page states it, the section and the
  * metric named as the page names them.
  */
-export function metricsCsv(groups: MetricCardGroup[]): string {
+export function metricsCsv(groups: MetricCardGroup[], notes: Array<{ label: string; value: string }> = []): string {
   const rows = ['分组,指标,数值']
   for (const group of groups) {
     for (const card of group.cards) {
       rows.push([metricSectionZh(group.title), metricLabelZh(card.label), metricValueZh(card.value)].map(csvField).join(','))
     }
   }
+  for (const note of notes) {
+    const safeValue = /^[=+@\-\t\r]/.test(note.value) ? `'${note.value}` : note.value
+    rows.push(['数据范围', note.label, safeValue].map(csvField).join(','))
+  }
   return rows.join('\r\n') + '\r\n'
 }
 
 /** Downloads the CSV under the name a surface gives its result; nothing when it states no card. */
-export function downloadMetricsCsv(groups: MetricCardGroup[], filename: string): void {
+export function downloadMetricsCsv(groups: MetricCardGroup[], filename: string, notes: Array<{ label: string; value: string }> = []): void {
   if (!groups.some((group) => group.cards.length > 0)) return
-  const url = URL.createObjectURL(new Blob([metricsCsv(groups)], { type: 'text/csv;charset=utf-8' }))
+  const url = URL.createObjectURL(new Blob([metricsCsv(groups, notes)], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
   link.download = filename

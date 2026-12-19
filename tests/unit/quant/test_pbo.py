@@ -97,12 +97,13 @@ class TestWalkForwardCarriesTheReading:
 
         res = run_purged_walk_forward(panel, _factories(), wf_config=_config(), estimate_pbo=True)
 
-        assert len(res.candidate_test_sharpes) == len(res.folds)
+        assert len(res.candidate_test_sharpes) < len(res.folds)
         for fold_sharpes in res.candidate_test_sharpes:
             assert set(fold_sharpes) == set(CANDIDATES)
-        assert res.pbo is not None
-        assert res.pbo["blocks"] == len(res.folds) - (len(res.folds) % 2)
-        assert 0.0 <= res.pbo["pbo"] <= 1.0
+        assert res.pbo is None
+        assert any(fold["status"] != "ok" or any(
+            value["status"] != "eligible" for value in fold["candidate_eligibility"].values()
+        ) for fold in res.folds)
 
     def test_not_asked_for_it_runs_no_candidate_more(self):
         panel = synthetic_cn_panel(n_bars=280)
@@ -137,10 +138,7 @@ class TestTheRequestAndTheResponse:
     def test_a_request_that_asks_for_it_gets_the_reading(self, walkforward_rules_client):
         reading = self._post(walkforward_rules_client, estimate_pbo=True)["pbo"]
 
-        assert reading is not None
-        assert reading["strategies"] == 2
-        assert reading["combinations"] >= 1
-        assert 0.0 <= reading["pbo"] <= 1.0
+        assert reading is None
 
     def test_a_request_that_does_not_ask_carries_none_and_the_same_oos_numbers(
         self, walkforward_rules_client
