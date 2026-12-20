@@ -63,7 +63,34 @@ interface AnalysisDetailProps {
 export function AnalysisDetail({ data, kind, expanded, onToggle }: AnalysisDetailProps) {
   if (!data || typeof data !== 'object') return <p className="text-slate-500">暂无数据</p>
   const record = data as Record<string, unknown>
+  if (kind === 'technical') {
+    const entries = Object.entries(record)
+    const unavailable = entries.filter(([, value]) =>
+      value !== null && typeof value === 'object' && 'status' in value &&
+      (value.status === 'insufficient_data' || value.status === 'unavailable'))
+    if (unavailable.length > 0) {
+      const available = Object.fromEntries(entries.filter(([symbol]) =>
+        !unavailable.some(([missing]) => missing === symbol)))
+      return (
+        <div className="space-y-3">
+          {unavailable.map(([symbol, value]) => (
+            <p key={symbol} className="text-sm text-slate-500">
+              {entries.length > 1 && `${symbol}：`}⚠ 行情数据不可用（{value !== null && typeof value === 'object' && 'status' in value && value.status === 'insufficient_data' ? '历史数据不足' : '未获取到行情数据'}），未生成技术分析
+            </p>
+          ))}
+          {Object.keys(available).length > 0 && (
+            <AnalysisDetail data={available} kind={kind} expanded={expanded} onToggle={onToggle} />
+          )}
+        </div>
+      )
+    }
+  }
   const reading = detailReader(kind, record)
+  if (kind === 'fundamental' && !reading && Object.values(record).some((value) =>
+    value !== null && typeof value === 'object' && 'rating' in value &&
+    value.rating === 'insufficient_data')) {
+    return <p className="text-sm text-slate-500">基本面数据不足，暂无建议</p>
+  }
 
   if (!reading) {
     const metrics = rawMetrics(record)

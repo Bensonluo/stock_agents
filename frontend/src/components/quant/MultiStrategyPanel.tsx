@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { BarChart3, Loader2, Play } from 'lucide-react'
+import { SavePlan } from '@/components/plans/SavePlan'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -158,6 +159,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [cashBuffer, setCashBuffer] = useState('0')
   const [fitTargetToCapital, setFitTargetToCapital] = useState(false)
   const [rebalanceNeighbours, setRebalanceNeighbours] = useState(false)
+  const [exportInputs, setExportInputs] = useState(false)
   // The selection buffer in share terms; 0 is the plain top-k.
   const [selectionBuffer, setSelectionBuffer] = useState('0')
   const [loading, setLoading] = useState(false)
@@ -218,6 +220,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         fit_target_to_capital: fitTargetToCapital,
         selection_buffer: buffer,
         ...(rebalanceNeighbours ? { rebalance_neighbours: true } : {}),
+        ...(exportInputs ? { export_inputs: true } : {}),
       })
       setResult(res)
     } catch (err) {
@@ -246,6 +249,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleRun} className="space-y-4">
+            <label><input type="checkbox" checked={exportInputs} onChange={(event) => setExportInputs(event.target.checked)} />保存本次输入，供方案复算</label>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <UniverseSelect
                 id="ms-universe"
@@ -480,6 +484,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
 
       {result && (
         <>
+          <SavePlan experimentId={(result as typeof result & { experiment_id?: string | null }).experiment_id} />
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
           <ResearchDataCoverageNote dataMeta={result.data_meta} />

@@ -8,26 +8,35 @@ import { formatNumber } from '@/lib/format'
 export function SentimentAnalysis({ data }: { data: any }) {
   if (!data || typeof data !== 'object') return <p className="text-slate-500">暂无数据</p>
 
+  const summary = data.overall_sentiment && typeof data.overall_sentiment === 'object'
+    ? data.overall_sentiment : null
+  // The backend's empty-news aggregate carries a synthetic neutral zero.
+  const noArticles = summary?.articles_analyzed === 0
+
   // 安全获取情绪值，确保是字符串
-  const getSentimentValue = (): string => {
-    const raw = data.overall_sentiment || data.sentiment || data.overall || 'neutral'
-    if (typeof raw === 'string') return raw
-    if (typeof raw === 'number') return raw >= 0 ? 'positive' : 'negative'
-    return 'neutral'
+  const getSentimentValue = (): string | null => {
+    if (noArticles) return null
+    const raw = summary?.sentiment ?? (summary ? null : data.overall_sentiment) ?? data.sentiment ?? data.overall
+    if (typeof raw === 'string' && raw.trim()) return raw
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw > 0 ? 'positive' : raw < 0 ? 'negative' : 'neutral'
+    return null
   }
 
   const overall = getSentimentValue()
-  const score = typeof data.sentiment_score === 'number' ? data.sentiment_score :
-                typeof data.score === 'number' ? data.score : 0
-  const newsCount = data.news_count || 0
+  const rawScore = summary?.score ?? data.sentiment_score ?? data.score
+  const score = !noArticles && typeof rawScore === 'number' && Number.isFinite(rawScore) ? rawScore : null
+  const newsCount = summary?.articles_analyzed ?? data.news_count ?? 0
 
-  const getSentimentInfo = (sentiment: string) => {
+  const getSentimentInfo = (sentiment: string | null) => {
+    if (sentiment === null) return { text: '暂无', color: 'text-slate-500', bg: 'bg-slate-100' }
     const s = String(sentiment).toLowerCase()
-    if (s.includes('positive') || s.includes('bullish') || s.includes('buy'))
+    if (s.includes('positive') || s.includes('bullish') || s.includes('buy') || s.includes('积极'))
       return { text: '积极', color: 'text-green-600', bg: 'bg-green-100' }
-    if (s.includes('negative') || s.includes('bearish') || s.includes('sell'))
+    if (s.includes('negative') || s.includes('bearish') || s.includes('sell') || s.includes('消极'))
       return { text: '消极', color: 'text-red-600', bg: 'bg-red-100' }
-    return { text: '中性', color: 'text-amber-600', bg: 'bg-amber-100' }
+    if (s.includes('neutral') || s.includes('中性'))
+      return { text: '中性', color: 'text-amber-600', bg: 'bg-amber-100' }
+    return { text: '暂无', color: 'text-slate-500', bg: 'bg-slate-100' }
   }
 
   const info = getSentimentInfo(overall)

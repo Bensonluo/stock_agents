@@ -20,7 +20,9 @@ export function metricsCsv(groups: MetricCardGroup[], notes: Array<{ label: stri
   }
   for (const note of notes) {
     const safeValue = /^[=+@\-\t\r]/.test(note.value) ? `'${note.value}` : note.value
-    rows.push(['数据范围', note.label, safeValue].map(csvField).join(','))
+    const prefix = '测试期空仓原因 · '
+    const cashRow = note.label.startsWith(prefix)
+    rows.push([cashRow ? '测试期空仓原因' : '数据范围', cashRow ? note.label.slice(prefix.length) : note.label, safeValue].map(csvField).join(','))
   }
   return rows.join('\r\n') + '\r\n'
 }

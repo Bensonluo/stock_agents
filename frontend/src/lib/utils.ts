@@ -671,10 +671,26 @@ export interface ConfidenceCalibrationResponse {
   brier_skill_score?: number | null
   reliability?: ReliabilityBin[]
   execution_time?: number
+  reconciliation?: {
+    candidates: number
+    counted: number
+    pending_maturity: number
+    excluded: number
+    balanced: boolean
+  }
+  runs_reconciliation?: {
+    records_examined: number
+    evaluated: number
+    pending: number
+    skipped: number
+    duplicate: number
+    other_vintage: number
+    balanced: boolean
+  }
 }
 
 export interface ConfidenceCalibrationGroup extends ConfidenceCalibrationResponse {
-  source: 'react' | 'pipeline' | 'unknown'
+  source: 'react' | 'pipeline' | 'daily' | 'unknown'
   formula_version: string | null
   formula_version_known: boolean
   runs_skipped_reasons: Record<string, number>
@@ -697,8 +713,14 @@ export interface StrictDirectionReplayResponse {
   symbols_attempted?: number
   symbols_omitted_by_limit?: number
   counts: Record<string, number>
+  rank_ic?: { value: number | null; reason: string }
+  source_rejections?: Array<{ symbol: string; reason: string }>
+  source_rejections_omitted?: number
   observations: Array<{
     symbol: string
+    source: string | null
+    formula_version: string | null
+    strength: number | null
     action: string
     entry_date: string
     exit_date: string

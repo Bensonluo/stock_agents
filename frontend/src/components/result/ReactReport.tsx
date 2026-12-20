@@ -2,6 +2,8 @@
 
 import { scoreProfileZh } from '@/lib/score-profile'
 import { qualityReading } from '@/lib/quality-reading'
+import { useWorkspace, WorkspaceNotice } from '@/components/tracking/Workspace'
+import { WatchThesisDialog } from '@/components/tracking/WatchThesisDialog'
 import { SCORE_PARTS, readScorePart } from '@/lib/score-parts'
 import { useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,7 +20,7 @@ import {
 import { ResponsiveContainer, AreaChart, Area, YAxis } from 'recharts'
 import {
   actionStyle, trendColor, riskZh, riskStyle,
-  sentimentZh, scoreOf, SectionCard, OptionImpliedBlock, ConsensusBlock, TrendBlock,
+  sentimentZh, scoreOf, signalStrengthText, SectionCard, OptionImpliedBlock, ConsensusBlock, TrendBlock,
   formatEntryBand,
 } from './report-shared'
 import { CatalystTimeline } from './CatalystTimeline'
@@ -33,7 +35,8 @@ const ScoreBreakdown = ({ f }: { f: any }) => {
   const rows = SCORE_PARTS.map(part => ({
     ...part,
     value: readScorePart(f, part.key)?.score,
-  })).filter((part): part is { key: string; label: string; value: number } => part.value !== null)
+  })).filter((part): part is { key: string; label: string; value: number } =>
+    typeof part.value === 'number' && Number.isFinite(part.value))
   if (rows.length === 0) return null
   const profile = scoreProfileZh(rows)
   return (
@@ -54,11 +57,15 @@ const ScoreBreakdown = ({ f }: { f: any }) => {
   )
 }
 
-export function ReactReport({ answer, report: structuredReport }: {
+export function ReactReport({ answer, report: structuredReport, threadId = null, symbols = [] }: {
   answer: string
   report: Record<string, any> | null
+  threadId?: string | null
+  symbols?: string[]
 }) {
   const [activeSymbol, setActiveSymbol] = useState<string>('all')
+  const workspaceState = useWorkspace()
+  const [watchSymbol, setWatchSymbol] = useState<string | null>(null)
   let report: any = structuredReport
   if ((!report || typeof report !== 'object') && typeof answer === 'string' && answer.trim()) {
     try {
@@ -70,7 +77,10 @@ export function ReactReport({ answer, report: structuredReport }: {
 
   if (!report || typeof report !== 'object') {
     return (
-      <div className="prose prose-slate max-w-none">
+      <div className="print-break prose prose-slate max-w-none">
+        <WorkspaceNotice {...workspaceState} />
+        {watchSymbol && <WatchThesisDialog symbol={watchSymbol} threadId={threadId} onClose={() => setWatchSymbol(null)} />}
+        {symbols.map(symbol => <button key={symbol} disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(symbol)}>关注这条判断 · {symbol}</button>)}
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={demotedHeadings}>
           {answer || '暂无报告内容'}
         </ReactMarkdown>
@@ -95,12 +105,16 @@ export function ReactReport({ answer, report: structuredReport }: {
   const recEntries = recommendations.by_symbol ? Object.entries(recommendations.by_symbol) : []
   const overviewEntries = overview.market_summary ? Object.entries(overview.market_summary) : []
   const hasTech = technical.by_symbol && Object.keys(technical.by_symbol).length > 0
+  const shownTechnical = filterEntries(Object.entries(technical.by_symbol || {}))
+  const hasUsableTechnical = shownTechnical.some(([, block]) => block && !block.status)
   const hasFund = fundamental.by_symbol && Object.keys(fundamental.by_symbol).length > 0
   const hasSent = sentiment.by_symbol && Object.keys(sentiment.by_symbol).length > 0
   const hasRisk = risk.by_symbol && Object.keys(risk.by_symbol).length > 0
 
   const symbolUniverse: string[] = Array.from(
     new Set([
+      ...symbols,
+      ...recEntries.map(([s]) => s),
       ...overviewEntries.map(([s]) => s),
       ...Object.keys(technical.by_symbol || {}),
       ...Object.keys(fundamental.by_symbol || {}),
@@ -111,12 +125,15 @@ export function ReactReport({ answer, report: structuredReport }: {
 
   return (
     <div className="space-y-6">
+      <WorkspaceNotice {...workspaceState} />
+      {watchSymbol && <WatchThesisDialog symbol={watchSymbol} threadId={threadId} onClose={() => setWatchSymbol(null)} />}
+      {symbolUniverse.filter(symbol => !Object.prototype.hasOwnProperty.call(recommendations.by_symbol || {}, symbol)).map(symbol => <button key={symbol} disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(symbol)}>关注这条判断 · {symbol}</button>)}
       {/* 标题 + 执行摘要 */}
       {report.title && (
         <div>
           <h2 className="text-2xl font-bold text-slate-900 mb-3">{report.title}</h2>
           {report.executive_summary && (
-            <div className="p-4 bg-blue-50 border border-blue-100 rounded-lg">
+            <div className="print-keep p-4 bg-blue-50 border border-blue-100 rounded-lg">
               <p className="text-sm text-slate-800 leading-relaxed">{report.executive_summary}</p>
             </div>
           )}
@@ -145,34 +162,39 @@ export function ReactReport({ answer, report: structuredReport }: {
 
       {/* 投资建议卡片(最突出) */}
       {filterEntries(recEntries).length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-1 gap-4">
           {filterEntries(recEntries).map(([sym, rec]: [string, any]) => {
-            const st = actionStyle(rec.action)
+            const action = typeof rec.action === 'string' ? rec.action.trim() : ''
+            const unknownAction = !['strong_buy', 'moderate_buy', 'buy', 'add', 'hold', 'reduce', 'sell', 'moderate_sell', 'strong_sell'].includes(action.toLowerCase())
+            const st = unknownAction
+              ? { ring: 'ring-slate-200', color: 'text-slate-500', bg: 'bg-slate-100' }
+              : actionStyle(action)
             // Older reports explicitly identified this exact fallback; its 50 / 0.3
             // were placeholders rather than measured values.
             const legacyMissing = rec.reasoning === 'Insufficient analysis data to derive a recommendation'
-            const missing = legacyMissing || rec.decision_status === 'insufficient_data'
+            const missing = unknownAction || legacyMissing || rec.decision_status === 'insufficient_data'
             const composite = missing ? null : scoreOf(rec.composite_score)
-            const conf = !missing && typeof rec.confidence === 'number' && Number.isFinite(rec.confidence) ? rec.confidence : null
+            const conf = missing ? null : rec.confidence
             return (
               <Card key={sym} className={cn('ring-1', st.ring)}>
                 <CardContent className="p-5">
                   <div className="flex items-center justify-between mb-3">
                     <div>
                       <p className="text-xs text-slate-500">投资建议 · {sym}</p>
-                      <p className="text-2xl font-bold mt-0.5">{legacyMissing || rec.decision_status === 'insufficient_data' ? '暂无法判断' : rec.decision_status === 'risk_limited' ? '风险限制，暂不增加暴露' : rec.decision_status === 'assessed' && rec.action === 'hold' ? '当前信号中性' : actionZh(rec.action)}</p>
+                      <p className="text-2xl font-bold mt-0.5">{missing ? '暂无法判断' : rec.decision_status === 'risk_limited' ? '风险限制，暂不增加暴露' : rec.decision_status === 'assessed' && action.toLowerCase() === 'hold' ? '当前信号中性' : actionZh(action)}</p>
+                      {unknownAction && action && <p className="text-xs text-slate-500 mt-1">原始动作：{action}</p>}
                     </div>
                     <div className={cn('px-4 py-2 rounded-full', st.bg)}>
-                      <span className={cn('text-sm font-semibold', st.color)}>规则信号强度 {conf === null ? '暂无' : `${(conf * 100).toFixed(0)}%`}</span>
+                      <span className={cn('text-sm font-semibold', st.color)}>规则信号强度 {signalStrengthText(conf, 0)}</span>
                     </div>
                   </div>
-                  {composite !== null && (
+                  {'composite_score' in rec && (
                     <div className="mb-2">
                       <div className="flex justify-between text-xs text-slate-500 mb-1">
                         <span>综合评分</span>
-                        <span className="font-medium text-slate-700">{composite.toFixed(0)} / 100</span>
+                        <span className="font-medium text-slate-700">{composite === null ? '暂无' : `${composite.toFixed(0)} / 100`}</span>
                       </div>
-                      <Progress value={composite} className="h-2" />
+                      {composite !== null && <Progress value={composite} className="h-2" />}
                     </div>
                   )}
                   {!missing && rec.decision_status !== 'risk_limited' && (rec.entry != null || rec.stop_loss != null || rec.take_profit != null || rec.position_size != null) && (
@@ -201,6 +223,7 @@ export function ReactReport({ answer, report: structuredReport }: {
                   {(rec.reasoning || rec.rationale) && (
                     <p className="text-xs text-slate-500 mt-2 leading-relaxed">{rec.reasoning || rec.rationale}</p>
                   )}
+                  <button className="no-print underline" disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(sym)}>关注这条判断</button>
                 </CardContent>
               </Card>
             )
@@ -250,7 +273,7 @@ export function ReactReport({ answer, report: structuredReport }: {
       {/* 市场概览 */}
       {filterEntries(overviewEntries).length > 0 && (
         <SectionCard icon={Database} title="市场概览">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-1 gap-3">
             {filterEntries(overviewEntries).map(([sym, info]: [string, any]) => (
               <div key={sym} className="p-3 bg-slate-50 rounded-lg">
                 <div className="flex items-center justify-between mb-2">
@@ -260,21 +283,23 @@ export function ReactReport({ answer, report: structuredReport }: {
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div>
                     <p className="text-xs text-slate-500">当前价</p>
-                    <p className="font-semibold">{formatCurrency(info.current_price, info.currency || currencyForSymbol(sym))}</p>
+                    <p className="font-semibold">{typeof info.current_price === 'number' && Number.isFinite(info.current_price) ? formatCurrency(info.current_price, info.currency || currencyForSymbol(sym)) : '暂无'}</p>
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">涨跌幅</p>
-                    <p className={cn('font-semibold', (info.change_percent || 0) >= 0 ? 'text-green-600' : 'text-red-600')}>
-                      {(info.change_percent || 0) >= 0 ? '+' : ''}{formatNumber(info.change_percent)}%
+                    <p className={cn('font-semibold', typeof info.change_percent !== 'number' || !Number.isFinite(info.change_percent) ? 'text-slate-500' : info.change_percent >= 0 ? 'text-green-600' : 'text-red-600')}>
+                      {typeof info.change_percent === 'number' && Number.isFinite(info.change_percent)
+                        ? `${info.change_percent >= 0 ? '+' : ''}${formatNumber(info.change_percent)}%`
+                        : '暂无'}
                     </p>
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">行业</p>
-                    <p className="font-medium">{info.sector || '-'}</p>
+                    <p className="font-medium">{info.sector || '暂无'}</p>
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">市值</p>
-                    <p className="font-medium">{formatMarketCap(info.market_cap, info.currency || currencyForSymbol(sym))}</p>
+                    <p className="font-medium">{typeof info.market_cap === 'number' && Number.isFinite(info.market_cap) ? formatMarketCap(info.market_cap, info.currency || currencyForSymbol(sym)) : '暂无'}</p>
                   </div>
                   {info.earnings?.next_earnings_date != null && (
                     <div>
@@ -310,9 +335,9 @@ export function ReactReport({ answer, report: structuredReport }: {
             <div className="space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-500">整体展望</span>
-                <span className={cn('font-semibold', trendColor(technical.overall_outlook))}>{readingZh(technical.overall_outlook)}</span>
+                <span className={cn('font-semibold', hasUsableTechnical ? trendColor(technical.overall_outlook) : 'text-slate-500')}>{hasUsableTechnical ? readingZh(technical.overall_outlook) : '暂无'}</span>
               </div>
-              {filterEntries(Object.entries(technical.by_symbol)).map(([sym, t]: [string, any]) => {
+              {shownTechnical.map(([sym, t]: [string, any]) => {
                 const weekly = t.weekly_trend || {}
                 const alignment = weekly.alignment?.state
                 const crosses = Object.entries(weekly.recent_crosses || {})
@@ -422,7 +447,7 @@ export function ReactReport({ answer, report: structuredReport }: {
             <div className="space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-500">整体评级</span>
-                <span className="font-semibold">{readingZh(fundamental.overall_rating)}</span>
+                <span className="font-semibold">{fundamental.overall_rating === 'insufficient_data' || !fundamental.overall_rating ? '暂无' : readingZh(fundamental.overall_rating)}</span>
               </div>
               {filterEntries(Object.entries(fundamental.by_symbol)).map(([sym, f]: [string, any]) => {
                 const score = scoreOf(f.overall_score)
@@ -438,7 +463,7 @@ export function ReactReport({ answer, report: structuredReport }: {
                       </div>
                     )}
                     <ScoreBreakdown f={f} />
-                    <div className="flex justify-between"><span className="text-slate-500">建议</span><span className="font-medium">{actionZh(f.recommendation)}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">建议</span><span className="font-medium">{f.recommendation ? actionZh(f.recommendation) : '暂无'}</span></div>
                     {f.quality?.status === 'insufficient_data' && (
                       <p className="text-xs text-slate-500">报表质量：数据不足，未读出</p>
                     )}
@@ -508,15 +533,15 @@ export function ReactReport({ answer, report: structuredReport }: {
               {sentiment.overall && (
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-slate-500">整体情绪</span>
-                  <span className="font-semibold">{sentimentZh(sentiment.overall.sentiment)}（{formatNumber(sentiment.overall.score, 0)}）</span>
+                  <span className="font-semibold">{sentiment.overall.articles_analyzed === 0 ? '暂无' : `${sentimentZh(sentiment.overall.sentiment)}（${formatNumber(sentiment.overall.score, 0)}）`}</span>
                 </div>
               )}
               {filterEntries(Object.entries(sentiment.by_symbol)).map(([sym, s]: [string, any]) => (
                 <div key={sym} className="p-3 bg-slate-50 rounded-lg space-y-1 text-sm">
                   <p className="font-medium mb-1">{sym}</p>
-                  <div className="flex justify-between"><span className="text-slate-500">情绪</span><span className="font-medium">{sentimentZh(s.sentiment)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">得分</span><span className={cn('font-medium', (s.score || 0) >= 0 ? 'text-green-600' : 'text-red-600')}>{formatNumber(s.score, 0)}</span></div>
-                  {s.trend && s.trend !== 'no_data' && (
+                  <div className="flex justify-between"><span className="text-slate-500">情绪</span><span className="font-medium">{s.article_count === 0 ? '暂无' : sentimentZh(s.sentiment)}</span></div>
+                  {s.article_count !== 0 && <div className="flex justify-between"><span className="text-slate-500">得分</span><span className={cn('font-medium', (s.score || 0) >= 0 ? 'text-green-600' : 'text-red-600')}>{formatNumber(s.score, 0)}</span></div>}
+                  {s.article_count !== 0 && s.trend && s.trend !== 'no_data' && (
                     <div className="flex justify-between">
                       <span className="text-slate-500">趋势</span>
                       <span className={cn('font-medium', s.trend === 'improving' ? 'text-green-600' : s.trend === 'deteriorating' ? 'text-red-600' : 'text-slate-500')}>

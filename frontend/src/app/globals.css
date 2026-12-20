@@ -180,13 +180,20 @@
   }
 }
 
-/* ===== 打印:报告导出 PDF =====
- * 投资报告是本产品的核心输出。浏览器打印(Ctrl/Cmd+P)时:
- * 隐藏站点导航/页脚/交互按钮(.no-print),白底黑字,卡片不跨页断裂。 */
+@page {
+  margin: 15mm;
+}
+
+/* Print report content without interactive controls. */
 @media print {
   .site-header,
   .site-footer,
-  .no-print {
+  .no-print,
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea {
     display: none !important;
   }
   body {
@@ -195,11 +202,29 @@
   main {
     padding: 0 !important;
   }
-  /* 卡片内容尽量不跨页断裂;表格表头断页后重复 */
-  .print-keep,
+  header.sticky {
+    position: static !important;
+  }
+  .print-evidence[hidden] {
+    display: block !important;
+  }
+  .print-evidence table {
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
   [class*="rounded-lg"],
   [class*="rounded-xl"] {
     break-inside: avoid;
+  }
+  table,
+  .print-break {
+    break-inside: auto;
+  }
+  .print-keep {
+    break-inside: avoid;
+  }
+  h1, h2, h3, h4 {
+    break-after: avoid;
   }
   table thead {
     display: table-header-group;

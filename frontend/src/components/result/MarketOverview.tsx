@@ -29,7 +29,7 @@ export function MarketOverview({ data }: { data: any }) {
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
                   <span className="text-slate-500">当前价格</span>
-                  <p className="font-semibold">${info.current_price?.toFixed(2) || '-'}</p>
+                  <p className="font-semibold">{typeof info.current_price === 'number' && Number.isFinite(info.current_price) ? `$${info.current_price.toFixed(2)}` : '暂无'}</p>
                 </div>
                 <div>
                   <span className="text-slate-500">涨跌幅</span>
@@ -37,7 +37,9 @@ export function MarketOverview({ data }: { data: any }) {
                     "font-semibold",
                     (info.change_percent || 0) >= 0 ? "text-green-600" : "text-red-600"
                   )}>
-                    {(info.change_percent || 0) >= 0 ? '+' : ''}{formatNumber(info.change_percent, 2)}%
+                    {typeof info.change_percent === 'number' && Number.isFinite(info.change_percent)
+                      ? `${info.change_percent >= 0 ? '+' : ''}${formatNumber(info.change_percent, 2)}%`
+                      : '暂无'}
                   </p>
                 </div>
                 {/* 迭代 253 的标注层计算叶:后端从同块兄弟键推导,前端只读现成值。

@@ -32,7 +32,7 @@ describe('key vocabulary', () => {
     expect(actionZh('buy')).toBe('买入')
     expect(actionZh('reduce')).toBe('减仓')
     expect(actionZh('STRONG_SELL')).toBe('强烈卖出')
-    expect(actionZh('')).toBe('持有')
+    expect(actionZh('')).toBe('暂无')
     expect(actionZh('hold_more')).toBe('hold_more')
     expect(readingZh('strong_bullish')).toBe('强势看涨')
     expect(readingZh('overbought')).toBe('超买')

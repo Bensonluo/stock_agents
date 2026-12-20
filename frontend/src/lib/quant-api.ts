@@ -387,6 +387,7 @@ export interface WalkForwardRequest {
   fit_max_weight?: number
   // Also run every candidate out of sample in every fold and state the PBO.
   estimate_pbo?: boolean
+  export_inputs?: boolean
 }
 
 export interface WalkForwardFold {
@@ -401,6 +402,22 @@ export interface WalkForwardFold {
   test_sharpe: number | null
   test_return: number | null
   candidate_train_sharpes?: Record<string, number | null>
+  test_cash?: {
+    rebalances: number
+    book_cash_rebalances: number
+    counts: Record<'missing_data' | 'active_cash' | 'untradable' | 'unknown', number>
+    first_missing_data: { date: string; sleeve: string; reason: string | null } | null
+    first_active_cash: { date: string; sleeve: string; reason: string | null } | null
+    first_untradable: { date: string; sleeve: string; reason: string | null } | null
+    first_unknown: { date: string; sleeve: string; reason: string | null } | null
+    blocked_orders: {
+      count: number
+      by_reason: Record<string, number>
+      first: { date: string; symbol: string; reason: string } | null
+    }
+    rows: Array<{ date: string; sleeve: string; target_gross: number; kind: string; reason: string | null; missing_factors: string[] }>
+    rows_omitted: number
+  } | null
   status?: 'ok' | 'no_eligible_candidate' | 'no_rankable_candidate'
   candidate_eligibility?: Record<string, {
     required_history: number
@@ -456,6 +473,17 @@ export interface WalkForwardRules {
   fit_max_weight: number
 }
 
+export interface WalkForwardReproducibility {
+  status: 'not_reproducible' | 'rerunnable_from_archive' | 'unavailable'
+  reason: string | null
+  full_reproduction: boolean
+  panel_rerun: boolean
+  not_retained: string[]
+  code: { version: string | null; dirty: boolean | null; source: string | null; reason: string | null }
+  dependencies: { python: string; lock_sha256: string | null; packages: Record<string, string | null>; missing_reasons: Record<string, string> }
+  retained: { panel: boolean; constituents: { as_of: string | null; source: string | null } | null; calendar: { basis: string; provider: string | null; version: string | null; complete: boolean } | null; corporate_actions: { retained: boolean; reason: string }; adjustment: { method: string } }
+}
+
 export interface WalkForwardInputSnapshot {
   schema_version: string
   panel_fingerprint: string
@@ -483,6 +511,18 @@ export interface WalkForwardInputSnapshot {
     }>
     caveat: string
   }
+  field_coverage?: {
+    denominator: string
+    panel_dates: number
+    symbols: number
+    fields: Array<{ field: string; status: 'available' | 'not_provided'; rule?: string; invalid_cells: number | null }>
+    invalid_cells: number
+    events_returned: number
+    events_omitted: number
+    event_order: string
+    events: Array<{ field: string; date: string; symbol: string; reason: string }>
+    caveat: string
+  }
   walkforward_config: Record<string, unknown>
   backtest_config: Record<string, unknown>
   resolved_cost_model: Record<string, unknown>
@@ -491,6 +531,8 @@ export interface WalkForwardInputSnapshot {
   candidate_configurations_incomplete?: string[]
   estimate_pbo: boolean
   code_version: string | null
+  code_dirty?: boolean | null
+  reproducibility?: WalkForwardReproducibility
   caveat: string
 }
 
@@ -498,6 +540,7 @@ export interface WalkForwardResponse {
   data_meta: QuantDataMeta
   folds: WalkForwardFold[]
   input_snapshot?: WalkForwardInputSnapshot
+  input_archive?: { status: 'ready' | 'too_large' | 'unavailable'; reason?: string; format?: string; bytes?: number; base64?: string }
   oos_equity: Array<{ date: string; equity: number; return: number }>
   // Capital before the first test day. This is a chart anchor, not a test return.
   oos_initial_equity?: { date: string; equity: number } | null
@@ -505,6 +548,14 @@ export interface WalkForwardResponse {
   // carries none. Absent on an older response.
   oos_benchmark_equity?: Array<{ date: string; equity: number }> | null
   oos_benchmark_status?: 'available' | 'not_provided' | 'incomplete_prices' | 'no_test_periods'
+  oos_benchmark_calendar?: { basis: string; provider: string | null; version: string | null; complete: boolean }
+  oos_benchmark_coverage?: {
+    calendar_basis: string; calendar_exchange?: string | null; calendar_provider: string | null
+    calendar_version: string | null
+    calendar_complete: boolean; test_days: number; compared_days: number
+    missing: Array<{ date: string; reason: string; previous_session: string | null }>
+    missing_omitted: number; folds_affected: number[]
+  }
   oos_metrics: Record<string, number | null>
   oos_drawdown_episodes?: DrawdownEpisode[] | null
   configs_tested: number

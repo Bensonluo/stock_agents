@@ -4,6 +4,7 @@ import { formatStat } from '@/lib/format'
 const SOURCE_NAMES: Record<string, string> = {
   react: '智能体研究',
   pipeline: '分析流水线',
+  daily: '自动研究',
   unknown: '来源未记录',
 }
 
@@ -11,7 +12,9 @@ const REASONS: Record<string, string> = {
   malformed_result: '记录格式无法读取',
   missing_or_conflicting_decisions: '判断缺失或与报告冲突',
   no_directional_action: '没有方向性判断',
+  unknown_action: '无法识别的动作',
   missing_or_invalid_strength: '缺少有效信号强度',
+  invalid_composite_score: '综合分无效',
   missing_record_date: '缺少研究日期',
   missing_or_unusable_price_history: '行情缺失或不能用于回放',
   conflicting_decision: '判断与报告冲突',
@@ -19,7 +22,9 @@ const REASONS: Record<string, string> = {
 
 const CLAIM_REASONS: Record<string, string> = {
   no_directional_action: '没有方向性判断',
+  unknown_action: '无法识别的动作',
   missing_or_invalid_strength: '缺少有效信号强度',
+  invalid_composite_score: '综合分无效',
   missing_record_date: '缺少研究日期',
   duplicate_record: '来自重复记录',
   duplicate_claim: '与其他记录中的判断重复',
@@ -56,7 +61,7 @@ export function CalibrationGroups({ data }: { data: ConfidenceCalibrationGroupsR
               : ' · 历史不足以计算 Brier 分'}
           </p>
           {Object.entries(group.runs_skipped_reasons ?? {}).some(([, count]) => count > 0) && (
-            <ul className="text-xs text-muted-foreground space-y-1">
+            <ul className="text-xs text-muted-foreground space-y-1" aria-label="记录排除原因">
               {Object.entries(group.runs_skipped_reasons ?? {})
                 .filter(([, count]) => count > 0)
                 .map(([reason, count]) => (
@@ -64,8 +69,14 @@ export function CalibrationGroups({ data }: { data: ConfidenceCalibrationGroupsR
                 ))}
             </ul>
           )}
+          {group.reconciliation && (
+            <p className="text-xs text-muted-foreground">
+              计入 {group.reconciliation.counted} + 待成熟 {group.reconciliation.pending_maturity} + 排除 {group.reconciliation.excluded} = 去重后候选 {group.reconciliation.candidates}
+              {!group.reconciliation.balanced && ' · 数量未对平'}
+            </p>
+          )}
           {group.claim_counts && (
-            <div className="text-xs text-muted-foreground space-y-1">
+            <div className="text-xs text-muted-foreground space-y-1" aria-label="判断条目统计">
               <p>
                 判断条目 {group.claim_counts.examined ?? 0} 个 · 已评估 {group.claim_counts.evaluated ?? 0} 个
                 · 待成熟 {group.claim_counts.pending_maturity ?? 0} 个

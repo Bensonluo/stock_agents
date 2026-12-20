@@ -1,0 +1,143 @@
+{
+  "watch_item": {
+    "id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
+    "market": "CN",
+    "symbol": "600000",
+    "status": "active",
+    "source_thread_id": "react-acceptance",
+    "created_at": "2026-10-01T09:00:00+00:00",
+    "updated_at": "2026-10-01T09:00:00+00:00"
+  },
+  "thesis": {
+    "id": "a44dc95270f44d2f9bb8336fcafcf0c6",
+    "watch_item_id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
+    "version": 1,
+    "statement": "单季毛利率达到 30%",
+    "counter_evidence": [],
+    "source_thread_id": "react-acceptance",
+    "source_snapshot": {
+      "action": "hold",
+      "confidence": 0.6,
+      "formula_version": "synthetic",
+      "observed_at": "2026-10-01T09:00:00+00:00"
+    },
+    "parent_version": null,
+    "effective_from": "2026-10-01T09:00:00+00:00",
+    "effective_to": null,
+    "created_at": "2026-10-01T09:00:00+00:00",
+    "direction": "up",
+    "horizon_bars": 20,
+    "benchmark": "000300",
+    "plan_id": null
+  },
+  "rule": {
+    "id": "a83fccad99f8449bbbe6ab9293d0173c",
+    "watch_item_id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
+    "thesis_version_id": "a44dc95270f44d2f9bb8336fcafcf0c6",
+    "version": 1,
+    "kind": "metric",
+    "metric": "gross_margin_sq",
+    "operator": ">=",
+    "threshold": "0.30",
+    "unit": null,
+    "basis": null,
+    "target_period": "2026Q3",
+    "deadline_at": null,
+    "note": null,
+    "parent_version": null,
+    "effective_from": "2026-10-01T09:00:00+00:00",
+    "effective_to": null,
+    "created_at": "2026-10-01T09:00:00+00:00",
+    "paused": 0
+  },
+  "theses": [
+    {
+      "id": "a44dc95270f44d2f9bb8336fcafcf0c6",
+      "watch_item_id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
+      "version": 1,
+      "statement": "单季毛利率达到 30%",
+      "counter_evidence": [],
+      "source_thread_id": "react-acceptance",
+      "source_snapshot": {
+        "action": "hold",
+        "confidence": 0.6,
+        "formula_version": "synthetic",
+        "observed_at": "2026-10-01T09:00:00+00:00"
+      },
+      "parent_version": null,
+      "effective_from": "2026-10-01T09:00:00+00:00",
+      "effective_to": null,
+      "created_at": "2026-10-01T09:00:00+00:00",
+      "direction": "up",
+      "horizon_bars": 20,
+      "benchmark": "000300",
+      "plan_id": null
+    }
+  ],
+  "checks": [
+    {
+      "id": "5e248550060a40069ed6822254164df0",
+      "watch_item_id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
+      "rule_version_id": "a83fccad99f8449bbbe6ab9293d0173c",
+      "target_period": "2026Q3",
+      "revision": "fixed_sample:600000:2026Q3:initial|fixed_sample:600000:2026Q2:initial",
+      "outcome": "not_met",
+      "evidence": {
+        "basis": "单季 (营业收入 − 营业成本) / 单季营业收入",
+        "change_percentage_points": null,
+        "conflict": false,
+        "disclosed_at": "2026-10-13T18:00:00+00:00",
+        "disclosed_at_precision": "instant",
+        "first_disclosed_at": "2026-10-13T18:00:00+00:00",
+        "metric": "gross_margin_sq",
+        "obtained_at": "2026-10-20T09:00:00+00:00",
+        "period": "2026Q3",
+        "previous_quarter": {
+          "disclosed_at": "2026-10-12T18:00:00+00:00",
+          "period": "2026Q2",
+          "revision": "fixed_sample:600000:2026Q2:initial|fixed_sample:600000:2026Q1:initial",
+          "value": "0.321"
+        },
+        "previous_quarter_difference": "-0.037",
+        "previous_quarter_unavailable": null,
+        "quality_status": "ok",
+        "raw_fields": {
+          "cost_sq": "71.6",
+          "cumulative_periods": [
+            "2026Q2",
+            "2026Q3"
+          ],
+          "cumulative_raw_fields": {},
+          "currency": "CNY",
+          "previous_raw_fields": {},
+          "revenue_sq": "100",
+          "revision": "initial",
+          "scope": "合并",
+          "source": "fixed_sample",
+          "unit": "元"
+        },
+        "reason_field": null,
+        "revision": "fixed_sample:600000:2026Q3:initial|fixed_sample:600000:2026Q2:initial",
+        "revision_of": null,
+        "source_ref": "fixed_sample:600000:2026Q3:initial|fixed_sample:600000:2026Q2:initial",
+        "target_period": "2026Q3",
+        "unit": "ratio",
+        "value": "0.284"
+      },
+      "difference": "-0.016",
+      "reason": null,
+      "checked_at": "2026-10-20T09:00:00+00:00",
+      "triggered_at": "2026-10-20T09:00:00+00:00",
+      "superseded_by": null
+    }
+  ],
+  "reviews": [],
+  "reports": [
+    {
+      "thread_id": "react-acceptance",
+      "created_at": "2026-10-01T09:00:00+00:00",
+      "action": "hold",
+      "source": "react"
+    }
+  ]
+}

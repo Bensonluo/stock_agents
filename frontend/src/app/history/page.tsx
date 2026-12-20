@@ -12,6 +12,7 @@ import {
 import { PageHeader } from '@/components/layout/PageHeader'
 import { API, type HistoryListItem, type HistoryStatsResponse } from '@/lib/utils'
 import { statusZh } from '@/lib/status'
+import { request } from '@/lib/research-api'
 
 const PAGE_SIZE = 20
 
@@ -45,6 +46,7 @@ export default function HistoryPage() {
   const [stats, setStats] = useState<HistoryStatsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<{ threadId: string; dependents: { watch_items: { id: string; symbol: string }[]; theses: number; rules: number; checks: number } } | null>(null)
 
   const fetchList = useCallback(async (p: number, kw: string) => {
     setLoading(true)
@@ -103,10 +105,19 @@ export default function HistoryPage() {
       : `/result?thread_id=${threadId}`
 
   const handleDelete = async (threadId: string) => {
-    if (!confirm('确定要删除这条记录吗?')) return
     try {
-      await API.deleteHistory(threadId)
-      // 原地刷新当前页与统计行(统计也计入被删记录)
+      const dependents = await request<{ watch_items: { id: string; symbol: string }[]; theses: number; rules: number; checks: number }>(`/history/${encodeURIComponent(threadId)}/dependents`)
+      setDeleting({ threadId, dependents })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '读取关联记录失败')
+    }
+  }
+
+  const confirmDelete = async (mode: 'report_only' | 'cascade') => {
+    if (!deleting) return
+    try {
+      await request(`/history/${encodeURIComponent(deleting.threadId)}?mode=${mode}`, undefined, 'DELETE')
+      setDeleting(null)
       fetchList(page, activeKeyword)
       API.getHistoryStats().then(setStats).catch(() => {})
     } catch (e) {
@@ -116,6 +127,12 @@ export default function HistoryPage() {
 
   return (
     <div className="container max-w-4xl space-y-6 px-4 py-6">
+      {deleting && <div role="dialog" aria-label="删除报告" className="rounded border p-4 space-y-2">
+        <h2>删除报告及关联记录</h2>
+        <p>关联跟踪：{deleting.dependents.watch_items.map(item => item.symbol).join('、') || '无'}；理由 {deleting.dependents.theses} 条，条件 {deleting.dependents.rules} 条，检查 {deleting.dependents.checks} 条。</p>
+        <p>仅删除报告：保留个人笔记，断开报告引用，缺证据的规则暂停。连同派生记录一并删除：同时删除关联的个人记录。</p>
+        <div className="flex flex-wrap gap-3"><button onClick={() => setDeleting(null)}>取消</button><button onClick={() => confirmDelete('report_only')}>仅删除报告</button><button onClick={() => confirmDelete('cascade')}>连同派生记录一并删除</button></div>
+      </div>}
       <PageHeader
         eyebrow="个股"
         title="历史记录"

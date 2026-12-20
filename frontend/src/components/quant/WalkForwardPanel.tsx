@@ -1,5 +1,7 @@
 'use client'
 
+import { SavePlan } from '@/components/plans/SavePlan'
+
 import { useState } from 'react'
 import { Loader2, Repeat } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -29,8 +31,11 @@ import { FIT_TARGET_HINT, FitTargetCheckbox } from './FitTargetCheckbox'
 import { MAX_WALKFORWARD_CANDIDATES, expandCandidates, readBufferList } from '@/lib/selection-buffer'
 import { FundamentalsMetaBanner } from './FundamentalsMetaBanner'
 import { WalkForwardInputSnapshot } from './WalkForwardInputSnapshot'
+import { WalkForwardArchive } from './WalkForwardArchive'
 import { WalkForwardFactorCoverage } from './WalkForwardFactorCoverage'
+import { WalkForwardTestCashNote, testCashNotes } from './WalkForwardTestCashNote'
 import { benchmarkGroups } from './benchmarkGroups'
+import { notRetainedZh } from '@/lib/reproducibility-zh'
 import { DrawdownEpisodesTable } from './DrawdownEpisodesTable'
 import { OmegaCurveChart } from './OmegaCurveChart'
 import { PeriodExtremesTable } from './PeriodExtremesTable'
@@ -46,7 +51,7 @@ import { ProviderBackoffNote } from './ProviderBackoffNote'
 import { UnpricedTailNote } from './UnpricedTailNote'
 import { RunRulesNote } from './RunRulesNote'
 import { WalkForwardCadenceNote } from './WalkForwardCadenceNote'
-import { WalkForwardComparisonNote } from './WalkForwardComparisonNote'
+import { WalkForwardComparisonNote, benchmarkMissingZh, calendarLabel } from './WalkForwardComparisonNote'
 import { FoldConsistencyNote } from './FoldConsistencyNote'
 import { readWalkForwardEfficiency, wfeLabel } from '../../lib/walk-forward-efficiency'
 import { PboNote } from './PboNote'
@@ -208,6 +213,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   // The most one kept name may hold under the fit: the engine's own cap, 25 % of the equity.
   const [fitCap, setFitCap] = useState('0.25')
   const [estimatePbo, setEstimatePbo] = useState(false)
+  const [exportInputs, setExportInputs] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<WalkForwardResponse | null>(null)
@@ -289,6 +295,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         cash_buffer_pct: numbers.orderRules.cashBuffer,
         fit_target_to_capital: fitTargetToCapital,
         estimate_pbo: estimatePbo,
+        ...(exportInputs ? { export_inputs: true } : {}),
         ...(numbers.fitMaxWeight === null ? {} : { fit_max_weight: numbers.fitMaxWeight }),
       })
       setResult(res)
@@ -456,6 +463,14 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               </p>
             </div>
 
+            <div className="space-y-1">
+              <label htmlFor="wf-export-inputs" className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                <input id="wf-export-inputs" type="checkbox" checked={exportInputs} onChange={(event) => setExportInputs(event.target.checked)} />
+                生成本次行情输入档案
+              </label>
+              <p className="text-xs text-muted-foreground">仅本次生成并供下载，含加载的行情和财务数据，会暂留在当前页面内存；请自行保管并遵守数据许可。原始数据最多 32 MiB，压缩包最多 16 MiB；不含代码和依赖。</p>
+            </div>
+
             <FitTargetCheckbox
               id="wf-fit"
               checked={fitTargetToCapital}
@@ -529,18 +544,46 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
           <UnpricedTailNote tail={result.data_meta.unpriced_tail_bars} />
           <RunRulesNote rules={result.rules} />
           <WalkForwardCadenceNote result={result} />
-          <WalkForwardComparisonNote status={result.oos_benchmark_status} />
+          <WalkForwardComparisonNote status={result.oos_benchmark_status} coverage={result.oos_benchmark_coverage} />
           <WalkForwardEligibilityNote folds={result.folds} catalog={catalog} />
+          <WalkForwardTestCashNote folds={result.folds} />
           <WalkForwardFactorCoverage folds={result.folds} catalog={catalog} />
           <WalkForwardInputSnapshot snapshot={result.input_snapshot} dataMeta={result.data_meta} />
+          <WalkForwardArchive archive={result.input_archive} reproducibility={result.input_snapshot?.reproducibility} />
           <PboNote result={result} />
           <DrawdownEpisodesTable episodes={result.oos_drawdown_episodes} />
 
           <MetricCardGroups
-            exportNotes={researchDataDisclosure(result.data_meta)}
+            exportNotes={[
+              ...researchDataDisclosure(result.data_meta),
+              { label: '样本外执行', value: '每折从空仓开始，测试首日前收盘额外生成目标，首日开盘尝试成交并计成本；未计跨折平仓及切换成本。' },
+              { label: '开盘撮合限制', value: '日线的有效开盘价仅为可能成交的代理，不证明有开盘成交量或停牌状态；A 股前收与开盘近似板价，特殊板块、ST、除权和临时停牌可能不适用，缺前收时拒单。' },
+              { label: '持仓与空仓限制', value: '后续信号参考上次目标而非实际成交持仓；测试期区分数据不足、主动空仓和未成交，未知原因另列。缺开盘价按目标权重推断，并非实际订单。普通组合回测仍采用原日线口径，前推改动不代表全系统无前视。' },
+              ...testCashNotes(result.folds),
+            ]}
             exportName="quant-walkforward-metrics.csv"
             columns="grid-cols-2 lg:grid-cols-3"
             groups={[
+              ...(result.input_snapshot?.reproducibility ? [{
+                title: '复现',
+                cards: [
+                  { label: '状态', value: result.input_snapshot.reproducibility.status === 'rerunnable_from_archive' ? '可按归档重跑（受限）' : '仅指纹，无法完整复现' },
+                  { label: '代码版本', value: (result.input_snapshot.reproducibility.code.version ?? `未知（${result.input_snapshot.reproducibility.code.reason ?? '未知原因'}）`) + (result.input_snapshot.reproducibility.code.dirty ? '（含未提交修改）' : '') },
+                  { label: '未保留', value: notRetainedZh(result.input_snapshot.reproducibility.not_retained) },
+                ],
+              }] : []),
+              ...(result.oos_benchmark_coverage ? [{
+                title: '基准覆盖',
+                cards: [
+                  { label: '日历依据', value: calendarLabel(result.oos_benchmark_coverage) },
+                  { label: '测试日', value: String(result.oos_benchmark_coverage.test_days) },
+                  { label: '已比较日', value: String(result.oos_benchmark_coverage.compared_days) },
+                  ...result.oos_benchmark_coverage.missing.map((row) => ({
+                    label: row.date,
+                    value: `${benchmarkMissingZh(row.reason)}${row.previous_session ? ` · ${row.previous_session}` : ''}`,
+                  })),
+                ],
+              }] : []),
               {
                 title: 'Out-of-Sample Performance',
                 cards: [
@@ -692,11 +735,12 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                           {f.selected_candidate
                             ? <Badge variant="secondary">{f.selected_candidate}</Badge>
                             : <span>{f.status === 'no_rankable_candidate' ? '候选无法排名' : '无可参评候选'}</span>}
+                          {f.selected_candidate && <SavePlan experimentId={(result as typeof result & { experiment_id?: string | null }).experiment_id} candidate={f.selected_candidate} />}
                           {f.candidate_eligibility && (
                             <details className="mt-1">
                               <summary>候选资格</summary>
                               {Object.entries(f.candidate_eligibility).map(([name, info]) => (
-                                <p key={name}>{name} · {info.ranking === 'undefined_sharpe' ? '夏普无法计算' : info.status === 'eligible' ? '可参评' : info.status} · 所需历史 {info.required_history} 根<EligibilityFailure info={info} catalog={catalog} /></p>
+                                <div key={name}><p>{name} · {info.ranking === 'undefined_sharpe' ? '夏普无法计算' : info.status === 'eligible' ? '可参评' : info.status} · 所需历史 {info.required_history} 根<EligibilityFailure info={info} catalog={catalog} /></p>{name !== f.selected_candidate && <SavePlan experimentId={(result as typeof result & { experiment_id?: string | null }).experiment_id} candidate={name} />}</div>
                               ))}
                             </details>
                           )}

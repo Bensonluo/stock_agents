@@ -462,6 +462,12 @@ vi.mock('@/lib/quant-api', async (importOriginal) => {
     },
   }
 })
+// The paper panel states the run trace and the holding differences of the
+// account it has loaded; an account with neither states two empty readings.
+vi.mock('@/lib/trace-api', () => ({
+  fetchTraces: vi.fn(async () => ({ traces: [] })),
+  fetchDeviations: vi.fn(async () => ({ deviations: [], pending_review: false })),
+}))
 
 import { FactorLabPanel } from './FactorLabPanel'
 import { MultiStrategyPanel } from './MultiStrategyPanel'
@@ -1534,6 +1540,16 @@ describe('Quant Workbench panels', () => {
       'In 5 of 20 splits'
     )
     expect(mocks.runWalkForward).toHaveBeenLastCalledWith(expect.objectContaining({ estimate_pbo: true }))
+  })
+
+  it('requests the input archive only when explicitly checked', async () => {
+    render(<WalkForwardPanel catalog={mockCatalog} />)
+    fireEvent.click(screen.getByRole('button', { name: /开始滚动前推检验/i }))
+    await screen.findAllByText('折')
+    expect(mocks.runWalkForward.mock.lastCall?.[0]).not.toHaveProperty('export_inputs')
+    fireEvent.click(screen.getByLabelText('生成本次行情输入档案'))
+    fireEvent.click(screen.getByRole('button', { name: /开始滚动前推检验/i }))
+    expect(mocks.runWalkForward).toHaveBeenLastCalledWith(expect.objectContaining({ export_inputs: true }))
   })
 
   it('WalkForwardPanel keeps the hurdle and the trial count apart on the card', async () => {

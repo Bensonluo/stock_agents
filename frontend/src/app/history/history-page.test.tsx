@@ -23,6 +23,8 @@ const getHistory = vi.hoisted(() => vi.fn())
 const searchHistory = vi.hoisted(() => vi.fn())
 const getHistoryStats = vi.hoisted(() => vi.fn())
 const deleteHistory = vi.hoisted(() => vi.fn())
+const researchRequest = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/research-api', () => ({ request: researchRequest }))
 
 vi.mock('@/lib/utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/utils')>()
@@ -63,6 +65,8 @@ beforeEach(() => {
   searchHistory.mockReset()
   getHistoryStats.mockReset()
   deleteHistory.mockReset()
+  researchRequest.mockReset()
+  researchRequest.mockResolvedValue({ watch_items: [], theses: 0, rules: 0, checks: 0 })
   getHistory.mockResolvedValue(LIST_RESPONSE)
   getHistoryStats.mockResolvedValue({
     total_analyses: 12, completed: 10, failed: 2, pending: 0, running: 0,
@@ -144,7 +148,7 @@ describe('HistoryPage record list', () => {
   })
 
   it('deletes a record after confirm and refreshes list and stats', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    researchRequest.mockResolvedValueOnce({ watch_items: [{ id: 'w1', symbol: 'AAPL' }], theses: 1, rules: 1, checks: 1 }).mockResolvedValueOnce({ deleted: true })
     // 第一次:完整列表;删除后的刷新:被删记录消失
     getHistory
       .mockResolvedValueOnce(LIST_RESPONSE)
@@ -155,24 +159,24 @@ describe('HistoryPage record list', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '删除 t-001' }))
 
-    await waitFor(() => expect(deleteHistory).toHaveBeenCalledWith('t-001'))
+    expect(await screen.findByText(/关联跟踪：AAPL/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '仅删除报告' }))
+    await waitFor(() => expect(researchRequest).toHaveBeenCalledWith('/history/t-001?mode=report_only', undefined, 'DELETE'))
     expect(await screen.findByText('浦发银行基本面')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('苹果财报分析')).not.toBeInTheDocument())
     // 统计行也随删除刷新(mount 一次 + 删除后一次)
     expect(getHistoryStats).toHaveBeenCalledTimes(2)
-    confirmSpy.mockRestore()
   })
 
   it('keeps the record when the confirm dialog is dismissed', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
 
     render(<HistoryPage />)
     await screen.findByText('苹果财报分析')
 
     fireEvent.click(screen.getByRole('button', { name: '删除 t-001' }))
 
-    expect(deleteHistory).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: '取消' }))
+    expect(researchRequest).toHaveBeenCalledTimes(1)
     expect(screen.getByText('苹果财报分析')).toBeInTheDocument()
-    confirmSpy.mockRestore()
   })
 })

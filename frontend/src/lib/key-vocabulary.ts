@@ -32,18 +32,20 @@ export const recommendationZh = (key: unknown): string =>
   typeof key === 'string' ? (RECOMMENDATION[key.toLowerCase()] ?? key) : ''
 
 // 委员会的动作。它和评级分开一张表:同一个 reduce,动作读「减仓」,评级读「减持」。
-// 空动作按持有读,表里没有的键原样保留。
+// 空动作表示未知，表里没有的键原样保留。
 export const actionZh = (key: unknown): string => {
   const names: Record<string, string> = {
     strong_buy: '强烈买入',
+    moderate_buy: '买入',
     buy: '买入',
     add: '加仓',
     hold: '持有',
     reduce: '减仓',
     sell: '卖出',
     strong_sell: '强烈卖出',
+    moderate_sell: '卖出',
   }
-  if (typeof key !== 'string' || key === '') return '持有'
+  if (typeof key !== 'string' || key === '') return '暂无'
   return names[key.toLowerCase()] ?? key
 }
 

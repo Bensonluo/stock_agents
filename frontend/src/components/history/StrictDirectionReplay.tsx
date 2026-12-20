@@ -11,6 +11,13 @@ const REASONS: Record<string, string> = {
   no_eligible_claims: '暂无可评估的方向性判断。',
   request_timed_out: '行情检查超时，请稍后重试。',
   source_unavailable: '行情来源暂不可用，请稍后重试。',
+  source_use_not_confirmed: '来源使用未确认。',
+  invalid_snapshot: '行情快照不可用或无法核验。',
+  provider_version_missing: '行情来源版本缺失。',
+  instrument_unverified: '标的或交易所信息未确认。',
+  calendar_mismatch: '行情日期与交易日历不一致。',
+  split_inconsistent: '拆股与收盘价未能核对一致。',
+  invalid_values: '行情数值无效。',
 }
 
 export function StrictDirectionReplay({ horizon }: { horizon: number }) {
@@ -61,7 +68,22 @@ export function StrictDirectionReplay({ horizon }: { horizon: number }) {
           ) : (
             <p>已评估 {data.counts.evaluated ?? 0} 个判断，观察期 {data.horizon_bars} 个交易日。</p>
           )}
+          {(data.source_rejections ?? []).map((item) => (
+            <p key={item.symbol}>{item.symbol} · {REASONS[item.reason] ?? '行情来源暂不可用。'}</p>
+          ))}
+          {(data.source_rejections_omitted ?? 0) > 0 && (
+            <p>另有 {data.source_rejections_omitted} 个标的未列出。</p>
+          )}
           {data.records_examined != null && <p>检查 {data.records_examined} 条记录。</p>}
+          {data.rank_ic?.reason === 'fewer_than_3_symbols' && (
+            <p>同一截面不足 3 只有效标的，不计算秩 IC。</p>
+          )}
+          {(data.counts.claims_unknown_action ?? 0) > 0 && (
+            <p>无法识别的动作，已排除 · {data.counts.claims_unknown_action} 个判断</p>
+          )}
+          {(data.counts.claims_missing_or_invalid_strength ?? 0) > 0 && (
+            <p>缺少有效强度（不影响方向评估） · {data.counts.claims_missing_or_invalid_strength} 个判断</p>
+          )}
           {(data.counts.excluded_missing_price_convention ?? 0) > 0 && (
             <p>行情复权口径未确认 · {data.counts.excluded_missing_price_convention} 个判断</p>
           )}
@@ -85,7 +107,8 @@ export function StrictDirectionReplay({ horizon }: { horizon: number }) {
               {data.observations.slice(0, 20).map((item, i) => (
                 <li key={`${item.symbol}-${item.entry_date}-${i}`}>
                   {item.symbol} · {item.entry_date} 至 {item.exit_date} ·
-                  价格方向与当时判断{item.correct ? '一致' : '不一致'}
+                  价格方向与当时判断{item.correct ? '一致' : '不一致'} ·
+                  来源：{item.source ?? '未记录'} · 公式版本：{item.formula_version ?? '未记录'}
                 </li>
               ))}
             </ul>

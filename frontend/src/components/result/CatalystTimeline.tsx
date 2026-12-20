@@ -152,7 +152,7 @@ export function CatalystTimeline({ symbol, data }: { symbol: string; data: Symbo
   const feedGroups = groups.filter(([b]) => b !== 'later')
 
   return (
-    <Card>
+    <Card className="print-break">
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center justify-between">
           <span className="flex items-center gap-2">

@@ -136,6 +136,17 @@ describe('detailReader', () => {
   })
 })
 
+it('explains missing technical data instead of exposing its status key', () => {
+  render(<AnalysisDetail kind="technical" data={{ AAPL: { status: 'insufficient_data' } }} expanded={false} onToggle={vi.fn()} />)
+  expect(screen.getByText('⚠ 行情数据不可用（历史数据不足），未生成技术分析')).toBeInTheDocument()
+  expect(screen.queryByText('insufficient_data')).not.toBeInTheDocument()
+})
+
+it('states that empty fundamental data has no recommendation', () => {
+  render(<AnalysisDetail kind="fundamental" data={{ AAPL: { rating: 'insufficient_data', recommendation: null } }} expanded={false} onToggle={vi.fn()} />)
+  expect(screen.getByText('基本面数据不足，暂无建议')).toBeInTheDocument()
+})
+
 describe('AnalysisDetail with a reading', () => {
   it('shows the reading first and keeps the raw fields behind a toggle', () => {
     const onToggle = vi.fn()

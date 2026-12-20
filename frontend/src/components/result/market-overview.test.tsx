@@ -22,6 +22,16 @@ const overview = (summary: Record<string, any>): Record<string, any> => ({
   market_summary: { '600519': summary },
 })
 
+it('shows missing price and change as unavailable but preserves real zero', () => {
+  const { rerender } = render(<MarketOverview data={overview(info({ current_price: null, change_percent: null }))} />)
+  expect(screen.getAllByText('暂无')).toHaveLength(2)
+  expect(screen.queryByText('$-')).not.toBeInTheDocument()
+  expect(screen.queryByText('+-%')).not.toBeInTheDocument()
+  rerender(<MarketOverview data={overview(info({ current_price: 0, change_percent: 0 }))} />)
+  expect(screen.getByText('$0.00')).toBeInTheDocument()
+  expect(screen.getByText('+0.00%')).toBeInTheDocument()
+})
+
 describe('MarketOverview scheduled-earnings row', () => {
   it('renders the CN statutory title as the row label', () => {
     render(

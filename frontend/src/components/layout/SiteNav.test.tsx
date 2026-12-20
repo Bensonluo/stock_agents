@@ -17,10 +17,15 @@ describe('SiteNav', () => {
 
     const nav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual([
+      '工作台',
       '个股研究',
       '个股回测',
       '选股策略',
+      '研究方案',
       '模拟盘',
+      '我的组合',
+      '我的跟踪',
+      '复盘',
       '历史记录',
     ])
     // One research workbench: the pages are not split into technology groups.

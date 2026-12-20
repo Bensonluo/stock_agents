@@ -1,4 +1,5 @@
 import type { QuantDataMeta, WalkForwardInputSnapshot as Snapshot } from '@/lib/quant-api'
+import { notRetainedZh } from '@/lib/reproducibility-zh'
 
 /** The inputs actually loaded, without implying that the data or code were archived. */
 export function WalkForwardInputSnapshot({
@@ -71,6 +72,7 @@ export function WalkForwardInputSnapshot({
   }
   const json = JSON.stringify(exported, null, 2)
   const coverage = snapshot.close_coverage
+  const fieldCoverage = snapshot.field_coverage
   const withGaps = coverage?.rows.filter(
     (row) => row.missing_or_nonfinite_closes + row.nonpositive_closes > 0
   ) ?? []
@@ -82,7 +84,14 @@ export function WalkForwardInputSnapshot({
         <p>面板指纹版本：{snapshot.panel_fingerprint_version}</p>
         <p className="break-all">数据指纹：{snapshot.panel_fingerprint}</p>
         <p>指纹标识完整已加载面板，即使当前策略未使用的面板字段改变，指纹也可能不同，不能据此判断策略因子是否等价。</p>
-        <p>该记录没有保存行情原始数据和运行代码版本，无法保证重新运行得到相同结果。未报告的来源或覆盖信息不能视为完整。</p>
+        {snapshot.reproducibility ? (
+          <>
+            <p>{snapshot.reproducibility.status === 'rerunnable_from_archive' ? '可按归档重跑（受限）' : '仅指纹，无法完整复现'}</p>
+            <p>未保留：{notRetainedZh(snapshot.reproducibility.not_retained)}</p>
+            <p>代码版本 {snapshot.reproducibility.code.version ?? `未知（${snapshot.reproducibility.code.reason ?? '未知原因'}）`}{snapshot.reproducibility.code.dirty ? '（含未提交修改）' : ''}</p>
+            <p className="break-all">依赖锁定文件哈希：{snapshot.reproducibility.dependencies.lock_sha256 ?? '未知'}</p>
+          </>
+        ) : <p>该记录没有保存行情原始数据和运行代码版本，无法保证重新运行得到相同结果。</p>}
         {snapshot.candidate_configurations_incomplete && snapshot.candidate_configurations_incomplete.length > 0 && (
           <p>部分候选的配置未能记录：{snapshot.candidate_configurations_incomplete.join('、')}。</p>
         )}
@@ -110,6 +119,13 @@ export function WalkForwardInputSnapshot({
           </div>
         )}
         {!coverage && <p>本次结果未提供逐标的收盘价覆盖信息。</p>}
+        {fieldCoverage && (
+          <div aria-label="逐字段行情覆盖" role="note">
+            <p>逐字段覆盖：{fieldCoverage.invalid_cells} 个无效数据格；输入记录中列出 {fieldCoverage.events_returned} 个日期、标的及字段明细{fieldCoverage.events_omitted > 0 ? `，另有 ${fieldCoverage.events_omitted} 个未列出` : ''}。</p>
+            <p>仅覆盖已加载标的及面板日期，有限数值不代表历史披露时间准确。未提供的字段单独列出。</p>
+            <p>未提供：{fieldCoverage.fields.filter((field) => field.status === 'not_provided').map((field) => field.field).join('、') || '无'}</p>
+          </div>
+        )}
         <details>
           <summary className="cursor-pointer">查看标的、配置与可用的数据披露</summary>
           <pre className="mt-2 max-h-80 overflow-auto rounded bg-muted p-2 text-xs">{json}</pre>

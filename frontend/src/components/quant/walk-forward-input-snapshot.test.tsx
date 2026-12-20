@@ -24,6 +24,26 @@ const sample: Snapshot = {
 }
 
 describe('walk-forward input snapshot', () => {
+  it('discloses capped daily field gaps and exports their actual dates', () => {
+    const fieldCoverage: NonNullable<Snapshot['field_coverage']> = {
+      denominator: 'aligned_panel_dates_and_loaded_symbols', panel_dates: 252, symbols: 2,
+      fields: [{ field: 'open', status: 'available', rule: 'positive', invalid_cells: 4 },
+        { field: 'amount', status: 'not_provided', invalid_cells: null }],
+      invalid_cells: 4, events_returned: 1, events_omitted: 3,
+      event_order: 'field_then_date_then_panel_symbol_order',
+      events: [{ field: 'open', date: '2024-01-02', symbol: 'AAPL', reason: 'nonfinite' }],
+      caveat: 'aligned dates are not an exchange calendar',
+    }
+    render(<WalkForwardInputSnapshot snapshot={{ ...sample, field_coverage: fieldCoverage }} />)
+    const note = screen.getByRole('note', { name: '逐字段行情覆盖', hidden: true })
+    expect(note).toHaveTextContent('4 个无效数据格')
+    expect(note).toHaveTextContent('另有 3 个未列出')
+    expect(note).toHaveTextContent('未提供：amount')
+    const link = screen.getByRole('link', { name: '下载输入记录', hidden: true })
+    const exported = JSON.parse(decodeURIComponent(link.getAttribute('href')!.split(',')[1]))
+    expect(exported.field_coverage).toEqual(fieldCoverage)
+  })
+
   it('states identification, limits and exports the same settings', () => {
     render(<WalkForwardInputSnapshot snapshot={sample} />)
     expect(screen.getByText(/2024-01-01 至 2025-01-01/)).toHaveTextContent('252 根行情')

@@ -1,161 +1,57 @@
 // @vitest-environment jsdom
-// Component-level lock for the home page's two submit guards (handleAnalyze)
-// and the happy-path wiring around them. Until now only tsc/lint/build
-// watched this page: a cleared symbols field must surface 请输入至少一个股票代码
-// client-side instead of POSTing an empty list, and a blank query must
-// surface 请输入研究问题 (iteration 138, commit 69d19b5) instead of shipping
-// an empty research question. The happy-path test pins the reactAnalyze
-// payload shape and the monitoring redirect that follows.
-//
-// Mock convention (established in signal-quality-card.test.tsx): @/lib/utils
-// is a dual-purpose module (API client + shadcn cn()) — an integral module
-// mock starves Card/Label/Button of cn before the first assertion, so we
-// partially mock: spread the actual module and override only API.reactAnalyze,
-// the single API method this page calls.
-//
-// Page-specific landmines:
-// - page.tsx calls useRouter() at render; jsdom has no Next router, so
-//   next/navigation is stubbed with a spy push.
-// - The history tab renders SignalQualityCard, which self-fetches on mount —
-//   the whole child is stubbed (we are not testing it here). The history
-//   fetch itself only fires when tab === 'history' (default 'analyze'), so
-//   no raw fetch stub is needed.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// vi.mock factories are hoisted above every const — the shared spies must be
-// created hoisted too or the factories read them before initialization.
-const reactAnalyze = vi.hoisted(() => vi.fn())
-const query = vi.hoisted(() => ({ value: '' }))
-const push = vi.hoisted(() => vi.fn())
-
-vi.mock('@/lib/utils', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/utils')>()
-  return {
-    ...actual,
-    API: {
-      ...actual.API,
-      reactAnalyze,
-    },
-  }
-})
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
-  useSearchParams: () => new URLSearchParams(query.value),
-}))
-
-vi.mock('@/components/history/SignalQualityCard', () => ({
-  SignalQualityCard: () => <div data-testid="signal-quality-card" />,
-}))
-
+const nav = vi.hoisted(() => ({ query: '', replace: vi.fn(), push: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => nav, useSearchParams: () => new URLSearchParams(nav.query) }))
 import HomePage from './page'
+import type { InboxItem, Workbench } from '@/lib/workbench-api'
 
-beforeEach(() => {
-  reactAnalyze.mockReset()
-  push.mockReset()
-})
-
-describe('HomePage analyze form guards (handleAnalyze)', () => {
-  it('blocks submit when every symbol is cleared — named error, no API call', async () => {
+const item = (n: number): InboxItem => ({ id: `${n}`, kind: 'review', status: 'open', rank: 1, group_key: `${n}`, watch_item_id: `watch-${n}`, market: 'CN', symbol: '600519', title: `待办 ${n}`, summary: '变化', occurred_at: '2026-01-01', visible_at: '2026-01-01', snoozed_until: null, affected_count: 1, check_id: null, review_id: null, conditions: [], data_problem: null, actions: [] })
+const sample = (): Workbench => ({ workspace: { mode: 'single', writable: true }, empty: false, tracking: { count: 10, last_successful_check_at: '2026-01-01', checked: 8, total: 10 }, first_screen: { todos: Array.from({ length: 8 }, (_, i) => item(i)), data_problems: { count: 1, earliest: item(7) } }, recent: { reports: [{ thread_id: 'react-1', symbol: 'AAPL', action: 'hold', created_at: '2026-01-01' }], watch_items: [] }, examples: { questions: ['问题一', '问题二', '问题三'], fictional_example: { symbol: 'DEMO', title: '示例', note: '说明' } } })
+function respond(value: unknown) { vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => value })) }
+beforeEach(() => { nav.query = ''; nav.replace.mockReset(); nav.push.mockReset(); vi.unstubAllGlobals() })
+describe('工作台', () => {
+  it('shows examples for an empty workspace', async () => {
+    respond({ ...sample(), empty: true })
     render(<HomePage />)
-
-    // Input defaults to 'AAPL'; clearing it empties the parsed symbol list.
-    const symbols = await screen.findByLabelText(/股票代码/)
-    fireEvent.change(symbols, { target: { value: '' } })
-    fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
-
-    expect(await screen.findByText('请输入至少一个股票代码')).toBeInTheDocument()
-    expect(reactAnalyze).not.toHaveBeenCalled()
+    expect(await screen.findByText(/虚构数据/)).toBeInTheDocument()
+    expect(screen.getByText('问题一')).toBeInTheDocument()
   })
-
-  it('blocks submit when the query is cleared — named error, no API call (iteration 138)', async () => {
-    render(<HomePage />)
-
-    // Symbols keep their default; only the query textarea is emptied.
-    const query = await screen.findByLabelText(/研究问题/)
-    fireEvent.change(query, { target: { value: '' } })
-    fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
-
-    expect(await screen.findByText('请输入研究问题')).toBeInTheDocument()
-    expect(reactAnalyze).not.toHaveBeenCalled()
+  it('shows partial coverage, five ordered todos, data problems and report links', async () => {
+    respond(sample()); render(<HomePage />)
+    expect(await screen.findByText('已检查 8/10，2 项待补查')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '待办 0' })).toHaveAttribute('href', '/watchlist/watch-0')
+    expect(screen.queryByRole('link', { name: '待办 5' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /AAPL/ })).toHaveAttribute('href', '/result?thread_id=react-1')
+    expect(screen.getByText(/数据问题：1 项/)).toBeInTheDocument()
   })
-
-  it('blocks submit above the symbol-count cap — named error, no API call (iteration 174)', async () => {
-    render(<HomePage />)
-
-    // 11 comma-separated valid tickers cross the 10-symbol cap; the client
-    // guard mirrors MAX_SYMBOLS_PER_REQUEST (backend is authoritative — a
-    // drifted local guard still gets 422'd by the server validator).
-    const symbols = await screen.findByLabelText(/股票代码/)
-    fireEvent.change(symbols, {
-      target: { value: 'A,B,C,D,E,F,G,H,I,J,K' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
-
-    expect(await screen.findByText('最多支持 10 个股票代码')).toBeInTheDocument()
-    expect(reactAnalyze).not.toHaveBeenCalled()
+  it('distinguishes no changes from an empty workspace', async () => {
+    const data = sample(); data.first_screen.todos = []; data.first_screen.data_problems.count = 0; data.first_screen.data_problems.earliest = null; data.tracking.checked = 10
+    respond(data); render(<HomePage />)
+    expect(await screen.findByText('暂无待复查变化。')).toBeInTheDocument()
+    expect(screen.getByText('已检查 10/10')).toBeInTheDocument()
   })
-
-  it('wires the happy path: reactAnalyze payload then monitoring redirect', async () => {
-    reactAnalyze.mockResolvedValue({ thread_id: 'react-test-1' })
-    render(<HomePage />)
-
-    // Defaults untouched: symbols 'AAPL', query '分析这只股票的投资价值'.
-    await screen.findByLabelText(/股票代码/)
-    fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
-
-    await waitFor(() => expect(reactAnalyze).toHaveBeenCalledTimes(1))
-    expect(reactAnalyze).toHaveBeenCalledWith({
-      query: '分析这只股票的投资价值',
-      symbols: ['AAPL'],
-    })
-    await waitFor(() =>
-      expect(push).toHaveBeenCalledWith('/monitoring?thread_id=react-test-1&mode=react')
-    )
+  it('hides personalized content in shared mode', async () => {
+    const data = sample(); data.workspace = { mode: 'shared', writable: false }; respond(data); render(<HomePage />)
+    expect(await screen.findByText(/共享模式/)).toBeInTheDocument()
+    expect(screen.queryByText('待办 0')).not.toBeInTheDocument()
   })
-})
-
-describe('HomePage history tab entry to the full history page', () => {
-  it('links to /history from the history tab (iteration 172)', async () => {
-    // 历史列表是裸 fetch(不走 API client);tab 默认 analyze 不触发,切 tab 才拉
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ items: [], total: 0, page: 1, page_size: 10, has_more: false }),
-    }))
-
-    render(<HomePage />)
-
-    // Radix Tabs 在 jsdom 里 click/pointerDown 都不触发激活(aria-selected
-    // 不变),键盘 Enter 路径稳定——实证钉死,勿改回 click。
-    fireEvent.keyDown(screen.getByRole('tab', { name: /历史记录/ }), { key: 'Enter' })
-
-    const link = await screen.findByRole('link', { name: /完整历史/ })
-    expect(link).toHaveAttribute('href', '/history')
-    vi.unstubAllGlobals()
+  it('keeps first-screen controls in keyboard order and forwards the entered code', async () => {
+    respond(sample()); render(<HomePage />)
+    await screen.findByText('已检查 8/10，2 项待补查')
+    const controls = Array.from(document.querySelectorAll<HTMLElement>('main a, main input, main button'))
+    expect(controls.slice(0, 5).map(element => element.textContent)).toEqual(['待办 0', '待办 1', '待办 2', '待办 3', '待办 4'])
+    expect(controls[5]).toHaveTextContent('查看全部待办')
+    const input = screen.getByLabelText('股票代码')
+    input.focus()
+    expect(input).toHaveFocus()
+    fireEvent.change(input, { target: { value: '600519' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始研究' }))
+    expect(nav.push).toHaveBeenCalledWith('/research?symbols=600519')
   })
-})
-
-describe('HomePage opened from a holding', () => {
-  it('starts the form on the stock the link named', () => {
-    query.value = 'symbols=MSFT,NVDA'
-    try {
-      render(<HomePage />)
-      expect(screen.getByLabelText('股票代码')).toHaveValue('MSFT')
-    } finally {
-      query.value = ''
-    }
-  })
-
-  it('opens with the page header every inner page uses, above the research form', () => {
-    render(<HomePage />)
-
-    const title = screen.getByRole('heading', { level: 1 })
-    const header = title.closest('header')
-    expect(header).not.toBeNull()
-    expect(header!.textContent).toContain('投研')
-    expect(title.textContent).toBe('个股研究')
-    // The form follows the header in the page's flow; nothing floats over a band.
-    expect(document.querySelector('.bg-slate-950')).toBeNull()
+  it('forwards legacy symbols and other parameters without running research', async () => {
+    nav.query = 'symbols=600519&foo=bar'; render(<HomePage />)
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/research?symbols=600519&foo=bar'))
   })
 })

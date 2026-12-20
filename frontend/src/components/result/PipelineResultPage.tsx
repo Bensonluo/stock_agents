@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 import { weightReasonZh } from '@/lib/weight-reason-zh'
+import { useWorkspace, WorkspaceNotice } from '@/components/tracking/Workspace'
+import { WatchThesisDialog } from '@/components/tracking/WatchThesisDialog'
 import {
   formatNumber, formatPercent, formatCurrency, currencyForSymbol,
 } from '@/lib/format'
@@ -21,7 +23,7 @@ import { RiskAssessment } from './RiskAssessment'
 import { CatalystTimeline } from './CatalystTimeline'
 import type { SymbolCatalysts } from './types'
 import { ReportSkeleton } from './ReportSkeleton'
-import { ConsensusBlock, TrendBlock } from './report-shared'
+import { ConsensusBlock, TrendBlock, scoreOf, signalStrengthOf, signalStrengthText } from './report-shared'
 import { BackToTop } from '@/components/layout/BackToTop'
 import {
   ArrowLeft, CheckCircle2, AlertCircle, TrendingUp, TrendingDown,
@@ -30,6 +32,80 @@ import {
 } from 'lucide-react'
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + '/api'
+
+type Decision = {
+  symbol: string
+  action: string
+  decision_status?: 'assessed' | 'insufficient_data' | 'risk_limited'
+  confidence?: unknown
+  score?: unknown
+  rationale?: string
+  component_scores?: { technical?: number; fundamental?: number; sentiment?: number }
+  price_targets?: { current?: number; target?: number; stop_loss?: number }
+  position_size?: { percentage_of_portfolio?: number }
+}
+
+const recordOf = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+
+const numberOf = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined
+
+const decisionMap = (value: unknown): Record<string, Record<string, unknown>> => {
+  if (Array.isArray(value)) {
+    return Object.fromEntries(value.flatMap((entry) => {
+      const row = recordOf(entry)
+      return typeof row.symbol === 'string' && row.symbol ? [[row.symbol, row]] : []
+    }))
+  }
+  return Object.fromEntries(Object.entries(recordOf(value)).flatMap(([symbol, entry]) => {
+    const row = recordOf(entry)
+    return Object.keys(row).length ? [[symbol, row]] : []
+  }))
+}
+
+const readDecision = (symbol: string, row: Record<string, unknown>): Decision => {
+  const components = recordOf(row.component_scores)
+  const targets = recordOf(row.price_targets)
+  const position = recordOf(row.position_size)
+  const confidence = row.confidence
+  const score = row.score ?? row.composite_score
+  const hasScore = 'score' in row || 'composite_score' in row
+  const current = numberOf(targets.current)
+  const target = numberOf(targets.target) ?? numberOf(row.take_profit)
+  const stopLoss = numberOf(targets.stop_loss) ?? numberOf(row.stop_loss)
+  const percentage = numberOf(position.percentage_of_portfolio) ?? numberOf(row.position_size)
+  const status = row.decision_status
+  return {
+    symbol,
+    action: typeof row.action === 'string' ? row.action : '',
+    ...(status === 'assessed' || status === 'insufficient_data' || status === 'risk_limited'
+      ? { decision_status: status } : {}),
+    ...('confidence' in row ? { confidence } : {}),
+    ...(hasScore ? { score: score ?? null } : {}),
+    ...(typeof row.rationale === 'string' ? { rationale: row.rationale }
+      : typeof row.reasoning === 'string' ? { rationale: row.reasoning } : {}),
+    ...(Object.keys(components).length ? { component_scores: {
+      technical: numberOf(components.technical),
+      fundamental: numberOf(components.fundamental),
+      sentiment: numberOf(components.sentiment),
+    } } : {}),
+    ...(current !== undefined || target !== undefined || stopLoss !== undefined
+      ? { price_targets: { current, target, stop_loss: stopLoss } } : {}),
+    ...(percentage !== undefined ? { position_size: { percentage_of_portfolio: percentage } } : {}),
+  }
+}
+
+const decisionsConflict = (left: Record<string, unknown>, right: Record<string, unknown>): boolean => {
+  const leftAction = typeof left.action === 'string' ? left.action.trim().toLowerCase() : ''
+  const rightAction = typeof right.action === 'string' ? right.action.trim().toLowerCase() : ''
+  const leftConfidence = signalStrengthOf(left.confidence)
+  const rightConfidence = signalStrengthOf(right.confidence)
+  return Boolean(leftAction && rightAction && leftAction !== rightAction) ||
+    (leftConfidence !== null && rightConfidence !== null && leftConfidence !== rightConfidence)
+}
 
 // 智能体中文名称
 const AGENT_NAMES: Record<string, string> = {
@@ -63,6 +139,8 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [expandedSection, setExpandedSection] = useState<string | null>(null)
+  const workspaceState = useWorkspace(Boolean(result))
+  const [watchSymbol, setWatchSymbol] = useState<string | null>(null)
   // Set when the result came from the SQLite history archive rather than
   // the in-memory workflow cache (lost on every server restart).
   const [historyDate, setHistoryDate] = useState<string | null>(null)
@@ -113,36 +191,46 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
     fetchResult()
   }, [threadId])
 
-  const getFirstDecision = () => {
-    if (!result?.decision?.decisions) return null
-    const symbols = Object.keys(result.decision.decisions)
-    if (symbols.length === 0) return null
-    return result.decision.decisions[symbols[0]]
-  }
-
-  const decision = getFirstDecision()
+  const nestedDecisions = decisionMap(result?.decision?.decisions)
+  const topDecisions = decisionMap(recordOf(result).decisions)
+  const reportDecisions = decisionMap(result?.report?.sections?.recommendations?.by_symbol)
+  const symbols = Array.from(new Set([
+    ...Object.keys(nestedDecisions), ...Object.keys(topDecisions), ...Object.keys(reportDecisions),
+  ]))
+  const allDecisions = symbols.map((symbol) =>
+    readDecision(symbol, nestedDecisions[symbol] || topDecisions[symbol] || reportDecisions[symbol]))
+  const decision = allDecisions[0] || null
+  const primary = decision && nestedDecisions[decision.symbol]
+  const conflict = Boolean(primary && decision && [topDecisions[decision.symbol], reportDecisions[decision.symbol]]
+    .some((candidate) => candidate && decisionsConflict(primary, candidate)))
 
   // 获取操作建议
+  const actionKind = (action: unknown) => {
+    const a = typeof action === 'string' ? action.trim().toLowerCase() : ''
+    if (['strong_buy', 'moderate_buy', 'buy', 'add'].includes(a)) return 'buy'
+    if (['strong_sell', 'moderate_sell', 'sell', 'reduce'].includes(a)) return 'sell'
+    return a === 'hold' ? 'hold' : 'unknown'
+  }
   const getActionInfo = (action: string) => {
-    const a = action?.toLowerCase() || 'hold'
+    const a = typeof action === 'string' ? action.trim().toLowerCase() : ''
     if (a === 'add') return { text: '加仓', color: 'text-green-600', bg: 'bg-green-50 border-green-200', icon: TrendingUp }
     if (a === 'reduce') return { text: '减仓', color: 'text-red-600', bg: 'bg-red-50 border-red-200', icon: TrendingDown }
-    if (a.includes('buy')) return {
+    if (actionKind(a) === 'buy') return {
       text: '买入',
       color: 'text-green-600',
       bg: 'bg-green-50 border-green-200',
       icon: TrendingUp
     }
-    if (a.includes('sell')) return {
+    if (actionKind(a) === 'sell') return {
       text: '卖出',
       color: 'text-red-600',
       bg: 'bg-red-50 border-red-200',
       icon: TrendingDown
     }
     return {
-      text: '持有',
-      color: 'text-amber-600',
-      bg: 'bg-amber-50 border-amber-200',
+      text: a === 'hold' ? '持有' : '暂无法判断',
+      color: a === 'hold' ? 'text-amber-600' : 'text-slate-500',
+      bg: a === 'hold' ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200',
       icon: Minus
     }
   }
@@ -205,9 +293,11 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
   }
 
   const missingDecision = (d: NonNullable<typeof decision>) =>
+    actionKind(d.action) === 'unknown' ||
     d.decision_status === 'insufficient_data' ||
     (!d.decision_status && (d.score === null || d.rationale?.startsWith('Decision engine error')))
   const decisionMissing = decision ? missingDecision(decision) : false
+  const decisionScore = scoreOf(decision?.score)
   const baseActionInfo = getActionInfo(decision?.action || '')
   const actionInfo = decisionMissing
     ? { ...baseActionInfo, text: '暂无法判断' }
@@ -218,11 +308,10 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
       : baseActionInfo
   const ActionIcon = actionInfo.icon
   const portfolio = result.decision?.portfolio_summary
-  const allDecisions = Object.values(result.decision?.decisions ?? {})
   const visibleDecisions = allDecisions.filter((d) => !missingDecision(d) && d.decision_status !== 'risk_limited')
   const insufficientCount = allDecisions.filter(missingDecision).length
   const riskLimitedCount = allDecisions.filter((d) => d.decision_status === 'risk_limited').length
-  const confidenceValues = visibleDecisions.map((d) => d.confidence).filter((value) => typeof value === 'number' && Number.isFinite(value))
+  const confidenceValues = visibleDecisions.map((d) => signalStrengthOf(d.confidence)).filter((value): value is number => value !== null)
   const averageStrength = confidenceValues.length ? confidenceValues.reduce((a, b) => a + b, 0) / confidenceValues.length : null
   const weights = result.decision?.dimension_weights
   const isMultiSymbol = (portfolio?.total_symbols ?? allDecisions.length) > 1
@@ -231,8 +320,8 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
       {/* 顶部导航 */}
       <header className="bg-white border-b sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-4">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-4 min-w-0">
             <Button variant="ghost" size="icon" className="no-print" onClick={() => router.push('/')}>
               <ArrowLeft className="h-5 w-5" />
             </Button>
@@ -243,7 +332,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             {historyDate && (
               <Badge variant="outline" className="text-xs text-slate-500" title={`历史存档 · 生成于 ${historyDate}`}>
                 历史记录 · {historyDate.slice(0, 10)}
@@ -288,6 +377,18 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
         )}
 
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        <WorkspaceNotice {...workspaceState} />
+        {watchSymbol && <WatchThesisDialog symbol={watchSymbol} threadId={threadId} onClose={() => setWatchSymbol(null)} />}
+        {!decision && result.symbols?.map(symbol => <button key={symbol} disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(symbol)}>关注这条判断 · {symbol}</button>)}
+        {isMultiSymbol && !portfolio && allDecisions.slice(1).map(d => <button key={d.symbol} className="no-print underline" disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(d.symbol)}>关注这条判断 · {d.symbol}</button>)}
+        {result.report && 'executive_summary' in result.report && typeof result.report.executive_summary === 'string' && (
+          <Card className="print-keep">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">执行摘要</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-slate-700">{result.report.executive_summary}</CardContent>
+          </Card>
+        )}
         {/* 组合概览 — 多标的 run 的顶层视角（portfolio_summary 首个消费方） */}
         {isMultiSymbol && portfolio && (
           <Card className="border-slate-200">
@@ -295,15 +396,15 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                 <div className="text-sm font-semibold text-slate-700">组合概览</div>
                 <div className="flex items-center gap-4 text-sm font-medium">
-                  <span className="text-green-600">{visibleDecisions.filter((d) => d.action.includes('buy') || d.action === 'add').length} 买入或加仓</span>
-                  <span className="text-amber-600">{visibleDecisions.filter((d) => d.action === 'hold').length} 持有</span>
-                  <span className="text-red-600">{visibleDecisions.filter((d) => d.action.includes('sell') || d.action === 'reduce').length} 卖出或减仓</span>
+                  <span className="text-green-600">{visibleDecisions.filter((d) => actionKind(d.action) === 'buy').length} 买入或加仓</span>
+                  <span className="text-amber-600">{visibleDecisions.filter((d) => actionKind(d.action) === 'hold').length} 持有</span>
+                  <span className="text-red-600">{visibleDecisions.filter((d) => actionKind(d.action) === 'sell').length} 卖出或减仓</span>
                   {insufficientCount > 0 && <span>{insufficientCount} 暂无法判断</span>}
                   {riskLimitedCount > 0 && <span>{riskLimitedCount} 风险限制</span>}
                 </div>
                 <div className="text-sm text-slate-500">
                   共 {portfolio.total_symbols} 个标的 · 平均规则信号强度{' '}
-                  <span className="font-semibold">{formatPercent(averageStrength, 0)}</span>
+                  <span className="font-semibold">{signalStrengthText(averageStrength, 0)}</span>
                 </div>
               </div>
               <div>
@@ -324,9 +425,10 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                         className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0"
                       >
                         <span className="font-medium text-slate-700">{d.symbol}</span>
+                        <button className="no-print underline" disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(d.symbol)}>关注这条判断</button>
                         <span className="flex items-center gap-4">
                           <span className={info.color}>{info.text}</span>
-                          <span className="text-slate-500">{missingDecision(d) ? '暂无' : formatPercent(d.confidence, 0)}</span>
+                          <span className="text-slate-500">{signalStrengthText(missingDecision(d) ? null : d.confidence, 0)}</span>
                         </span>
                       </div>
                     )
@@ -343,6 +445,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
         {decision && (
           <Card className={cn("border-2", actionInfo.bg)}>
             <CardContent className="p-6">
+              {(!isMultiSymbol || !portfolio) && <button className="no-print underline" disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(decision.symbol)}>关注这条判断</button>}
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-4">
                   <div className={cn("p-4 rounded-full bg-white shadow-sm", actionInfo.color)}>
@@ -354,8 +457,13 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       {actionInfo.text}
                     </h2>
                     <p className="text-slate-600 mt-1">
-                      规则信号强度 <span className="font-semibold">{decisionMissing ? '暂无' : formatPercent(decision.confidence, 1)}</span>
+                      规则信号强度 <span className="font-semibold">{signalStrengthText(decisionMissing ? null : decision.confidence, 1)}</span>
                     </p>
+                    {'score' in decision && (
+                      <p className="text-slate-600 mt-1">
+                        综合评分 <span className="font-semibold">{decisionScore === null ? '暂无' : `${decisionScore} / 100`}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
                 <Badge variant="outline" className="text-sm">
@@ -363,10 +471,17 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                 </Badge>
               </div>
 
+              {decision.rationale && (
+                <p className="mt-4 text-sm text-slate-600">{decision.rationale}</p>
+              )}
+              {conflict && (
+                <p className="mt-2 text-sm text-amber-700">判断与报告展示不一致</p>
+              )}
+
               {/* 组件得分 */}
-              {decision.component_scores && (
+              {decision.component_scores && Object.values(decision.component_scores).some((score) => score !== undefined) && (
                 <div className="mt-6 grid grid-cols-3 gap-4">
-                  <div className="bg-white rounded-lg p-4 border">
+                  {decision.component_scores.technical !== undefined && <div className="bg-white rounded-lg p-4 border">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-sm text-slate-500">技术面</span>
                       <BarChart3 className="h-4 w-4 text-slate-400" />
@@ -375,11 +490,11 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       {formatNumber(decision.component_scores.technical, 0)}
                     </p>
                     <Progress
-                      value={Math.abs(decision.component_scores.technical || 0)}
+                      value={Math.abs(decision.component_scores.technical)}
                       className="mt-2 h-1"
                     />
-                  </div>
-                  <div className="bg-white rounded-lg p-4 border">
+                  </div>}
+                  {decision.component_scores.fundamental !== undefined && <div className="bg-white rounded-lg p-4 border">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-sm text-slate-500">基本面</span>
                       <PieChart className="h-4 w-4 text-slate-400" />
@@ -388,11 +503,11 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       {formatNumber(decision.component_scores.fundamental, 0)}
                     </p>
                     <Progress
-                      value={Math.abs(decision.component_scores.fundamental || 0)}
+                      value={Math.abs(decision.component_scores.fundamental)}
                       className="mt-2 h-1"
                     />
-                  </div>
-                  <div className="bg-white rounded-lg p-4 border">
+                  </div>}
+                  {decision.component_scores.sentiment !== undefined && <div className="bg-white rounded-lg p-4 border">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-sm text-slate-500">市场情绪</span>
                       <Newspaper className="h-4 w-4 text-slate-400" />
@@ -401,10 +516,10 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       {formatNumber(decision.component_scores.sentiment, 0)}
                     </p>
                     <Progress
-                      value={Math.abs(decision.component_scores.sentiment || 0)}
+                      value={Math.abs(decision.component_scores.sentiment)}
                       className="mt-2 h-1"
                     />
-                  </div>
+                  </div>}
                 </div>
               )}
 
@@ -479,14 +594,16 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               {/* 价格目标 */}
               {!decisionMissing && decision.decision_status !== 'risk_limited' && decision.price_targets && (
                 <div className="mt-6 flex items-center gap-8 p-4 bg-white rounded-lg border">
-                  <div className="flex items-center gap-2">
-                    <DollarSign className="h-5 w-5 text-slate-400" />
-                    <div>
-                      <p className="text-xs text-slate-500">当前价格</p>
-                      <p className="text-lg font-semibold">{formatCurrency(decision.price_targets.current, currencyForSymbol(decision.symbol))}</p>
+                  {decision.price_targets.current != null && (
+                    <div className="flex items-center gap-2">
+                      <DollarSign className="h-5 w-5 text-slate-400" />
+                      <div>
+                        <p className="text-xs text-slate-500">当前价格</p>
+                        <p className="text-lg font-semibold">{formatCurrency(decision.price_targets.current, currencyForSymbol(decision.symbol))}</p>
+                      </div>
                     </div>
-                  </div>
-                  {decision.price_targets.target && (
+                  )}
+                  {decision.price_targets.target != null && (
                     <div className="flex items-center gap-2">
                       <Target className="h-5 w-5 text-green-500" />
                       <div>
@@ -495,7 +612,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       </div>
                     </div>
                   )}
-                  {decision.price_targets.stop_loss && (
+                  {decision.price_targets.stop_loss != null && (
                     <div className="flex items-center gap-2">
                       <Shield className="h-5 w-5 text-red-500" />
                       <div>
@@ -508,7 +625,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               )}
 
               {/* 仓位建议 */}
-              {!decisionMissing && decision.decision_status !== 'risk_limited' && decision.position_size?.percentage_of_portfolio && (
+              {!decisionMissing && decision.decision_status !== 'risk_limited' && decision.position_size?.percentage_of_portfolio != null && (
                 <div className="mt-4 flex items-center gap-2 text-sm text-slate-600">
                   <PieChart className="h-4 w-4" />
                   <span>建议仓位：<strong>{decision.position_size.percentage_of_portfolio}%</strong> 的投资组合</span>
@@ -519,7 +636,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
         )}
 
         {/* 两列布局 */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 print:block gap-6">
           {/* 左侧：分析详情 */}
           <div className="lg:col-span-2 space-y-4">
             {/* 市场概览 */}

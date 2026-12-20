@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { API } from '@/lib/utils'
 import { ReactResultPage } from './ReactResultPage'
@@ -27,6 +27,133 @@ describe('ReactResultPage', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  it('keeps an invalid old strength unavailable when opening print', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      report: { sections: { recommendations: { by_symbol: {
+        A: { action: 'buy', confidence: 1.5 },
+      } } } },
+    } as never)
+    render(<ReactResultPage threadId="react-1" />)
+    expect(await screen.findByText('规则信号强度 暂无')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '导出 PDF' }))
+    expect(print).toHaveBeenCalledOnce()
+    expect(screen.getByText('规则信号强度 暂无')).toBeInTheDocument()
+    expect(screen.queryByText('规则信号强度 150%')).not.toBeInTheDocument()
+  })
+
+  it('prints the visible unavailable decision without showing a placeholder strength', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      report: { sections: { recommendations: { by_symbol: {
+        A: { action: 'hold', decision_status: 'insufficient_data', confidence: null },
+      } } } },
+    } as never)
+    render(<ReactResultPage threadId="react-1" />)
+    expect(await screen.findByText('暂无法判断')).toBeInTheDocument()
+    expect(screen.getByText('规则信号强度 暂无')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: '导出 PDF' })
+    expect(button).toHaveClass('no-print')
+    fireEvent.click(button)
+    expect(print).toHaveBeenCalledOnce()
+    expect(screen.queryByText('规则信号强度 50%')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['no quotes', 'insufficient_data', null, '暂无法判断', '规则信号强度 暂无'],
+    ['empty analysis', 'insufficient_data', null, '暂无法判断', '规则信号强度 暂无'],
+    ['neutral hold', 'assessed', 0.5, '当前信号中性', '规则信号强度 50%'],
+    ['risk limited', 'risk_limited', 0.5, '风险限制，暂不增加暴露', '规则信号强度 50%'],
+    ['real zero', 'assessed', 0, '当前信号中性', '规则信号强度 0%'],
+    ['missing strength', 'assessed', null, '当前信号中性', '规则信号强度 暂无'],
+  ])('shows %s and copies the original answer, not a fabricated report', async (state, status, confidence, label, strength) => {
+    const copy = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText: copy } })
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      answer: `合成样例：${state}`,
+      report: { sections: {
+        recommendations: { by_symbol: { A: { action: 'hold', decision_status: status, confidence } } },
+        ...(state === 'no quotes' ? { technical_analysis: { by_symbol: { A: { status: 'insufficient_data' } } } } : {}),
+      } },
+    } as never)
+    render(<ReactResultPage threadId="react-sample" />)
+    expect(await screen.findByText(label)).toBeInTheDocument()
+    expect(screen.getByText(strength)).toBeInTheDocument()
+    if (state === 'no quotes') expect(screen.getByText(/行情数据不可用/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '复制 Markdown' }))
+    expect(copy).toHaveBeenCalledWith(`合成样例：${state}`)
+    vi.unstubAllGlobals()
+  })
+
+  it.each([-1, 101, true, Number.NaN, Number.POSITIVE_INFINITY])(
+    'does not show invalid stored composite score %s as a number or bar',
+    async (score) => {
+      vi.spyOn(API, 'getReactResult').mockResolvedValue({
+        ...RESULT,
+        report: { sections: { recommendations: { by_symbol: {
+          A: { action: 'hold', decision_status: 'assessed', confidence: 0.5, composite_score: score },
+        } } } },
+      } as never)
+      render(<ReactResultPage threadId="react-old" />)
+      const label = await screen.findByText('综合评分')
+      expect(label.parentElement).toHaveTextContent('暂无')
+      expect(label.parentElement?.parentElement?.querySelector('[role="progressbar"]')).toBeNull()
+    },
+  )
+
+  it.each(['insufficient_data', 'unavailable'])(
+    'shows no overall technical verdict when the block is %s',
+    async (status) => {
+      vi.spyOn(API, 'getReactResult').mockResolvedValue({
+        ...RESULT,
+        report: { sections: { technical_analysis: {
+          overall_outlook: 'neutral', by_symbol: { A: { status } },
+        } } },
+      } as never)
+      render(<ReactResultPage threadId="react-empty" />)
+      const outlook = await screen.findByText('整体展望')
+      expect(outlook.parentElement).toHaveTextContent('整体展望暂无')
+      expect(screen.getByText(/行情数据不可用/)).toBeInTheDocument()
+      expect(screen.queryByText('中性')).not.toBeInTheDocument()
+    },
+  )
+
+  it('shows unavailable quote and fundamental fields without placeholder values', async () => {
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      report: { sections: {
+        overview: { market_summary: { A: { current_price: null, change_percent: null, sector: null, market_cap: null } } },
+        fundamental_analysis: { overall_rating: 'insufficient_data', by_symbol: { A: { overall_score: null, recommendation: null } } },
+      } },
+    } as never)
+    render(<ReactResultPage threadId="react-empty" />)
+    expect(await screen.findByText('市场概览')).toBeInTheDocument()
+    expect(screen.getAllByText('暂无').length).toBeGreaterThanOrEqual(6)
+    expect(screen.queryByText('持有')).not.toBeInTheDocument()
+    expect(screen.queryByText('- / 100')).not.toBeInTheDocument()
+  })
+
+  it('shows missing sentiment and risk without neutral or zero placeholders', async () => {
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({
+      ...RESULT,
+      report: { sections: {
+        sentiment_analysis: { overall: { sentiment: 'neutral', score: 0, articles_analyzed: 0 },
+          by_symbol: { A: { sentiment: 'neutral', score: 0, article_count: 0, trend: 'stable' } } },
+        risk_analysis: { overall_risk: 'insufficient_data',
+          by_symbol: { A: { risk_level: 'insufficient_data', risk_score: null } } },
+      } },
+    } as never)
+    render(<ReactResultPage threadId="react-missing" />)
+    expect(await screen.findByText('情绪分析')).toBeInTheDocument()
+    expect(screen.queryByText('中性')).not.toBeInTheDocument()
+    expect(screen.queryByText('风险分')).not.toBeInTheDocument()
+    expect(screen.queryByText('得分')).not.toBeInTheDocument()
+    expect(screen.getAllByText('暂无').length).toBeGreaterThanOrEqual(4)
   })
 
   it('names each tool it called in Chinese and keeps the key of one the result names only so', async () => {

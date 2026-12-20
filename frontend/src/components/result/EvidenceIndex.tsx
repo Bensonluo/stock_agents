@@ -31,14 +31,14 @@ const isNote = (record: EvidenceRecord): boolean => !record.name && !!record.not
 // 证据清单：管线报告与智能体报告共用,每个代码一条可展开的记录。
 export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceIndexSectionProps) {
   const [open, setOpen] = useState<string | null>(null)
-  const entries = Object.entries(evidenceIndex || {}).filter(([symbol, records]) =>
-    only ? symbol === only : Array.isArray(records) && records.length > 0,
+  const entries = Object.entries(evidenceIndex || {}).filter(([, records]) =>
+    Array.isArray(records) && records.length > 0,
   )
   if (entries.length === 0) return null
   const list = (
     <div className="space-y-2">
       {entries.map(([symbol, records]) => (
-        <div key={symbol} className="border border-slate-200 rounded-lg">
+        <div key={symbol} hidden={!!only && symbol !== only} className="print-break print-evidence border border-slate-200 rounded-lg">
           <button
             type="button"
             onClick={() => setOpen(open === symbol ? null : symbol)}
@@ -47,15 +47,19 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
             <span>{symbol} · {records.length} 条证据</span>
             <span className="text-xs text-slate-400">{open === symbol ? '收起' : '展开'}</span>
           </button>
-          {open === symbol && (
-            <div className="px-3 pb-3 space-y-2">
+          <div hidden className="print-evidence px-3 pt-2 text-sm font-medium">{symbol} · {records.length} 条证据</div>
+            <div hidden={open !== symbol} className="print-evidence px-3 pb-3 space-y-2">
               {records.filter(isNote).map((record, i) => (
-                <p key={`note-${i}`} className="text-xs text-slate-500">
-                  {record.note}
-                </p>
+                <div key={`note-${i}`} className="text-xs text-slate-500">
+                  <p>{record.note}</p>
+                  <p hidden className="print-evidence break-all">
+                    {[record.metric_id, record.value, record.unit, record.as_of, record.source, record.formula]
+                      .filter((value) => value != null && value !== '').join(' · ')}
+                  </p>
+                </div>
               ))}
               {records.some((record) => !isNote(record)) && (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto print:overflow-visible">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="text-left text-slate-400 border-b border-slate-200">
@@ -72,12 +76,16 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
                         .filter((record) => !isNote(record))
                         .map((record, i) => (
                           <tr key={record.metric_id || i} className="border-b border-slate-100 align-top">
-                            <td className="py-1 pr-3 font-medium text-slate-700">{record.name}</td>
+                            <td className="py-1 pr-3 font-medium text-slate-700">
+                              {record.name || record.metric_id}
+                              {record.name && record.metric_id && <div className="break-all text-slate-400">{record.metric_id}</div>}
+                              {record.note && <div className="font-normal">{record.note}</div>}
+                            </td>
                             <td className="py-1 pr-3">{record.value ?? '—'}</td>
                             <td className="py-1 pr-3 text-slate-500">{record.unit}</td>
-                            <td className="py-1 pr-3 text-slate-500">{String(record.as_of || '').slice(0, 10)}</td>
+                            <td className="py-1 pr-3 text-slate-500 break-all">{record.as_of}</td>
                             <td className="py-1 pr-3 text-slate-500">{record.source}</td>
-                            <td className="py-1 text-slate-400">{record.formula}</td>
+                            <td className="py-1 text-slate-400 break-all">{record.formula}</td>
                           </tr>
                         ))}
                     </tbody>
@@ -85,14 +93,13 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
                 </div>
               )}
             </div>
-          )}
         </div>
       ))}
     </div>
   )
   if (!title) return list
   return (
-    <Card>
+    <Card className="print-break">
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <ListChecks className="h-4 w-4" />

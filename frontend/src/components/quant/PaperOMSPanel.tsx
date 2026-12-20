@@ -33,6 +33,8 @@ import { PaperAutomationCard } from './PaperAutomationCard'
 import { PaperPerformanceCard } from './PaperPerformanceCard'
 import { membershipInSignalMeta } from './universe-options'
 import { ResearchLinks } from './ResearchLinks'
+import { RunTrace } from '@/components/paper/RunTrace'
+import { DeviationsView } from '@/components/paper/DeviationsView'
 
 const ACCOUNT_MARKETS: ReadonlyArray<{ value: 'us' | 'cn' | 'hk'; label: string }> = [
   { value: 'us', label: 'US' },
@@ -130,7 +132,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
   )
 
   useEffect(() => {
-    void refreshAccounts().catch((err: unknown) =>
+    void refreshAccounts(new URLSearchParams(window.location.search).get('account_id') ?? undefined).catch((err: unknown) =>
       setError(describeError(err, '加载模拟盘账户失败'))
     )
   }, [refreshAccounts])
@@ -305,9 +307,9 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                       {a.market.toUpperCase()}
                     </span>
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground font-mono">
-                    <span>{a.account_id}</span>
-                    <span>NAV {fmtMoney(a.equity)}</span>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground font-mono">
+                    <span className="min-w-0 break-all">{a.account_id}</span>
+                    <span className="shrink-0">NAV {fmtMoney(a.equity)}</span>
                   </div>
                 </button>
               ))}
@@ -377,7 +379,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <CardTitle className="text-base">{activeAccount.name}</CardTitle>
-                      <CardDescription>
+                      <CardDescription className="break-words">
                         账户编号:{activeAccount.account_id} · 市场:{' '}
                         {activeAccount.market.toUpperCase()}
                       </CardDescription>
@@ -562,6 +564,9 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                 onChanged={() => refreshAccounts(selectedId)}
                 onMandateSaved={applyMandate}
               />
+
+              <RunTrace key={`trace-${activeAccount.account_id}`} accountId={activeAccount.account_id} />
+              <DeviationsView key={`deviation-${activeAccount.account_id}`} accountId={activeAccount.account_id} />
 
               <PaperPerformanceCard
                 key={`perf-${activeAccount.account_id}`}

@@ -87,8 +87,8 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
       <header className="bg-white border-b sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-4">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-4 min-w-0">
             <Button variant="ghost" size="icon" className="no-print" onClick={() => router.push('/')}>
               <ArrowLeft className="h-5 w-5" />
             </Button>
@@ -101,7 +101,7 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -137,12 +137,14 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-4 print:block gap-6">
           {/* Main content: Markdown report */}
           <div className="lg:col-span-3">
-            <Card>
-              <CardContent className="p-6 md:p-8">
-                <ReactReport answer={result.answer} report={result.report} />
+            {/* No border or padding in print: the page margin frames the report and no
+                trailing edge of the card can spill onto an extra blank page. */}
+            <Card className="print-break print:border-0 print:bg-transparent print:shadow-none print:rounded-none">
+              <CardContent className="p-6 md:p-8 print:p-0">
+                <ReactReport answer={result.answer} report={result.report} threadId={threadId} symbols={result.symbols ?? []} />
               </CardContent>
             </Card>
           </div>

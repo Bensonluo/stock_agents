@@ -27,9 +27,9 @@ export const formatEntryBand = (entry: unknown, currency?: string): string => {
 
 export const actionStyle = (a: string) => {
   const s = String(a || '').toLowerCase()
-  if (['buy', 'add', 'strong_buy'].includes(s))
+  if (['buy', 'add', 'strong_buy', 'moderate_buy'].includes(s))
     return { ring: 'ring-green-200', color: 'text-green-700', bg: 'bg-green-100' }
-  if (['sell', 'reduce', 'strong_sell'].includes(s))
+  if (['sell', 'reduce', 'strong_sell', 'moderate_sell'].includes(s))
     return { ring: 'ring-red-200', color: 'text-red-700', bg: 'bg-red-100' }
   return { ring: 'ring-amber-200', color: 'text-amber-700', bg: 'bg-amber-100' }
 }
@@ -43,13 +43,16 @@ export const trendColor = (t: string): string => {
 
 export const riskZh = (r: string): string => {
   const m: Record<string, string> = { very_low: '极低', low: '低', medium: '中', high: '高', very_high: '极高' }
-  return m[String(r || '').toLowerCase()] || r || '中'
+  const key = String(r || '').toLowerCase()
+  if (!key || key === 'insufficient_data' || key === 'unknown') return '暂无'
+  return m[key] || r
 }
 
 export const riskStyle = (r: string) => {
   const s = String(r || '').toLowerCase()
   if (['very_low', 'low'].includes(s)) return { color: 'text-green-700', bg: 'bg-green-100' }
   if (['high', 'very_high'].includes(s)) return { color: 'text-red-700', bg: 'bg-red-100' }
+  if (!s || s === 'insufficient_data' || s === 'unknown') return { color: 'text-slate-500', bg: 'bg-slate-100' }
   return { color: 'text-amber-700', bg: 'bg-amber-100' }
 }
 
@@ -62,10 +65,20 @@ export const sentimentZh = (s: string): string => {
   return '中性'
 }
 
-export const scoreOf = (v: any): number | null => {
-  if (typeof v === 'number') return v
-  if (v && typeof v === 'object' && typeof v.score === 'number') return v.score
-  return null
+export const scoreOf = (v: unknown): number | null => {
+  const value = v && typeof v === 'object' && 'score' in v ? v.score : v
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
+    ? value
+    : null
+}
+
+// Historical reports may contain malformed values even when their JSON is valid.
+export const signalStrengthOf = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1 ? value : null
+
+export const signalStrengthText = (value: unknown, decimals: number): string => {
+  const strength = signalStrengthOf(value)
+  return strength === null ? '暂无' : `${(strength * 100).toFixed(decimals)}%`
 }
 
 export const SectionCard = ({ icon: Icon, title, children }: { icon: any; title: string; children: ReactNode }) => (
