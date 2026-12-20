@@ -9,7 +9,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 
 # Configure npm to use China mirror
-RUN npm config set registry https://registry.npmmirror.com
+RUN npm config set registry https://mirrors.cloud.tencent.com/npm/
 
 # Install dependencies
 RUN npm ci
@@ -32,7 +32,7 @@ ENV NODE_ENV=production
 RUN npm run build
 
 # Stage 3: Production
-FROM node:20-alpine AS runner
+FROM node:20-alpine AS runtime-source
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -49,18 +49,35 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # Set correct ownership
 RUN chown -R nextjs:nodejs /app
 
-# Switch to non-root user
+# Copy only the runtime files into a clean final image. The upstream Node
+# image bundles npm documentation, which is not needed to run the app.
+FROM scratch AS runner
+COPY --from=runtime-source /lib/ /lib/
+COPY --from=runtime-source /usr/lib/ /usr/lib/
+COPY --from=runtime-source /usr/local/bin/node /usr/local/bin/node
+COPY --from=runtime-source /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --from=runtime-source /bin/busybox /bin/busybox
+RUN ["/bin/busybox", "ln", "-s", "/bin/busybox", "/bin/sh"]
+RUN ["/bin/busybox", "ln", "-s", "/bin/busybox", "/bin/wget"]
+RUN ["/bin/busybox", "mkdir", "-p", "/tmp"]
+RUN ["/bin/busybox", "chmod", "1777", "/tmp"]
+COPY --from=runtime-source /etc/passwd /etc/passwd
+COPY --from=runtime-source /etc/group /etc/group
+COPY --from=runtime-source /etc/nsswitch.conf /etc/nsswitch.conf
+COPY --from=runtime-source /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=runtime-source /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem
+COPY --from=runtime-source /app /app
+RUN ["/bin/sh", "-c", "test -z \"$(/bin/busybox find /app /usr /etc /lib /bin -type d -name docs -print -quit)\""]
+
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
+WORKDIR /app
 USER nextjs
-
-# Expose port
 EXPOSE 3000
-
-ENV PORT=3000
-ENV HOSTNAME="0.0.0.0"
-
-# Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider http://localhost:3000 || exit 1
-
-# Start the application
+    CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/stock || exit 1
+ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "server.js"]
