@@ -15,6 +15,7 @@ ImportError SKIP)。
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -51,6 +52,57 @@ def _rsync_exclude_patterns() -> list[str]:
 
 def _is_anchored(pattern: str) -> bool:
     return pattern.startswith("/")
+
+
+def test_local_sync_preserves_remote_private_files_and_ships_build_config(tmp_path):
+    """Exercise the production filter order without contacting a server."""
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    for root in (source, destination):
+        (root / "frontend").mkdir(parents=True)
+    (source / ".dockerignore").write_text(".env\n")
+    (source / "frontend/.dockerignore").write_text(".env.*\n")
+    (source / "frontend/.eslintrc.json").write_text("{}")
+    (source / "frontend/.env.local").write_text("local private configuration")
+    (source / "frontend/view.tsx").write_text("view")
+    (source / "private.db").write_text("private data")
+    (destination / ".env").write_text("production configuration")
+    (destination / "frontend/.env.local").write_text("server private configuration")
+    (destination / "data").mkdir()
+    (destination / "data/history.db").write_text("production data")
+
+    text = DEPLOY_SH.read_text(encoding="utf-8")
+    block = re.search(r"rsync\s+-avz.*?(?=\n\S|\Z)", text, re.DOTALL)
+    assert block is not None
+    filters = re.findall(r"--(include|exclude)\s+'([^']+)'", block.group(0))
+    options = [f"--{kind}={pattern}" for kind, pattern in filters]
+    subprocess.run(
+        ["/usr/bin/rsync", "-a", "--delete", *options, f"{source}/", f"{destination}/"],
+        check=True,
+        capture_output=True,
+    )
+    assert (destination / ".env").read_text() == "production configuration"
+    assert (destination / "frontend/.env.local").read_text() == "server private configuration"
+    assert (destination / "data/history.db").read_text() == "production data"
+    assert not (destination / "private.db").exists()
+    assert (destination / ".dockerignore").exists()
+    assert (destination / "frontend/.dockerignore").exists()
+    assert (destination / "frontend/.eslintrc.json").exists()
+    assert (destination / "frontend/view.tsx").exists()
+
+
+def test_docker_contexts_exclude_server_environment_files():
+    root_patterns = (REPO_ROOT / ".dockerignore").read_text().splitlines()
+    frontend_patterns = (REPO_ROOT / "frontend/.dockerignore").read_text().splitlines()
+    assert ".env" in root_patterns and ".env.*" in root_patterns
+    assert ".env" in frontend_patterns and ".env.*" in frontend_patterns
+    assert "!.env.local" not in frontend_patterns
+
+
+def test_deployment_source_is_a_committed_snapshot():
+    text = DEPLOY_SH.read_text(encoding="utf-8")
+    assert 'git -C "$PROJECT_ROOT" diff --quiet HEAD --' in text
+    assert 'git -C "$PROJECT_ROOT" archive "$DEPLOY_COMMIT"' in text
+    assert '"$SNAPSHOT_DIR"/ ${SERVER_USER}@${SERVER_IP}:${SERVER_DIR}/' in text
 
 
 class TestRootRuntimeExcludesAnchored:
@@ -122,9 +174,9 @@ class TestPostRsyncShippingCompletenessCheck:
         assert check_pos < build_pos, "发货完整性自检必须位于 docker compose build 之前"
 
         # 双侧 find 成对出现(本地 + 服务器),失败即 exit 1 中止
-        assert 'find "$PROJECT_ROOT/app"' in text, "缺本地 app/ 清单 find"
+        assert 'find "$SNAPSHOT_DIR/app"' in text, "缺发布快照 app/ 清单 find"
         assert "find '$SERVER_DIR/app'" in text, "缺服务器 app/ 清单 find"
-        assert 'find "$PROJECT_ROOT/frontend/src"' in text, "缺本地 frontend/src 清单 find"
+        assert 'find "$SNAPSHOT_DIR/frontend/src"' in text, "缺发布快照 frontend/src 清单 find"
         assert "find '$SERVER_DIR/frontend/src'" in text, "缺服务器 frontend/src 清单 find"
 
         check_block = text[check_pos : text.index("# 5.", check_pos)]

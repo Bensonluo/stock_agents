@@ -11,8 +11,7 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debia
 # Install build dependencies
 RUN apt-get update && apt-get install -y \
     gcc \
-    g++ \
-    && rm -rf /var/lib/apt/lists/*
+    g++
 
 # Set working directory
 WORKDIR /build
@@ -44,8 +43,7 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debia
 # Install runtime dependencies (curl for healthcheck, sqlite3 for debugging)
 RUN apt-get update && apt-get install -y \
     curl \
-    sqlite3 \
-    && rm -rf /var/lib/apt/lists/*
+    sqlite3
 
 # Create non-root user
 RUN useradd -m -u 1000 appuser

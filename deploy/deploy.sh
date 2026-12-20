@@ -50,11 +50,30 @@ if [ ! -f "$PROJECT_ROOT/.env" ]; then
 fi
 echo -e "${GREEN}✓ 文件检查完成${NC}"
 
-# 2. 本地构建镜像（可选，为了加快部署速度）
+# Ship only the reviewed commit, never arbitrary ignored or untracked local files.
+# Refuse a dirty tracked tree so the developer cannot mistake local changes for
+# the version that will be deployed.
+if ! git -C "$PROJECT_ROOT" diff --quiet HEAD --; then
+    echo -e "${RED}错误: 已跟踪文件有未提交修改，请先提交或处理后再部署。${NC}" >&2
+    exit 1
+fi
+DEPLOY_COMMIT=$(git -C "$PROJECT_ROOT" rev-parse HEAD)
+SNAPSHOT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/stock-agents-deploy.XXXXXXXX")
+cleanup_snapshot() {
+    echo "移至废纸篓的部署快照: ${SNAPSHOT_DIR}"
+    trash "${SNAPSHOT_DIR}" || echo "请手动处理临时快照: ${SNAPSHOT_DIR}" >&2
+}
+trap cleanup_snapshot EXIT
+git -C "$PROJECT_ROOT" archive "$DEPLOY_COMMIT" | tar -x -C "$SNAPSHOT_DIR"
+echo "发布提交: ${DEPLOY_COMMIT}"
+
+# 2. Build the committed frontend without copying local environment files.
 echo -e "${YELLOW}[2/6] 构建前端...${NC}"
-cd "$PROJECT_ROOT/frontend"
+test -d "$PROJECT_ROOT/frontend/node_modules"
+ln -s "$PROJECT_ROOT/frontend/node_modules" "$SNAPSHOT_DIR/frontend/node_modules"
+cd "$SNAPSHOT_DIR/frontend"
 npm run build
-cd "$PROJECT_ROOT"
+cd "$SNAPSHOT_DIR"
 echo -e "${GREEN}✓ 前端构建完成${NC}"
 
 # 3. 在服务器上创建目录和回滚点
@@ -100,9 +119,35 @@ echo -e "${YELLOW}[4/6] 上传文件到服务器...${NC}"
 # 'data/'/'logs/' 不加锚会命中任意深度的同名目录——app/tools/data/(代码)
 # 被整体冻结在服务器旧快照,fetcher 拆分模块与 consensus.py 从未上船,
 # 新镜像 import 崩溃触发自动回滚。嵌套目录按需单列(如 frontend/logs)。
+# Hidden local configuration and common runtime files are excluded at every
+# depth. Next.js needs the tracked ESLint configuration for its build. These
+# exclusions also protect existing remote files: inspect the remote build
+# context separately for stale frontend environment files before deploying.
 rsync -avz --delete -e "ssh -i ${SSH_KEY} -o StrictHostKeyChecking=no" \
+    --include '/.dockerignore' \
+    --include '/frontend/.dockerignore' \
+    --include '/frontend/.eslintrc.json' \
     --exclude '/.env' \
     --exclude '/.env.*' \
+    --exclude '.*' \
+    --exclude '*.pem' \
+    --exclude '*.key' \
+    --exclude '*.p12' \
+    --exclude '*.pfx' \
+    --exclude '*.log' \
+    --exclude '*.db' \
+    --exclude '*.db-wal' \
+    --exclude '*.db-shm' \
+    --exclude '*.sqlite' \
+    --exclude '*.sqlite-wal' \
+    --exclude '*.sqlite-shm' \
+    --exclude '*.sqlite3' \
+    --exclude '*.sqlite3-wal' \
+    --exclude '*.sqlite3-shm' \
+    --exclude '*.swp' \
+    --exclude '*.swo' \
+    --exclude 'venv' \
+    --exclude 'env' \
     --exclude 'node_modules' \
     --exclude '.git' \
     --exclude '__pycache__' \
@@ -127,7 +172,7 @@ rsync -avz --delete -e "ssh -i ${SSH_KEY} -o StrictHostKeyChecking=no" \
     --exclude 'frontend/logs' \
     --exclude '.idea' \
     --exclude '.DS_Store' \
-    "$PROJECT_ROOT"/ ${SERVER_USER}@${SERVER_IP}:${SERVER_DIR}/
+    "$SNAPSHOT_DIR"/ ${SERVER_USER}@${SERVER_IP}:${SERVER_DIR}/
 echo -e "${GREEN}✓ 文件上传完成${NC}"
 
 # 发货完整性自检(rsync 后、build 前):本地与服务器代码树文件数必须一致。
@@ -138,8 +183,8 @@ echo -e "${GREEN}✓ 文件上传完成${NC}"
 # 任何不一致都意味着排除规则回归(或服务器残留)。MANIFEST_PATTERN 镜像
 # rsync 的未锚定排除模式(路径组件精确匹配),新增未锚定排除时同步维护。
 MANIFEST_PATTERN='(^|/)(__pycache__|node_modules|\.git|\.pytest_cache|\.ruff_cache|\.venv|\.omc|\.claude|\.sisyphus|\.worktrees|htmlcov|tests|docs|\.idea)(/|$)|\.pyc$|(^|/)(\.DS_Store|\.coverage)$'
-local_app=$(find "$PROJECT_ROOT/app" -type f | { grep -vE "$MANIFEST_PATTERN" || true; } | wc -l | tr -d ' ')
-local_front=$(find "$PROJECT_ROOT/frontend/src" -type f | { grep -vE "$MANIFEST_PATTERN" || true; } | wc -l | tr -d ' ')
+local_app=$(find "$SNAPSHOT_DIR/app" -type f | { grep -vE "$MANIFEST_PATTERN" || true; } | wc -l | tr -d ' ')
+local_front=$(find "$SNAPSHOT_DIR/frontend/src" -type f | { grep -vE "$MANIFEST_PATTERN" || true; } | wc -l | tr -d ' ')
 remote_counts="$(${SSH_CMD} "find '$SERVER_DIR/app' -type f | grep -vE '$MANIFEST_PATTERN' | wc -l; find '$SERVER_DIR/frontend/src' -type f | grep -vE '$MANIFEST_PATTERN' | wc -l")"
 # 双行输出拍平成一行再 read(read 只读首行,多行 here-string 会丢第二行)
 read -r remote_app remote_front <<< "$(printf '%s' "${remote_counts}" | tr '\n' ' ')"
