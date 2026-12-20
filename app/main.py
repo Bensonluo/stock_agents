@@ -89,6 +89,15 @@ async def lifespan(app: FastAPI):
             )
             logger.info(f"Paper-trading daily cycle enabled: next at {next_at.isoformat()}")
 
+    if settings.research_check_enabled:
+        from app.services.research.scheduler import scheduler_loop
+
+        research_stop_event = asyncio.Event()
+        scheduler_tasks.append(
+            (asyncio.create_task(scheduler_loop(stop_event=research_stop_event),
+                                 name="research-checks"), research_stop_event)
+        )
+
     yield
 
     for _task, stop_event in scheduler_tasks:
@@ -178,6 +187,16 @@ app.include_router(monitoring.router, prefix="/api/monitoring", tags=["Monitorin
 app.include_router(quant.router, prefix="/api/quant", tags=["Quant"])
 app.include_router(quant_automation.router, prefix="/api/quant", tags=["Quant"])
 app.include_router(ws_router.router, prefix="/api", tags=["WebSocket"])
+# Domain routers of the personal research records register here, one include_router line each.
+app.include_router(__import__("app.api.routes.quant_trace", fromlist=["router"]).router, prefix="/api/quant", tags=["Quant Trace"])
+app.include_router(__import__("app.api.routes.research_risk", fromlist=["router"]).router, prefix="/api/research", tags=["Research Risk"])
+app.include_router(__import__("app.api.routes.research_reviews", fromlist=["router"]).router, prefix="/api/research", tags=["Research Reviews"])
+app.include_router(__import__("app.api.routes.quant_binding", fromlist=["router"]).router, prefix="/api/quant", tags=["Quant Binding"])
+app.include_router(__import__("app.api.routes.automation", fromlist=["router"]).router, prefix="/api/research", tags=["Research Automation"])
+app.include_router(__import__("app.api.routes.research_scheduler", fromlist=["router"]).router, prefix="/api/research", tags=["Research"])
+app.include_router(__import__("app.api.routes.portfolio", fromlist=["router"]).router, prefix="/api/portfolio", tags=["Portfolio"])
+app.include_router(__import__("app.api.routes.research", fromlist=["router"]).router, prefix="/api/research", tags=["Research"])
+app.include_router(__import__("app.api.routes.quant_plans", fromlist=["router"]).router, prefix="/api/quant", tags=["Quant Plans"])
 
 
 # Root endpoint

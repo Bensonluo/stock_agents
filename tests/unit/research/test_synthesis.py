@@ -528,4 +528,6 @@ def test_report_survives_none_fundamental_score() -> None:
 
     entry = report["sections"]["fundamental_analysis"]["by_symbol"]["AAPL"]
     assert entry["overall_score"] is None
-    assert report["sections"]["fundamental_analysis"]["overall_rating"] == "hold"
+    # A block without a score carries no verdict: the rating reads
+    # insufficient_data, never a default hold.
+    assert report["sections"]["fundamental_analysis"]["overall_rating"] == "insufficient_data"

@@ -4,7 +4,11 @@ from dataclasses import replace
 
 import pandas as pd
 
-from app.quant.backtest.walkforward_snapshot import close_coverage, panel_fingerprint
+from app.quant.backtest.walkforward_snapshot import (
+    close_coverage,
+    field_coverage,
+    panel_fingerprint,
+)
 from app.quant.service import run_walkforward_on_panel
 from app.quant.strategies.base import StrategySignal
 from tests.unit.quant.conftest import synthetic_panel
@@ -53,12 +57,58 @@ def test_response_states_real_settings_and_fingerprint_without_claiming_replay()
     assert one["candidate_configurations"]["defensive"]["cov_window"] == 120
     assert one["resolved_cost_model"]["slippage_rate"] > 0
     assert one["resolved_execution"] == {
-        "lot_size": 1, "enforce_t_plus_1": False, "enforce_price_limits": False
+        "lot_size": 1, "enforce_t_plus_1": False, "enforce_price_limits": False,
+        "execution_assumptions": "causal_open_proxy_v1",
     }
-    assert one["code_version"] is None
-    assert "not captured" in one["caveat"]
+    assert one["code_version"] == one["reproducibility"]["code"]["version"]
+    assert one["reproducibility"]["status"] == "not_reproducible"
+    assert one["reproducibility"]["full_reproduction"] is False
     assert one["close_coverage"]["panel_dates"] == panel.n_bars
     assert one["close_coverage"]["symbols_total"] == len(panel.symbols)
+    assert one["field_coverage"]["panel_dates"] == panel.n_bars
+
+
+def test_field_coverage_records_missing_dates_and_omissions(monkeypatch):
+    monkeypatch.setattr("app.quant.backtest.walkforward_snapshot.MAX_COVERAGE_EVENTS", 2)
+    panel = synthetic_panel(end="2026-01-30", n_bars=280)
+    opening = panel.open.copy()
+    opening.iloc[0, 0] = float("nan")
+    opening.iloc[1, 1] = 0.0
+    volume = panel.volume.copy()
+    volume.iloc[2, 2] = -1.0
+    volume.iloc[3, 2] = 0.0  # zero volume is not a missing observation
+    result = field_coverage(replace(panel, open=opening, volume=volume, amount=None))
+    fields = {entry["field"]: entry for entry in result["fields"]}
+    assert fields["amount"]["status"] == "not_provided"
+    assert fields["amount"]["invalid_cells"] is None
+    assert fields["open"]["invalid_cells"] == 2
+    assert fields["volume"]["invalid_cells"] == 1
+    assert result["invalid_cells"] == 3
+    assert result["events_returned"] == 2
+    assert result["events_omitted"] == 1
+    assert result["events"] == [
+        {"field": "open", "date": panel.dates[0].strftime("%Y-%m-%d"), "symbol": panel.symbols[0], "reason": "nonfinite"},
+        {"field": "open", "date": panel.dates[1].strftime("%Y-%m-%d"), "symbol": panel.symbols[1], "reason": "outside_rule"},
+    ]
+
+
+def test_fundamental_zero_is_finite_and_negative_values_are_valid():
+    panel = synthetic_panel(end="2026-01-30", n_bars=280)
+    fundamental = pd.DataFrame(0.0, index=panel.dates, columns=panel.symbols)
+    fundamental.iloc[0, 0] = -1.0
+    fundamental.iloc[1, 0] = float("nan")
+    result = field_coverage(replace(panel, fundamentals={"earnings": fundamental}))
+    field = next(row for row in result["fields"] if row["field"] == "fundamentals:earnings")
+    assert field["rule"] == "finite"
+    assert field["invalid_cells"] == 1
+
+
+def test_benchmark_gap_is_recorded_as_its_own_series():
+    panel = synthetic_panel(end="2026-01-30", n_bars=280)
+    benchmark = panel.benchmark_close.copy()
+    benchmark.iloc[2] = float("nan")
+    result = field_coverage(replace(panel, benchmark_close=benchmark))
+    assert {"field": "benchmark_close", "date": panel.dates[2].strftime("%Y-%m-%d"), "symbol": "benchmark", "reason": "nonfinite"} in result["events"]
 
 
 def test_close_coverage_counts_the_union_of_panel_dates_without_inferring_causes():

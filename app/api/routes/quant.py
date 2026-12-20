@@ -16,21 +16,25 @@ mark-to-market, and the daily cycle — live in ``quant_automation.py``.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.config import settings
+from app.quant.backtest.walkforward_snapshot import panel_fingerprint
 from app.quant.data.loader import load_market_panel
 from app.quant.data.panel import MarketKind, MarketPanel, RebalanceFreq
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.rebalancer import RebalanceConfig
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
 from app.quant.factors.library import DEFAULT_REGISTRY
+from app.quant.plans.experiments import store_experiment
 from app.quant.portfolio.capital_fit import DEFAULT_MAX_WEIGHT
 from app.quant.service import (
     compute_live_target_weights,
@@ -42,6 +46,7 @@ from app.quant.service import (
     strategies_require_fundamentals,
 )
 from app.quant.strategies.allocator import AllocationMethod
+from app.storage.database import get_database
 
 router = APIRouter()
 
@@ -90,6 +95,7 @@ class FactorEvalRequest(UniverseSelection):
 
 
 class QuantBacktestRequest(UniverseSelection):
+    factor_rule: str | None = Field(default=None, exclude_if=lambda value: value is None)
     strategies: list[str] = Field(
         default=["cross_sectional", "dual_momentum", "mean_reversion", "defensive"],
         min_length=1,
@@ -116,6 +122,10 @@ class QuantBacktestRequest(UniverseSelection):
     # Read the same run at the other three rebalance frequencies too. Costs three
     # more backtests, so a request that does not name it gets the run it had.
     rebalance_neighbours: bool = Field(default=False)
+    export_inputs: bool = Field(default=False)
+    plan_version_id: str | None = Field(default=None)
+    expected_plan_version: int | None = Field(default=None, ge=1)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class WalkForwardRequest(UniverseSelection):
@@ -148,6 +158,7 @@ class WalkForwardRequest(UniverseSelection):
     # of backtest overfitting. Off unless asked for: it costs one more backtest per
     # candidate per fold.
     estimate_pbo: bool = Field(default=False)
+    export_inputs: bool = Field(default=False)
 
 
 class CreateAccountRequest(BaseModel):
@@ -192,6 +203,9 @@ class OMSRebalanceRequest(BaseModel):
     max_sector_weight: float | None = Field(default=0.40, gt=0.0, le=1.0)
     max_drawdown_kill_switch: float = Field(default=0.20, gt=0.0, lt=1.0)
     turnover_deadband: float = Field(default=0.005, ge=0.0, le=0.25)
+    impact_coeff: float | None = Field(default=None, ge=0.0)
+    min_trade_notional: float | None = Field(default=None, ge=0.0)
+    cash_buffer_pct: float | None = Field(default=None, ge=0.0, lt=1.0)
     # The paper desk fits the target to the equity unless the request turns it off.
     fit_target_to_capital: bool = Field(default=True)
     selection_buffer: float = Field(default=0.0, ge=0.0, le=1.0)
@@ -216,6 +230,89 @@ class MarkToMarketRequest(BaseModel):
 
 
 # ── Research & Backtest Endpoints ────────────────────────────────────────────
+
+
+def _plan_run(req: QuantBacktestRequest) -> tuple[str, dict[str, Any]] | None:
+    if not req.plan_version_id:
+        return None
+    if settings.research_workspace_mode != "single":
+        raise HTTPException(403, detail={"code": "personal_writes_disabled"})
+    if req.expected_plan_version is None or not req.idempotency_key:
+        raise HTTPException(422, detail={"code": "plan_run_confirmation_required"})
+    params = req.model_dump(exclude={"plan_version_id", "expected_plan_version", "idempotency_key"})
+    with get_database()._get_connection() as conn:
+        body = json.dumps(req.model_dump(), sort_keys=True, separators=(",", ":"))
+        saved = conn.execute(
+            "SELECT body, response FROM quant_plan_requests WHERE workspace_id=? AND key=?",
+            ("local", req.idempotency_key),
+        ).fetchone()
+        if saved:
+            if saved[0] != body:
+                raise HTTPException(409, detail={"code": "idempotency_key_reused"})
+            return body, json.loads(saved[1])
+        row = conn.execute(
+            "SELECT v.params, v.experiment_id, v.version, v.plan_id "
+            "FROM quant_plan_versions v WHERE v.workspace_id=? AND v.id=?",
+            ("local", req.plan_version_id),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, detail={"code": "not_found"})
+        latest = conn.execute(
+            "SELECT MAX(version) FROM quant_plan_versions WHERE workspace_id=? AND plan_id=?",
+            ("local", row[3]),
+        ).fetchone()[0]
+        if row[2] != req.expected_plan_version or latest != req.expected_plan_version:
+            from app.quant.plans.service import get_plan
+
+            raise HTTPException(409, detail={"code": "stale_version",
+                                             "latest": get_plan(conn, "local", row[3])})
+        try:
+            stored = QuantBacktestRequest.model_validate(json.loads(row[0])).model_dump(
+                exclude={"plan_version_id", "expected_plan_version", "idempotency_key"}
+            )
+        except ValueError as exc:
+            raise HTTPException(422, detail={"code": "unsupported_plan_params"}) from exc
+        if stored != params:
+            raise HTTPException(409, detail={"code": "plan_version_mismatch"})
+        if row[1] is not None:
+            raise HTTPException(409, detail={"code": "plan_version_already_run"})
+    return body, {}
+
+
+def _record_experiment(
+    kind: str, req: BaseModel, result: dict[str, Any], panel: MarketPanel
+) -> dict[str, Any]:
+    if settings.research_workspace_mode != "single":
+        return {**result, "experiment_id": None}
+    with get_database()._get_connection() as conn:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            version_id = getattr(req, "plan_version_id", None)
+            if version_id:
+                replay = _plan_run(req)
+                if replay and replay[1]:
+                    return replay[1]
+            snapshot = result.get("input_snapshot") or {
+                "market": panel.market,
+                "symbols": list(panel.symbols),
+                "panel_fingerprint": panel_fingerprint(panel),
+                "panel_fingerprint_version": "stock-agents-walkforward-panel-v2",
+            }
+            record = store_experiment(
+                conn, "local", kind, req.model_dump(), {**result, "input_snapshot": snapshot},
+                datetime.now(UTC), commit=False,
+            )
+            response = {**result, "experiment_id": record["id"]}
+            if version_id:
+                conn.execute(
+                    "UPDATE quant_plan_versions SET experiment_id=? WHERE workspace_id=? AND id=?",
+                    (record["id"], "local", version_id),
+                )
+                conn.execute(
+                    "INSERT INTO quant_plan_requests VALUES (?, ?, ?, ?)",
+                    ("local", req.idempotency_key, replay[0], json.dumps(response, allow_nan=False)),
+                )
+    return response
 
 
 @router.get("/catalog")
@@ -272,7 +369,7 @@ async def evaluate_factors_endpoint(
             neutralize_sectors=req.neutralize_sectors,
             rebalance_freq=req.rebalance_freq,
         )
-        return {"data_meta": sanitize_json(data_meta), **result}
+        return _record_experiment("factor", req, {"data_meta": sanitize_json(data_meta), **result}, panel)
     except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -283,19 +380,29 @@ async def quant_backtest_endpoint(
     loader: PanelLoader = Depends(get_panel_loader),
 ) -> dict[str, Any]:
     """Run a causal multi-strategy portfolio backtest with full cost and sleeve attribution."""
+    replay = _plan_run(req)
+    if replay and replay[1]:
+        return replay[1]
+    if req.factor_rule is not None:
+        if req.factor_rule not in DEFAULT_REGISTRY.names():
+            raise HTTPException(400, detail={"code": "factor_not_registered"})
+        if not req.plan_version_id:
+            raise HTTPException(400, detail={"code": "factor_rule_requires_plan"})
     try:
         panel, data_meta = await loader(
             universe=req.universe,
             symbols=req.symbols,
             period=req.period,
             sectors=req.sectors,
-            include_fundamentals=_needs_fundamentals_for_strategies(
-                req.strategies, req.include_fundamentals
+            include_fundamentals=(
+                _needs_fundamentals([req.factor_rule], req.include_fundamentals)
+                if req.factor_rule is not None else
+                _needs_fundamentals_for_strategies(req.strategies, req.include_fundamentals)
             ),
         )
         result = run_backtest_on_panel(
             panel,
-            strategy_ids=req.strategies,
+            strategy_ids=["cross_sectional"] if req.factor_rule is not None else req.strategies,
             allocation_method=req.allocation_method,
             rebalance_freq=req.rebalance_freq,
             regime_tilts=req.regime_tilts,
@@ -312,8 +419,31 @@ async def quant_backtest_endpoint(
             fit_target_to_capital=req.fit_target_to_capital,
             selection_buffer=req.selection_buffer,
             rebalance_neighbours=req.rebalance_neighbours,
+            **({"factor_names": [req.factor_rule]} if req.factor_rule is not None else {}),
         )
-        return {"data_meta": sanitize_json(data_meta), **result}
+        if req.factor_rule is not None:
+            result.setdefault("manifest", {}).setdefault("config", {})["factor_mapping"] = {
+                "factor": req.factor_rule, "strategy": f"factor_rule:{req.factor_rule}",
+                "direction": "assumed_higher",
+            }
+        if req.export_inputs:
+            from app.quant.backtest.walkforward_archive import export_panel_archive
+
+            snapshot = {
+                "market": panel.market,
+                "symbols": list(panel.symbols),
+                "panel_fingerprint": panel_fingerprint(panel),
+                "panel_fingerprint_version": "stock-agents-walkforward-panel-v2",
+                "backtest_config": req.model_dump(),
+            }
+            result["input_snapshot"] = snapshot
+            try:
+                result["input_archive"] = export_panel_archive(panel, snapshot, result)
+            except (ValueError, OSError, TypeError):
+                result["input_archive"] = {
+                    "status": "unavailable", "reason": "archive_creation_failed",
+                }
+        return _record_experiment("fixed_combination", req, {"data_meta": sanitize_json(data_meta), **result}, panel)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -321,6 +451,7 @@ async def quant_backtest_endpoint(
 @router.post("/walkforward")
 async def quant_walkforward_endpoint(
     req: WalkForwardRequest,
+    response: Response,
     loader: PanelLoader = Depends(get_panel_loader),
 ) -> dict[str, Any]:
     """Run purged & embargoed walk-forward model selection with Deflated Sharpe Ratio."""
@@ -352,8 +483,13 @@ async def quant_walkforward_endpoint(
             fit_target_to_capital=req.fit_target_to_capital,
             fit_max_weight=req.fit_max_weight,
             estimate_pbo=req.estimate_pbo,
+            export_inputs=req.export_inputs,
+            benchmark_meta=data_meta.get("benchmark"),
+            membership_meta=data_meta.get("membership"),
         )
-        return {"data_meta": sanitize_json(data_meta), **result}
+        if req.export_inputs:
+            response.headers["Cache-Control"] = "no-store"
+        return _record_experiment("walk_forward", req, {"data_meta": sanitize_json(data_meta), **result}, panel)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -506,8 +642,31 @@ async def rebalance_oms_account(
             sectors = sectors or dict(panel.sectors)
             signal_meta = {"data_meta": data_meta, **alloc_meta}
 
+        from app.backtest.costs import CN_STOCK, US_STOCK
+        from app.quant.execution.broker import PaperBroker
+
+        mandate = ledger.get_mandate(account_id)
+        impact = req.impact_coeff if req.impact_coeff is not None else (
+            mandate.impact_coeff if mandate else 0.0
+        )
+        minimum = req.min_trade_notional if req.min_trade_notional is not None else (
+            mandate.min_trade_notional if mandate else 500.0
+        )
+        buffer = req.cash_buffer_pct if req.cash_buffer_pct is not None else (
+            mandate.cash_buffer_pct if mandate else 0.01
+        )
+        deadband = req.turnover_deadband if "turnover_deadband" in req.model_fields_set else (
+            mandate.turnover_deadband if mandate else req.turnover_deadband
+        )
+        fit = req.fit_target_to_capital if "fit_target_to_capital" in req.model_fields_set else (
+            mandate.fit_target_to_capital if mandate else req.fit_target_to_capital
+        )
         oms = PaperOMS(
             ledger=ledger,
+            broker=PaperBroker(
+                cost_model=CN_STOCK if acct.market == "cn" else US_STOCK,
+                impact_coeff=impact,
+            ),
             risk_gate=PreTradeRiskGate(
                 PreTradeRiskLimits(
                     max_single_order_pct=max(req.max_single_weight, 0.25),
@@ -517,11 +676,16 @@ async def rebalance_oms_account(
                 )
             ),
             rebalance_config=RebalanceConfig(
-                turnover_deadband=req.turnover_deadband,
-                fit_target_to_capital=req.fit_target_to_capital,
+                turnover_deadband=deadband,
+                min_trade_notional=minimum,
+                cash_buffer_pct=buffer,
+                fit_target_to_capital=fit,
                 fit_max_weight=req.max_single_weight,
             ),
         )
+        from app.quant.execution.trace import binding_for
+
+        binding = binding_for(ledger, account_id)
         report = oms.rebalance_to_weights(
             account_id,
             target_weights,
@@ -531,6 +695,12 @@ async def rebalance_oms_account(
             sectors=sectors,
             adv_notional=adv_notional,
             daily_vols=daily_vols,
+            trace_payload={
+                "account_id": account_id, "cycle_date": as_of, "kind": "manual",
+                "binding_id": binding.get("id") if binding else None,
+                "plan_version": binding.get("plan_version") if binding else None,
+                "time_precision": "date_only",
+            },
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -538,6 +708,19 @@ async def rebalance_oms_account(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     updated_acct = ledger.get_account(account_id)
+    from app.quant.execution.trace import execution_snapshot, save_trace
+
+    binding = binding_for(ledger, account_id)
+    execution = execution_snapshot(acct, target_weights, prices, oms._rules, report, updated_acct, "manual")
+    save_trace(ledger, {
+        "account_id": account_id, "cycle_date": as_of, "kind": "manual", "status": "completed",
+        "time_precision": "date_only", "recorded_at": datetime.now(UTC).isoformat(),
+        "signal_cutoff_at": None, "data_cutoff": None, "input_fingerprint": None,
+        "binding_id": binding.get("id") if binding else None,
+        "plan_version": binding.get("plan_version") if binding else None,
+        "close_marks": [], "manual_interventions": [{"rebalance_id": req.rebalance_id}],
+        **execution,
+    })
     return sanitize_json(
         {
             "rebalance_id": report.rebalance_id,

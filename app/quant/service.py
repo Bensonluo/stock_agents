@@ -6,7 +6,7 @@ Keeps FastAPI route handlers thin and enforces strict RFC-8259 JSON sanitization
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, is_dataclass, replace
 from typing import Any
 
@@ -25,7 +25,12 @@ from app.quant.backtest.walkforward import (
     PurgedWalkForwardConfig,
     run_purged_walk_forward,
 )
-from app.quant.backtest.walkforward_snapshot import close_coverage, panel_fingerprint
+from app.quant.backtest.walkforward_archive import export_panel_archive
+from app.quant.backtest.walkforward_snapshot import (
+    close_coverage,
+    field_coverage,
+    panel_fingerprint,
+)
 from app.quant.backtest.warmup import since_first_target
 from app.quant.data.loader import PRESET_UNIVERSES
 from app.quant.data.panel import MarketPanel, RebalanceFreq
@@ -338,13 +343,22 @@ def get_quant_catalog() -> dict[str, Any]:
     }
 
 
-def build_strategy(strategy_id: str, *, selection_buffer: float = 0.0) -> Strategy:
+def build_strategy(
+    strategy_id: str, *, selection_buffer: float = 0.0,
+    factor_names: Sequence[str] | None = None,
+) -> Strategy:
     """Instantiate one of the built-in low-frequency strategies by catalog key.
 
     ``selection_buffer`` is read by the cross-sectional strategies only: a name a
     sleeve holds stays while it ranks within ``k * (1 + buffer)``. Zero is the plain
     top-k a run had before the buffer was taken.
     """
+    if factor_names is not None:
+        if strategy_id.strip().lower() != "cross_sectional" or len(factor_names) != 1:
+            raise ValueError("A factor rule requires one cross-sectional factor")
+        factor = factor_names[0]
+        DEFAULT_REGISTRY.get(factor)
+        return CrossSectionalFactorStrategy(name=f"factor_rule:{factor}", factor_names=(factor,))
     return _with_buffer(_build_strategy(strategy_id), selection_buffer)
 
 
@@ -433,12 +447,16 @@ def build_allocator(
     max_single_weight: float = 0.25,
     max_sector_weight: float | None = 0.40,
     selection_buffer: float = 0.0,
+    factor_names: Sequence[str] | None = None,
 ) -> MultiStrategyAllocator:
     """Build a ``MultiStrategyAllocator`` from catalog strategy IDs."""
     deduped = list(dict.fromkeys(s.strip().lower() for s in strategy_ids if s.strip()))
     if not deduped:
         raise ValueError("At least one strategy must be selected")
-    strategies = [_with_buffer(build_strategy(sid), selection_buffer) for sid in deduped]
+    strategies = [
+        build_strategy(sid, selection_buffer=selection_buffer, factor_names=factor_names)
+        for sid in deduped
+    ]
     return MultiStrategyAllocator(
         strategies=strategies,
         method=allocation_method,
@@ -583,6 +601,7 @@ def run_backtest_on_panel(
     fit_target_to_capital: bool = False,
     selection_buffer: float = 0.0,
     rebalance_neighbours: bool = False,
+    factor_names: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Run causal multi-strategy backtest and format a bounded JSON response.
 
@@ -609,6 +628,7 @@ def run_backtest_on_panel(
         max_single_weight=max_single_weight,
         max_sector_weight=max_sector_weight,
         selection_buffer=selection_buffer,
+        factor_names=factor_names,
     )
     bt_cfg = PortfolioBacktestConfig(
         initial_cash=initial_cash,
@@ -831,6 +851,9 @@ def run_walkforward_on_panel(
     fit_target_to_capital: bool = False,
     fit_max_weight: float = DEFAULT_MAX_WEIGHT,
     estimate_pbo: bool = False,
+    export_inputs: bool = False,
+    benchmark_meta: Mapping[str, Any] | str | None = None,
+    membership_meta: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute purged & embargoed walk-forward selection and return OOS diagnostics + DSR.
 
@@ -906,19 +929,25 @@ def run_walkforward_on_panel(
         initial_point = {"date": start_date.strftime("%Y-%m-%d"), "equity": initial_cash}
         anchor = pd.Series([initial_cash], index=pd.DatetimeIndex([start_date]))
         episode_equity = pd.concat([anchor, res.oos_equity])
-    return sanitize_json(
+    source = {"symbol": benchmark_meta} if isinstance(benchmark_meta, str) else (benchmark_meta or {})
+    benchmark_source = {key: source.get(key) for key in ("symbol", "provider", "version", "fetched_at")}
+    benchmark_source["missing_reasons"] = {
+        key: "source_metadata_unavailable" for key, value in benchmark_source.items() if value is None
+    }
+    result = sanitize_json(
         {
             "folds": res.folds,
             "input_snapshot": {
                 "schema_version": "1.0",
                 "panel_fingerprint": panel_fingerprint(panel),
-                "panel_fingerprint_version": "stock-agents-walkforward-panel-v1",
+                "panel_fingerprint_version": "stock-agents-walkforward-panel-v2",
                 "market": panel.market,
                 "symbols": list(panel.symbols),
                 "start": panel.dates[0].strftime("%Y-%m-%d"),
                 "end": panel.dates[-1].strftime("%Y-%m-%d"),
                 "bars": panel.n_bars,
                 "close_coverage": close_coverage(panel),
+                "field_coverage": field_coverage(panel),
                 "walkforward_config": asdict(wf_cfg),
                 "backtest_config": asdict(bt_cfg),
                 "resolved_cost_model": asdict(cost),
@@ -926,23 +955,27 @@ def run_walkforward_on_panel(
                     "lot_size": lot_size,
                     "enforce_t_plus_1": t_plus_1,
                     "enforce_price_limits": price_limits,
+                    "execution_assumptions": "causal_open_proxy_v1",
                 },
                 "candidate_configurations": candidate_configurations,
                 "candidate_configurations_incomplete": candidate_configurations_incomplete,
                 "estimate_pbo": estimate_pbo,
                 "code_version": None,
-                "caveat": (
-                    "Fingerprint identifies the loaded panel; it does not archive it. "
-                    "Provider metadata and historical membership provenance are reported separately. "
-                    "Code version and working-tree changes are not captured; replay is not guaranteed. "
-                    "A null candidate configuration means its parameters are unavailable."
-                ),
+                "benchmark_source": benchmark_source,
             },
             "oos_equity": oos_points,
             "oos_metrics": res.oos_metrics,
+            "oos_execution_assumptions": "causal_open_proxy_v1",
             "oos_initial_equity": initial_point,
             "oos_drawdown_episodes": drawdown_episodes(episode_equity),
             "oos_benchmark_equity": _benchmark_points(res.oos_benchmark_equity),
+            "oos_benchmark_coverage": res.oos_benchmark_coverage,
+            "oos_benchmark_calendar": ({
+                "basis": res.oos_benchmark_coverage["calendar_basis"],
+                "provider": res.oos_benchmark_coverage["calendar_provider"],
+                "version": res.oos_benchmark_coverage["calendar_version"],
+                "complete": res.oos_benchmark_coverage["calendar_complete"],
+            } if res.oos_benchmark_coverage is not None else None),
             "oos_benchmark_status": (
                 "no_test_periods" if res.oos_equity.empty else
                 "not_provided" if panel.benchmark_close is None else
@@ -960,6 +993,26 @@ def run_walkforward_on_panel(
             "pbo": res.pbo,
         }
     )
+    from app.quant.backtest.walkforward_repro import CAVEAT, build_reproducibility
+
+    snapshot = result["input_snapshot"]
+    calendar = result["oos_benchmark_calendar"]
+    snapshot["reproducibility"] = build_reproducibility(
+        {"status": "ready"} if export_inputs else None, membership_meta, calendar
+    )
+    snapshot["code_version"] = snapshot["reproducibility"]["code"]["version"]
+    snapshot["code_dirty"] = snapshot["reproducibility"]["code"]["dirty"]
+    snapshot["caveat"] = CAVEAT
+    if export_inputs:
+        try:
+            result["input_archive"] = export_panel_archive(panel, snapshot, result)
+        except Exception:
+            result["input_archive"] = {"status": "unavailable", "reason": "archive_creation_failed"}
+        if result["input_archive"]["status"] != "ready":
+            snapshot["reproducibility"] = build_reproducibility(
+                result["input_archive"], membership_meta, calendar
+            )
+    return result
 
 
 def compute_live_target_weights(

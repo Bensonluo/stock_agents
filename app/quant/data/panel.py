@@ -129,6 +129,7 @@ class MarketPanel:
     benchmark_close: pd.Series | None = None
     sectors: dict[str, str] = field(default_factory=dict)
     market: MarketKind = "us"
+    benchmark_unaligned_close: pd.Series | None = None
 
     def __post_init__(self) -> None:
         if self.close.empty:
@@ -238,6 +239,10 @@ class MarketPanel:
             market_caps=aligned_mcap,
             fundamentals=aligned_fundamentals,
             benchmark_close=_align_series(benchmark, union_dates),
+            benchmark_unaligned_close=(
+                _align_series(benchmark, _normalize_index(benchmark.index).sort_values().unique())
+                if benchmark is not None else None
+            ),
             sectors=sector_map,
             market=market,
         )
@@ -467,6 +472,10 @@ class MarketPanel:
             ),
             sectors=dict(self.sectors),
             market=self.market,
+            benchmark_unaligned_close=(
+                self.benchmark_unaligned_close.loc[:idx[-1]].copy()
+                if self.benchmark_unaligned_close is not None else None
+            ),
         )
 
     def content_hash(self) -> str:
@@ -483,6 +492,12 @@ class MarketPanel:
         if self.market_caps is not None:
             hasher.update(b"market_caps")
             arr = self.market_caps.to_numpy(dtype=np.float64, copy=True)
+            arr[np.isnan(arr)] = np.nan
+            hasher.update(arr.tobytes())
+        if self.benchmark_unaligned_close is not None:
+            hasher.update(b"benchmark_unaligned_close")
+            hasher.update(",".join(d.isoformat() for d in self.benchmark_unaligned_close.index).encode())
+            arr = self.benchmark_unaligned_close.to_numpy(dtype=np.float64, copy=True)
             arr[np.isnan(arr)] = np.nan
             hasher.update(arr.tobytes())
         for fund_name in sorted(self.fundamentals):

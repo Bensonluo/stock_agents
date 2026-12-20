@@ -1,6 +1,9 @@
 .env
 .env.*
 .git
+# Never send documentation in a build context.
+docs
+**/docs
 data/
 logs/
 frontend/node_modules/

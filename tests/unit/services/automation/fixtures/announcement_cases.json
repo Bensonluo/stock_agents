@@ -1,0 +1,22 @@
+[
+  {"case": 0, "group": "normal", "expected": "answered"},
+  {"case": 1, "group": "normal", "expected": "answered"},
+  {"case": 2, "group": "normal", "expected": "answered"},
+  {"case": 3, "group": "normal", "expected": "answered"},
+  {"case": 4, "group": "normal", "expected": "answered"},
+  {"case": 5, "group": "missing", "expected": "needs_review"},
+  {"case": 6, "group": "missing", "expected": "needs_review"},
+  {"case": 7, "group": "missing", "expected": "needs_review"},
+  {"case": 8, "group": "missing", "expected": "needs_review"},
+  {"case": 9, "group": "missing", "expected": "needs_review"},
+  {"case": 10, "group": "conflict", "expected": "needs_review"},
+  {"case": 11, "group": "conflict", "expected": "needs_review"},
+  {"case": 12, "group": "conflict", "expected": "needs_review"},
+  {"case": 13, "group": "conflict", "expected": "needs_review"},
+  {"case": 14, "group": "conflict", "expected": "needs_review"},
+  {"case": 15, "group": "revision", "expected": "needs_review"},
+  {"case": 16, "group": "revision", "expected": "needs_review"},
+  {"case": 17, "group": "revision", "expected": "needs_review"},
+  {"case": 18, "group": "revision", "expected": "needs_review"},
+  {"case": 19, "group": "revision", "expected": "needs_review"}
+]

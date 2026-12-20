@@ -517,6 +517,10 @@ async def _attach_fundamentals(
             market_caps=aligned_mcaps,
             fundamentals=aligned_funds,
             benchmark_close=panel.benchmark_close,
+            # The benchmark's own trading days survive the rebuild: the walk-forward
+            # reads its out-of-sample return on them, a day the stock panel lacks
+            # included.
+            benchmark_unaligned_close=panel.benchmark_unaligned_close,
             sectors=panel.sectors,
             market=panel.market,
         )

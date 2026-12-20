@@ -54,6 +54,54 @@ CREATE TABLE IF NOT EXISTS quant_fills (
 # repeats across accounts. It is unique within one account only.
 ACCOUNT_SCOPED_KEY = ("account_id", "client_order_id")
 
+
+def migrate_cycle_traces(conn: sqlite3.Connection) -> None:
+    """Create the additive paper cycle audit tables."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS paper_cycle_traces (
+            account_id TEXT NOT NULL, cycle_date TEXT NOT NULL, kind TEXT NOT NULL,
+            payload_json TEXT NOT NULL, rerun_count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (account_id, cycle_date, kind)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS paper_order_explanations (
+            account_id TEXT NOT NULL, cycle_date TEXT NOT NULL, kind TEXT NOT NULL,
+            symbol TEXT NOT NULL, payload_json TEXT NOT NULL,
+            PRIMARY KEY (account_id, cycle_date, kind, symbol)
+        )
+    """)
+
+
+def migrate_paper_bindings(conn: sqlite3.Connection) -> None:
+    """Create the account binding ledger without altering existing accounts."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS quant_paper_binding_requests (
+            workspace_id TEXT NOT NULL,
+            request_key TEXT NOT NULL,
+            request_json TEXT NOT NULL,
+            response_json TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, request_key)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS quant_paper_bindings (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            account_id TEXT NOT NULL UNIQUE,
+            request_key TEXT NOT NULL,
+            request_json TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1,
+            UNIQUE(workspace_id, request_key),
+            FOREIGN KEY(account_id) REFERENCES quant_accounts(account_id)
+        )
+        """
+    )
+
 _TABLES = (("quant_orders", ORDERS_SCHEMA_SQL), ("quant_fills", FILLS_SCHEMA_SQL))
 
 

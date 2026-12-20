@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -31,7 +31,7 @@ from app.backtest.costs import CN_STOCK, US_STOCK, CostModel
 from app.backtest.manifest import current_commit
 from app.backtest.metrics import TRADING_DAYS_PER_YEAR, compute_metrics
 from app.quant.backtest.attribution import compute_cost_attribution, compute_sleeve_attribution
-from app.quant.data.panel import MarketPanel, RebalanceFreq
+from app.quant.data.panel import MarketPanel, RebalanceFreq, cn_price_limit_pct
 from app.quant.portfolio.capital_fit import (
     DEFAULT_MAX_WEIGHT,
     CapitalFit,
@@ -180,13 +180,19 @@ def run_portfolio_backtest(
     strategy_name: str = "custom",
     params: dict[str, Any] | None = None,
     configs_tested: int = 1,
+    execution_assumptions: Literal["daily_bar", "causal_open"] = "daily_bar",
 ) -> PortfolioBacktestResult:
-    """Simulate a multi-asset target-weight schedule on ``panel`` without lookahead.
+    """Simulate a multi-asset target-weight schedule on ``panel``.
 
     Target weights indexed by signal date ``t`` are executed at bar ``t + 1``
-    open, with sells executed before buys to free cash cleanly.
+    open, with sells executed before buys to free cash cleanly. The default
+    daily-bar execution proxy uses the whole day's price range and volume.
+    ``causal_open`` uses the open and earlier data only for order decisions;
+    the open is a proxy and does not prove auction liquidity or halt status.
     """
     cfg = config or PortfolioBacktestConfig()
+    if execution_assumptions not in {"daily_bar", "causal_open"}:
+        raise ValueError("Unsupported execution assumptions")
     cost_model, lot_size, enforce_t_plus_1, enforce_price_limits = _resolve_defaults(panel, cfg)
 
     dates = panel.dates
@@ -205,9 +211,29 @@ def run_portfolio_backtest(
 
     open_arr = panel.open.to_numpy(dtype=float)
     close_arr = panel.close.to_numpy(dtype=float)
-    tradable_arr = panel.tradable_mask().to_numpy(dtype=bool)
-    limit_up_arr = panel.limit_up_mask().to_numpy(dtype=bool)
-    limit_down_arr = panel.limit_down_mask().to_numpy(dtype=bool)
+    if execution_assumptions == "causal_open":
+        # Daily closing prices, volumes and intraday extremes are not known at
+        # the open. A valid open is only an execution proxy, not evidence of
+        # sufficient auction liquidity or an independently confirmed halt.
+        tradable_arr = np.isfinite(open_arr) & (open_arr > 0)
+        limit_up_arr = np.zeros_like(tradable_arr)
+        limit_down_arr = np.zeros_like(tradable_arr)
+        missing_limit_reference = np.zeros_like(tradable_arr)
+        if panel.market not in {"us", "hk"}:
+            prior = panel.close.shift(1).to_numpy(dtype=float)
+            for i, symbol in enumerate(symbols):
+                limit = cn_price_limit_pct(symbol)
+                if limit is None:
+                    continue
+                valid_prior = np.isfinite(prior[:, i]) & (prior[:, i] > 0)
+                missing_limit_reference[:, i] = ~valid_prior
+                limit_up_arr[:, i] = valid_prior & (open_arr[:, i] >= prior[:, i] * (1 + limit - 0.002))
+                limit_down_arr[:, i] = valid_prior & (open_arr[:, i] <= prior[:, i] * (1 - limit + 0.002))
+    else:
+        tradable_arr = panel.tradable_mask().to_numpy(dtype=bool)
+        limit_up_arr = panel.limit_up_mask().to_numpy(dtype=bool)
+        limit_down_arr = panel.limit_down_mask().to_numpy(dtype=bool)
+        missing_limit_reference = np.zeros_like(tradable_arr)
 
     # Strictly causal (shifted by 1 bar) trailing ADV and daily return volatility
     adv_arr = panel.adv(20).shift(1).to_numpy(dtype=float)
@@ -333,6 +359,10 @@ def run_portfolio_backtest(
                         }
                     )
                     continue
+                if enforce_price_limits and missing_limit_reference[t, i]:
+                    blocked_orders.append({"date": dt_str, "symbol": sym, "side": "sell",
+                                           "shares": want_sell, "reason": "missing_limit_reference"})
+                    continue
 
                 sellable = int(shares[i] - bought_today[i]) if enforce_t_plus_1 else int(shares[i])
                 qty = min(want_sell, sellable)
@@ -446,6 +476,10 @@ def run_portfolio_backtest(
                             "reason": "limit_up",
                         }
                     )
+                    continue
+                if enforce_price_limits and missing_limit_reference[t, i]:
+                    blocked_orders.append({"date": dt_str, "symbol": sym, "side": "buy",
+                                           "shares": want_buy, "reason": "missing_limit_reference"})
                     continue
 
                 px = float(open_arr[t, i])

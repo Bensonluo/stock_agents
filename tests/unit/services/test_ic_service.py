@@ -942,6 +942,34 @@ class TestAdaptiveWeightsProvider:
         ic_service_module._weights_cache = stale
         assert ic_service_module.peek_dimension_weights() is None
 
+    async def test_other_stamped_version_does_not_change_cold_weights(self, monkeypatch) -> None:
+        from app.config import settings
+
+        records, series = _qualifying_evidence()
+        other = []
+        for record in records:
+            payload = json.loads(record.result)
+            payload["decision"]["formula_version"] = "decision-v0-test"
+            for decision in payload["decision"]["decisions"].values():
+                decision["component_scores"] = {
+                    key: 100 - value for key, value in decision["component_scores"].items()
+                }
+            other.append(AnalysisRecord(
+                thread_id="old-" + record.thread_id, created_at=record.created_at,
+                status="completed", result=json.dumps(payload),
+            ))
+        monkeypatch.setattr(settings, "ic_adaptive_weights_enabled", True)
+        self._patch_production_history(monkeypatch, records, series)
+        assert ic_service_module.peek_dimension_weights() is None
+        baseline = await ic_service_module.get_adaptive_dimension_weights()
+        assert ic_service_module.peek_dimension_weights() == baseline
+        ic_service_module._weights_cache = None
+        self._patch_production_history(monkeypatch, records + other, series)
+        assert ic_service_module.peek_dimension_weights() is None
+        mixed = await ic_service_module.get_adaptive_dimension_weights()
+        assert mixed == baseline
+        assert ic_service_module.peek_dimension_weights() == baseline
+
     async def test_unstamped_history_degrades_to_static(self) -> None:
         # Runs recorded before version stamping carry no formula_version —
         # the provider excludes them all, no dimension has a summary, and

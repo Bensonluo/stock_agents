@@ -14,6 +14,7 @@ Pure functions only — network access and storage live in
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import isfinite
 from typing import Any
 
 import pandas as pd
@@ -50,7 +51,8 @@ def decision_formula_version(result: dict[str, Any]) -> str | None:
     if isinstance(snapshot, dict):
         version = snapshot.get("formula_version")
         return version if isinstance(version, str) and version else None
-    version = (result.get("decision") or {}).get("formula_version")
+    decision = result.get("decision")
+    version = decision.get("formula_version") if isinstance(decision, dict) else None
     if version is None:
         version = result.get("formula_version")
     return version if isinstance(version, str) and version else None
@@ -90,10 +92,12 @@ def decision_scores(result: dict[str, Any]) -> dict[str, float]:
     """
     scores: dict[str, float] = {}
     for symbol, decision in _ranking_decision_entries(result):
+        if invalid_composite_score(decision):
+            continue
         value = decision.get("score")
-        if not _is_score(value):
+        if value is None:
             value = decision.get("composite_score")
-        if not _is_score(value):
+        if not _is_composite_score(value):
             continue
         scores[str(symbol)] = float(value)
     return scores
@@ -151,8 +155,11 @@ def decision_entries(result: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]
         pairs = ((d.get("symbol"), d) for d in decisions if isinstance(d, dict))
     else:
         return entries
+    seen: set[str] = set()
     for symbol, decision in pairs:
         if symbol and str(symbol) not in raw_conflicts and isinstance(decision, dict):
+            if str(symbol) in seen:
+                continue
             shown = displayed.get(symbol)
             if isinstance(shown, dict) and any(
                 shown.get(key) is not None
@@ -162,6 +169,7 @@ def decision_entries(result: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]
             ):
                 continue
             entries.append((str(symbol), decision))
+            seen.add(str(symbol))
     return entries
 
 
@@ -184,9 +192,11 @@ def conflicting_decision_symbols(result: dict[str, Any]) -> set[str]:
     recommendations = sections.get("recommendations") if isinstance(sections, dict) else None
     displayed = recommendations.get("by_symbol") if isinstance(recommendations, dict) else None
     if not isinstance(displayed, dict):
-        return set()
+        displayed = {}
     block = result.get("decision")
-    raw = block.get("decisions") if isinstance(block, dict) else result.get("decisions")
+    raw = block.get("decisions") if isinstance(block, dict) else None
+    if raw is None:
+        raw = result.get("decisions")
     if isinstance(raw, dict):
         pairs = raw.items()
     elif isinstance(raw, list):
@@ -194,7 +204,20 @@ def conflicting_decision_symbols(result: dict[str, Any]) -> set[str]:
     else:
         return set()
     conflicts = set()
+    previous: dict[str, dict[str, Any]] = {}
     for symbol, entry in pairs:
+        if symbol and isinstance(entry, dict):
+            key = str(symbol)
+            prior = previous.get(key)
+            if prior is not None and any(
+                prior.get(k) is not None and entry.get(k) is not None and prior[k] != entry[k]
+                for k in ("action", "confidence", "score", "composite_score", "decision_status")
+            ):
+                conflicts.add(key)
+            previous[key] = {
+                **(prior or {}),
+                **{name: value for name, value in entry.items() if value is not None},
+            }
         shown = displayed.get(symbol)
         if not symbol or not isinstance(entry, dict) or not isinstance(shown, dict):
             continue
@@ -240,7 +263,10 @@ def information_coefficient(
     when either side is rank-constant (the correlation is undefined, not
     zero) — an honest refusal rather than a fabricated number.
     """
-    common = sorted(set(scores) & set(forward_returns))
+    common = sorted(
+        symbol for symbol in set(scores) & set(forward_returns)
+        if _is_score(scores[symbol]) and _is_score(forward_returns[symbol])
+    )
     if len(common) < MIN_IC_SYMBOLS:
         return None
     signal = pd.Series([scores[s] for s in common])
@@ -333,8 +359,25 @@ def ic_summary(per_run_ics: list[float], *, nw_lags: int | None = None) -> dict[
     return summary
 
 
+def _is_composite_score(value: Any) -> bool:
+    return _is_score(value) and 0 <= value <= 100
+
+
+def invalid_composite_score(decision: dict[str, Any]) -> bool:
+    """Reject recorded invalid scores while allowing decisions with no score."""
+    return any(
+        value is not None and not _is_composite_score(value)
+        for value in (decision.get("score"), decision.get("composite_score"))
+    )
+
+
 def _is_score(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return isfinite(value)
+    except OverflowError:
+        return False
 
 
 # ---------------------------------------------------------------------------

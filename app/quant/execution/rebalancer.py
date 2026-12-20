@@ -89,6 +89,7 @@ class RebalancePlan:
     lot_size: int
     equity: float
     capital_fit: CapitalFit | None = None
+    constrained_target: dict[str, float] | None = None
 
 
 def _planned_target_lot_fit(
@@ -262,6 +263,7 @@ def plan_rebalance(
         lot_size=lot_size,
         equity=equity,
         capital_fit=capital_fit,
+        constrained_target={str(k): float(v) for k, v in aligned_target.items()},
     )
 
 

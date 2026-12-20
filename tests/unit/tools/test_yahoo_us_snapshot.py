@@ -6,7 +6,7 @@ from types import MappingProxyType
 import pandas as pd
 import pytest
 
-from app.tools.data.exchange_sessions import nyse_sessions
+from app.tools.data.exchange_sessions import exchange_sessions
 from app.tools.data.yahoo_us_snapshot import fetch_nyse_snapshot
 
 START, END = date(2026, 11, 25), date(2026, 11, 27)
@@ -39,7 +39,7 @@ class FakeTicker:
 
 async def read(ticker, schedule=None, now=NOW):
     return await fetch_nyse_snapshot(
-        "IBM", START, END, schedule or nyse_sessions(START, END),
+        "IBM", START, END, schedule or exchange_sessions(START, END),
         ticker_factory=lambda symbol: ticker, provider_version="mock-1", requested_at=now,
     )
 
@@ -103,7 +103,7 @@ async def test_provider_failure_and_bad_calendar_are_bounded():
     ticker = FakeTicker(failures=2)
     result = await read(ticker)
     assert result["reason"] == "provider_error" and len(ticker.calls) == 2
-    schedule = nyse_sessions(START, END)
+    schedule = exchange_sessions(START, END)
     schedule["calendar_complete"] = False
     ticker = FakeTicker()
     result = await read(ticker, schedule=schedule)

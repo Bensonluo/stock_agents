@@ -29,6 +29,7 @@ from typing import Any
 from app.analysis.forecast_calibration import (
     brier_score,
     brier_skill_score,
+    claim_action_kind,
     claim_correct,
     claim_direction,
     directional_claims,
@@ -47,6 +48,7 @@ from app.analysis.ic import (
     decision_scores,
     ic_summary,
     information_coefficient,
+    invalid_composite_score,
     newey_west_t_stat,
     regime_trend_of_result,
 )
@@ -113,14 +115,14 @@ def _new_bucket() -> _Bucket:
 
 
 def _decision_source(record: AnalysisRecord, result: dict[str, Any]) -> str:
+    if record.thread_id.startswith("daily-"):
+        return "daily"
     snapshot = result.get("decision_snapshot")
     source = snapshot.get("source") if isinstance(snapshot, dict) else None
     if source in ("react", "pipeline"):
         return source
     if record.thread_id.startswith("react-"):
         return "react"
-    if record.thread_id.startswith("daily-"):
-        return "pipeline"
     return "unknown"
 
 
@@ -535,6 +537,34 @@ async def evaluate_regime_conditional_ic(
     }
 
 
+def _calibration_reconciliation(
+    counts: dict[str, int], records_examined: int, evaluated: int, pending: int,
+    skipped: int, duplicate: int, other_vintage: int = 0,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Candidates are examined claims less duplicate-record and duplicate-claim entries.
+
+    Excluded claims are all remaining reason counters, including conflicts;
+    duplicates are disclosed separately and are not members of the candidate set.
+    """
+    candidates = counts["examined"] - counts["duplicate_record"] - counts["duplicate_claim"]
+    excluded = sum(
+        value for key, value in counts.items()
+        if key not in {"examined", "evaluated", "pending_maturity", "duplicate_record", "duplicate_claim"}
+    )
+    counted = counts["evaluated"]
+    claim_pending = counts["pending_maturity"]
+    claims = {
+        "candidates": candidates, "counted": counted, "pending_maturity": claim_pending,
+        "excluded": excluded, "balanced": counted + claim_pending + excluded == candidates,
+    }
+    runs = {
+        "records_examined": records_examined, "evaluated": evaluated, "pending": pending,
+        "skipped": skipped, "duplicate": duplicate, "other_vintage": other_vintage,
+        "balanced": evaluated + pending + skipped + duplicate + other_vintage == records_examined,
+    }
+    return claims, runs
+
+
 async def evaluate_confidence_calibration(
     *,
     horizon_bars: int = 20,
@@ -569,7 +599,9 @@ async def evaluate_confidence_calibration(
         "malformed_result": 0,
         "missing_or_conflicting_decisions": 0,
         "no_directional_action": 0,
+        "unknown_action": 0,
         "missing_or_invalid_strength": 0,
+        "invalid_composite_score": 0,
         "missing_record_date": 0,
         "missing_or_unusable_price_history": 0,
     }
@@ -579,7 +611,9 @@ async def evaluate_confidence_calibration(
         "evaluated": 0,
         "pending_maturity": 0,
         "no_directional_action": 0,
+        "unknown_action": 0,
         "missing_or_invalid_strength": 0,
+        "invalid_composite_score": 0,
         "missing_record_date": 0,
         "duplicate_record": 0,
         "duplicate_claim": 0,
@@ -622,12 +656,19 @@ async def evaluate_confidence_calibration(
 
         claims = directional_claims(result)
         entries = dict(decision_entries(result))
+        invalid_scores = {symbol for symbol, entry in entries.items() if invalid_composite_score(entry)}
+        claims = {symbol: claim for symbol, claim in claims.items() if symbol not in invalid_scores}
         conflicts = conflicting_decision_symbols(result)
         claim_counts["examined"] += len(entries) + len(conflicts)
         claim_counts["conflicting_decision"] += len(conflicts)
         for symbol, entry in entries.items():
-            if not claim_direction(entry.get("action")):
+            kind = claim_action_kind(entry.get("action"))
+            if symbol in invalid_scores:
+                claim_counts["invalid_composite_score"] += 1
+            elif kind == "neutral":
                 claim_counts["no_directional_action"] += 1
+            elif kind == "unknown":
+                claim_counts["unknown_action"] += 1
             elif symbol not in claims:
                 claim_counts["missing_or_invalid_strength"] += 1
         run_date = (record.created_at or "")[:10]
@@ -635,8 +676,12 @@ async def evaluate_confidence_calibration(
             runs_skipped += 1
             if not entries:
                 skip_reasons["missing_or_conflicting_decisions"] += 1
+            elif invalid_scores:
+                skip_reasons["invalid_composite_score"] += 1
             elif any(claim_direction(entry.get("action")) for entry in entries.values()):
                 skip_reasons["missing_or_invalid_strength"] += 1
+            elif any(claim_action_kind(entry.get("action")) == "unknown" for entry in entries.values()):
+                skip_reasons["unknown_action"] += 1
             else:
                 skip_reasons["no_directional_action"] += 1
             continue
@@ -669,7 +714,7 @@ async def evaluate_confidence_calibration(
                     decision_formula_version(result),
                     symbol,
                     run_date,
-                    str(entries[symbol].get("action") or "").lower(),
+                    str(entries[symbol].get("action") or "").strip().lower(),
                     confidence,
                 )
                 if claim_key in seen_claims:
@@ -717,6 +762,9 @@ async def evaluate_confidence_calibration(
             runs_skipped += 1
             skip_reasons["missing_or_unusable_price_history"] += 1
 
+    reconciliation, runs_reconciliation = _calibration_reconciliation(
+        claim_counts, len(records), runs_evaluated, runs_pending, runs_skipped, runs_duplicate,
+    )
     payload: dict[str, Any] = {
         "method": "brier_reliability",
         "horizon_bars": horizon_bars,
@@ -727,6 +775,8 @@ async def evaluate_confidence_calibration(
         "runs_skipped_reasons": skip_reasons,
         "runs_duplicate": runs_duplicate,
         "claim_counts": claim_counts,
+        "reconciliation": reconciliation,
+        "runs_reconciliation": runs_reconciliation,
         "caveat": CALIBRATION_CAVEAT,
     }
     if not pairs:
@@ -800,8 +850,8 @@ async def evaluate_calibration_groups(
             **result,
             "exclusion_notes": {
                 "runs_skipped": (
-                    "Malformed or conflicting decisions, no directional claim with valid "
-                    "strength, missing record date, unavailable or invalid price history."
+                    "Malformed or conflicting decisions, invalid composite score, neutral or unknown action, "
+                    "no directional claim with valid strength, missing record date, unavailable or invalid price history."
                 ),
                 "runs_pending_maturity": (
                     "No claim in the record could be evaluated yet and at least one "

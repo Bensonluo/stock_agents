@@ -29,26 +29,30 @@ RELIABILITY_BINS = 5
 _BIN_EDGE_EPSILON = 1e-9
 
 
+def claim_action_kind(action: Any) -> str:
+    """Classify only supported action keys; unknown text is never a direction."""
+    normalized = action.strip().lower() if isinstance(action, str) else ""
+    if normalized in {"strong_buy", "moderate_buy", "buy", "add"}:
+        return "buy"
+    if normalized in {"strong_sell", "moderate_sell", "sell", "reduce"}:
+        return "sell"
+    if normalized == "hold":
+        return "neutral"
+    return "unknown"
+
+
 def claim_direction(action: Any) -> str | None:
-    """Normalize the action vocabulary shared by historical replays."""
-    action = str(action or "").lower()
-    if "buy" in action:
-        return "buy"
-    if "sell" in action:
-        return "sell"
-    if "add" in action:
-        return "buy"
-    if "reduce" in action:
-        return "sell"
-    return None
+    """Normalize supported directional action keys for historical replays."""
+    kind = claim_action_kind(action)
+    return kind if kind in {"buy", "sell"} else None
 
 
 def directional_claims(result: dict[str, Any]) -> dict[str, tuple[str, float]]:
     """Extract ``{symbol: (direction, confidence)}`` from a stored result.
 
-    Only directional actions claim anything: ``buy``-ish actions (and
+    Only supported directional actions claim anything: buy actions (and
     ``add`` — the mid-strength accumulate band) claim the price rises,
-    ``sell``-ish (and ``reduce``) claim it falls, ``hold`` asserts no
+    sell actions (and ``reduce``) claim it falls, ``hold`` asserts no
     direction and is not calibratable. Confidences outside [0, 1] or
     non-numeric ones are skipped — the same honest-refusal semantics as
     score extraction.

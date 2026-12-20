@@ -97,6 +97,16 @@ def _capture_walk_forward(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 class TestTheRulesAsARequestStatesThem:
+    def test_response_states_benchmark_calendar_coverage_and_source(self, walkforward_rules_client):
+        body = _post(walkforward_rules_client)
+        assert body["oos_benchmark_calendar"]["basis"] == "panel_dates"
+        assert body["oos_benchmark_coverage"]["test_days"] == len(body["oos_equity"])
+        source = body["input_snapshot"]["benchmark_source"]
+        assert set(source) == {"symbol", "provider", "version", "fetched_at", "missing_reasons"}
+        assert body["oos_benchmark_status"] in {
+            "available", "not_provided", "incomplete_prices", "no_test_periods"
+        }
+
     def test_a_request_that_names_no_rule_gets_the_run_it_had(self, walkforward_rules_client):
         body = _post(walkforward_rules_client)
 
@@ -126,13 +136,12 @@ class TestTheRulesAsARequestStatesThem:
     def test_a_deadband_that_moves_the_book_changes_the_stitched_path(
         self, walkforward_rules_client
     ):
-        # The band the paper desk holds a book to. It moved the out-of-sample
-        # return of 66 of the 180 bars when this was written, and the folds
-        # picked the same candidates under it.
+        # With each fold starting from cash, this synthetic panel needs a
+        # 2% band to keep a weight unchanged at the next rebalance.
         unruled = _post(walkforward_rules_client, candidates=SEVERAL_NAMES)
-        body = _post(walkforward_rules_client, candidates=SEVERAL_NAMES, turnover_deadband=0.005)
+        body = _post(walkforward_rules_client, candidates=SEVERAL_NAMES, turnover_deadband=0.02)
 
-        assert body["rules"]["turnover_deadband"] == 0.005
+        assert body["rules"]["turnover_deadband"] == 0.02
         assert len(body["folds"]) == len(unruled["folds"])
         assert _oos_returns(body) != _oos_returns(unruled)
 

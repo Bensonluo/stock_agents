@@ -21,16 +21,15 @@ from app.backtest.metrics import compute_metrics
 from app.quant.backtest.engine import (
     PortfolioBacktestConfig,
     PortfolioBacktestResult,
-    backtest_multi_strategy,
-    backtest_strategy,
     run_portfolio_backtest,
 )
 from app.quant.backtest.pbo import probability_of_backtest_overfitting
+from app.quant.backtest.walkforward_benchmark import benchmark_test_returns
 from app.quant.backtest.wfe import walk_forward_efficiency
 from app.quant.data.panel import MarketPanel, RebalanceFreq
 from app.quant.factors.library import DEFAULT_REGISTRY
 from app.quant.strategies.allocator import MultiStrategyAllocator, run_multi_strategy_schedule
-from app.quant.strategies.base import Strategy, generate_weight_schedule
+from app.quant.strategies.base import Strategy, cash_reason_kind, generate_weight_schedule
 from app.quant.strategies.cross_sectional import CrossSectionalFactorStrategy
 
 CandidateFactory = Callable[[], Strategy | MultiStrategyAllocator]
@@ -89,6 +88,7 @@ class PurgedWalkForwardResult:
     # The benchmark's path over the stitched out-of-sample bars, started at the
     # initial cash; None when the panel carries no benchmark.
     oos_benchmark_equity: pd.Series | None = None
+    oos_benchmark_coverage: dict[str, Any] | None = None
     # The median fold ratio of out-of-sample to in-sample return, per bar; None when
     # no fold states one.
     walk_forward_efficiency: dict[str, float | int] | None = None
@@ -133,11 +133,43 @@ def _eval_candidate(
     factory: CandidateFactory,
     rebalance_freq: RebalanceFreq,
     bt_cfg: PortfolioBacktestConfig,
+    *,
+    test_start: int,
+    audit: dict[str, Any] | None = None,
 ) -> PortfolioBacktestResult:
+    """Evaluate the selected strategy from cash, warming signals with prior data.
+
+    Selection is known at the end of training. Form an initial target at the
+    close immediately before the test window, then execute it on the first
+    test open. Prior bars supply causal indicators and execution-cost inputs,
+    but cannot create hypothetical holdings before the winner was selected.
+    """
+    if test_start < 1 or test_start >= panel.n_bars:
+        raise ValueError("test_start must have a preceding observation")
     obj = factory()
+    previous = panel.dates[test_start - 1]
+    scheduled = panel.rebalance_dates(rebalance_freq)
+    dates = pd.DatetimeIndex([previous]).append(
+        scheduled[(scheduled >= panel.dates[test_start]) & (scheduled < panel.dates[-1])]
+    )
+    rows: list[dict[str, Any]] = []
     if isinstance(obj, MultiStrategyAllocator):
-        return backtest_multi_strategy(panel, obj, rebalance_freq=rebalance_freq, config=bt_cfg)
-    return backtest_strategy(panel, obj, rebalance_freq=rebalance_freq, config=bt_cfg)
+        audited = replace(obj, strategies=[_TestAuditedStrategy(s, rows) for s in obj.strategies])
+        schedule = run_multi_strategy_schedule(
+            audited, panel, rebalance_freq=rebalance_freq, rebalance_dates=dates
+        ).combined_weights
+    else:
+        schedule = generate_weight_schedule(
+            _TestAuditedStrategy(obj, rows), panel, rebalance_freq=rebalance_freq,
+            rebalance_dates=dates,
+        )
+    name = "multi_strategy" if isinstance(obj, MultiStrategyAllocator) else obj.name
+    result = run_portfolio_backtest(
+        panel, schedule, config=bt_cfg, strategy_name=name, execution_assumptions="causal_open"
+    )
+    if audit is not None:
+        audit.update(_test_cash_reading(panel, schedule, rows, result.blocked_orders))
+    return result
 
 
 def _finite_or_none(value: Any) -> float | None:
@@ -145,6 +177,98 @@ def _finite_or_none(value: Any) -> float | None:
     if isinstance(value, int | float) and np.isfinite(value):
         return float(value)
     return None
+
+
+class _TestAuditedStrategy:
+    """Record the signals already used to construct the test schedule."""
+
+    def __init__(self, strategy: Strategy, rows: list[dict[str, Any]]) -> None:
+        self._strategy = strategy
+        self._rows = rows
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._strategy, name)
+
+    def generate_weights(self, panel: MarketPanel, *, current_weights: pd.Series | None = None):
+        signal = self._strategy.generate_weights(panel, current_weights=current_weights)
+        gross = float(signal.target_weights.fillna(0.0).abs().sum())
+        reason = signal.metadata.get("reason")
+        missing = []
+        if isinstance(self._strategy, CrossSectionalFactorStrategy) and reason is None:
+            active = set(signal.metadata.get("active_factors", []))
+            missing = [name for name in self._strategy.factor_names if name not in active]
+        self._rows.append({
+            "date": panel.dates[-1].strftime("%Y-%m-%d"),
+            "sleeve": self._strategy.name,
+            "target_gross": gross,
+            "kind": cash_reason_kind(reason) if gross <= 1e-9 else "invested",
+            "reason": str(reason) if reason is not None else None,
+            "missing_factors": missing,
+        })
+        return signal
+
+
+def _test_cash_reading(
+    panel: MarketPanel, schedule: pd.DataFrame, rows: list[dict[str, Any]],
+    blocked: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Summarize sleeve signals and execution blocks without mutating engine records.
+
+    A nonzero target with a non-finite or non-positive next-bar open implies
+    ``missing_open`` even when the engine sizes the target to zero and records
+    no order. An engine ``suspended`` record for that symbol and date is
+    relabelled in the copied list rather than counted twice.
+    """
+    kinds = ("missing_data", "active_cash", "untradable", "unknown")
+    cash_dates = {
+        dt.strftime("%Y-%m-%d")
+        for dt, target in schedule.iterrows() if float(target.abs().sum()) <= 1e-9
+    }
+    counts = {kind: sum(row["kind"] == kind for row in rows) for kind in kinds}
+    first = {}
+    for kind in kinds:
+        row = next((row for row in rows if row["kind"] == kind), None)
+        first[f"first_{kind}"] = (
+            {key: row[key] for key in ("date", "sleeve", "reason")} if row else None
+        )
+    orders = [dict(order) for order in blocked]
+    recorded = {(str(order["date"]), str(order["symbol"])): order for order in orders}
+    for date, target in schedule.iterrows():
+        position = panel.dates.get_loc(date) + 1
+        if position >= panel.n_bars:
+            continue
+        execution_date = panel.dates[position].strftime("%Y-%m-%d")
+        opens = panel.open.iloc[position]
+        for symbol, weight in target.items():
+            price = opens[symbol]
+            key = (execution_date, str(symbol))
+            if abs(float(weight)) > 1e-9 and not (np.isfinite(price) and price > 0):
+                existing = recorded.get(key)
+                if existing is None:
+                    order = {"date": execution_date, "symbol": str(symbol), "reason": "missing_open"}
+                    orders.append(order)
+                    recorded[key] = order
+                elif existing["reason"] == "suspended":
+                    existing["reason"] = "missing_open"
+    orders.sort(key=lambda order: str(order["date"]))
+    by_reason: dict[str, int] = {}
+    for order in orders:
+        reason = str(order["reason"])
+        by_reason[reason] = by_reason.get(reason, 0) + 1
+    return {
+        "rebalances": len(schedule),
+        "book_cash_rebalances": len(cash_dates),
+        "counts": counts,
+        **first,
+        "blocked_orders": {
+            "count": len(orders),
+            "by_reason": by_reason,
+            "first": ({key: str(orders[0][key]) for key in ("date", "symbol", "reason")}
+                      if orders else None),
+        },
+        "rows": rows[:40],
+        "rows_omitted": max(0, len(rows) - 40),
+    }
 
 
 class _AuditedStrategy:
@@ -285,7 +409,11 @@ def _train_candidate(
     schedule = schedule.loc[(schedule.index >= panel.dates[start]) &
                             (schedule.index <= panel.dates[end - 1])]
     train = panel.slice_range(panel.dates[start], panel.dates[end - 1])
-    result = run_portfolio_backtest(train, schedule, config=config, strategy_name=obj.name if not isinstance(obj, MultiStrategyAllocator) else "multi_strategy")
+    result = run_portfolio_backtest(
+        train, schedule, config=config,
+        strategy_name=obj.name if not isinstance(obj, MultiStrategyAllocator) else "multi_strategy",
+        execution_assumptions="causal_open",
+    )
     return result, detail
 
 
@@ -382,6 +510,7 @@ def run_purged_walk_forward(
                 "test_bars": sp.test_end - sp.test_start,
                 "candidate_train_sharpes": fold_train_sharpes,
                 "candidate_eligibility": eligibility,
+                "test_cash": None,
                 "status": (
                     "no_rankable_candidate"
                     if any(info["status"] == "eligible" for info in eligibility.values())
@@ -401,8 +530,12 @@ def run_purged_walk_forward(
         # The winner always runs; the others only when the overfitting reading is asked for.
         oos_names = ([name for name in sorted_names if eligibility[name]["status"] == "eligible"]
                      if estimate_pbo else [best_name])
+        test_cash: dict[str, Any] = {}
         for name in oos_names:
-            full = _eval_candidate(eval_panel, candidates[name], wf_cfg.rebalance_freq, bt_cfg)
+            full = _eval_candidate(
+                eval_panel, candidates[name], wf_cfg.rebalance_freq, bt_cfg,
+                test_start=sp.test_start, audit=test_cash if name == best_name else None,
+            )
             oos_slices[name] = full.daily_returns.iloc[sp.test_start : sp.test_end]
             fold_curve = bt_cfg.initial_cash * (1.0 + oos_slices[name]).cumprod()
             fold_equity = pd.concat([
@@ -443,6 +576,7 @@ def run_purged_walk_forward(
                 "test_bars": sp.test_end - sp.test_start,
                 "candidate_train_sharpes": fold_train_sharpes,
                 "candidate_eligibility": eligibility,
+                "test_cash": test_cash,
                 "status": "ok",
             }
         )
@@ -453,14 +587,15 @@ def run_purged_walk_forward(
     oos_equity.name = "oos_equity"
 
     bm_oos: pd.Series | None = None
-    if panel.benchmark_close is not None:
-        # Calculate each return on the full trading calendar before selecting
-        # test dates. Returns across embargo gaps must not enter the benchmark.
-        benchmark = panel.benchmark_close.reindex(dates)
-        valid = benchmark.where(np.isfinite(benchmark) & (benchmark > 0))
-        benchmark_returns = valid.div(valid.shift(1)).sub(1).reindex(oos_returns.index)
-        if len(benchmark_returns) and benchmark_returns.notna().all():
-            bm_oos = bt_cfg.initial_cash * (1.0 + benchmark_returns).cumprod()
+    benchmark_returns, benchmark_coverage = benchmark_test_returns(
+        panel.benchmark_unaligned_close if panel.benchmark_unaligned_close is not None
+        else panel.benchmark_close,
+        panel.market, dates, oos_returns.index, folds_out,
+        unaligned=panel.benchmark_unaligned_close is not None,
+    )
+    if (panel.benchmark_close is not None and len(benchmark_returns)
+            and not benchmark_coverage["missing"] and not benchmark_coverage["missing_omitted"]):
+        bm_oos = bt_cfg.initial_cash * (1.0 + benchmark_returns).cumprod()
 
     # compute_metrics reads returns between equity points. Supply the common
     # initial capital immediately before the first scored day so that both
@@ -505,6 +640,7 @@ def run_purged_walk_forward(
         folds=folds_out,
         oos_equity=oos_equity,
         oos_benchmark_equity=bm_oos,
+        oos_benchmark_coverage=benchmark_coverage,
         oos_returns=oos_returns,
         oos_metrics=oos_metrics,
         trial_sharpes=trial_sharpes,

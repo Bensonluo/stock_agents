@@ -42,6 +42,18 @@ def test_several_symbols_read_the_average_score_through_the_same_rule() -> None:
     assert low["overall_rating"] == recommendation_for_score(55.0) == "hold"
 
 
+def test_empty_fundamentals_do_not_create_hold_recommendations() -> None:
+    section = ReportService.build_sections({
+        "symbols": ["A"], "fundamental_analysis": {"A": {}},
+    })["fundamental_analysis"]
+    assert section["by_symbol"]["A"]["recommendation"] is None
+    assert section["overall_rating"] == "insufficient_data"
+    legacy = ReportService.build_sections({
+        "symbols": ["A"], "fundamental_analysis": {"A": {"overall_score": 50}},
+    })["fundamental_analysis"]
+    assert legacy["by_symbol"]["A"]["recommendation"] == "hold"
+
+
 def test_the_engine_rule_states_its_bands() -> None:
     assert [
         recommendation_for_score(score) for score in (80, 65, 50, 35, 10, None)

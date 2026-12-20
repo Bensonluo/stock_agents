@@ -42,6 +42,23 @@ class Strategy(Protocol):
     ) -> StrategySignal: ...
 
 
+CASH_REASON_KINDS = {
+    "insufficient_history": "missing_data",
+    "missing_fundamentals": "missing_data",
+    "no_valid_scores": "missing_data",
+    "insufficient_return_history": "missing_data",
+    "missing_factor_data": "missing_data",
+    "no_tradable_assets": "untradable",
+    "no_oversold_uptrend_pullbacks": "active_cash",
+    "negative_absolute_momentum": "active_cash",
+}
+
+
+def cash_reason_kind(reason: str | None) -> str:
+    """Classify a stated cash reason without assuming unknown reasons are choices."""
+    return CASH_REASON_KINDS.get(reason, "unknown")
+
+
 def zero_signal(
     strategy_name: str,
     panel: MarketPanel,

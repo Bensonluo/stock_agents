@@ -54,6 +54,9 @@ class PaperMandate:
     max_sector_weight: float | None = 0.40
     max_drawdown_kill_switch: float = 0.20
     turnover_deadband: float = 0.005
+    impact_coeff: float = 0.0
+    min_trade_notional: float = 500.0
+    cash_buffer_pct: float = 0.01
     fit_target_to_capital: bool = True
     selection_buffer: float = 0.0
 
@@ -64,6 +67,10 @@ class PaperMandate:
             raise ValueError("A mandate needs at least one strategy sleeve")
         if (self.soft_drawdown is None) != (self.hard_drawdown is None):
             raise ValueError("soft_drawdown and hard_drawdown must be set together")
+        if self.impact_coeff < 0 or self.min_trade_notional < 0:
+            raise ValueError("Impact coefficient and minimum trade amount must be non-negative")
+        if not 0 <= self.cash_buffer_pct < 1:
+            raise ValueError("Cash buffer must be in [0, 1)")
         if not (0.0 <= self.selection_buffer <= 1.0):
             raise ValueError(
                 f"selection_buffer must be within 0 and 1, got {self.selection_buffer}"

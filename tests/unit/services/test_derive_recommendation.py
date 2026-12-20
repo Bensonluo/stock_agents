@@ -16,12 +16,64 @@ confident directional call. Those runs now withhold direction entirely.
 
 from __future__ import annotations
 
+import pytest
+
 from app.services.report_service import derive_recommendation
 
 _FULL_FUND = {"overall_score": 60.0, "recommendation": "buy"}
 _FULL_TECH = {"signals": {"trend": "bullish"}, "sentiment": {"score": 20.0}}
 _FULL_SENT = {"score": 0.0, "article_count": 5}
 _FULL_RISK = {"risk_level": "medium"}
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), True, False, 1e308, -1e308])
+def test_invalid_numeric_inputs_never_become_evidence(invalid) -> None:
+    technical = derive_recommendation("T", {}, {"sentiment": {"score": invalid}}, {}, {})
+    assert technical["composite_score"] is None
+    assert technical["action"] == "hold"
+    valid_tech = {"sentiment": {"score": 0}}
+    base = derive_recommendation("T", {}, valid_tech, {}, {})
+    assert derive_recommendation("T", {"overall_score": invalid}, valid_tech, {}, {}) == base
+    assert derive_recommendation("T", {}, valid_tech,
+                                 {"score": invalid, "article_count": 1}, {}) == base
+    assert derive_recommendation("T", {}, valid_tech, {},
+                                 {"risk_level": "low", "risk_score": invalid}) == base
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), True, False, -1, 1e308])
+def test_invalid_weight_falls_back_to_the_corresponding_default(invalid) -> None:
+    base = derive_recommendation("T", _FULL_FUND, _FULL_TECH, _FULL_SENT, _FULL_RISK)
+    actual = derive_recommendation("T", _FULL_FUND, _FULL_TECH, _FULL_SENT, _FULL_RISK,
+                                   dimension_weights={"technical": invalid})
+    assert actual == base
+
+
+def test_zero_directional_weights_do_not_turn_risk_into_a_signal() -> None:
+    result = derive_recommendation(
+        "T", _FULL_FUND, _FULL_TECH, _FULL_SENT, {"risk_level": "low"},
+        dimension_weights={"fundamental": 0, "technical": 0, "sentiment": 0},
+    )
+    assert result["action"] == "hold"
+    assert result["confidence"] == 0
+    assert result["composite_score"] is None
+
+
+def test_zero_score_and_one_zero_weight_remain_valid() -> None:
+    result = derive_recommendation(
+        "T", {"overall_score": 0}, {"sentiment": {"score": 0}}, {}, {},
+        dimension_weights={"fundamental": 0},
+    )
+    assert result["composite_score"] == 50
+    assert result["action"] == "hold"
+
+
+def test_finite_out_of_range_scores_are_missing_but_boundaries_are_valid() -> None:
+    for bad in (-101, 101):
+        result = derive_recommendation("T", {}, {"sentiment": {"score": bad}}, {}, {})
+        assert result["composite_score"] is None
+    for value, expected in ((-100, "sell"), (100, "buy")):
+        result = derive_recommendation("T", {}, {"sentiment": {"score": value}}, {}, {})
+        assert result["action"] == expected
 
 
 def test_full_data_composite_is_bit_identical() -> None:
@@ -258,6 +310,18 @@ def test_zero_evidence_reasoning_is_unchanged_by_the_gate() -> None:
 
     assert result["action"] == "hold"
     assert result["reasoning"] == "没有任何维度有数据可评;以零置信度持有"
+
+
+def test_unknown_risk_is_not_used_as_a_neutral_modifier() -> None:
+    technical = {"signals": {"trend": "bullish"}, "sentiment": {"score": 0}}
+    baseline = derive_recommendation("T", {}, technical, {}, {})
+    unknown = derive_recommendation("T", {}, technical, {}, {"risk_level": "unknown"})
+    malformed = derive_recommendation("T", {}, technical, {}, {"risk_level": "unrecognized"})
+    assert unknown == baseline
+    assert malformed == baseline
+    medium = derive_recommendation("T", {}, technical, {}, {"risk_level": "medium", "risk_score": 0})
+    assert medium["composite_score"] == 50
+    assert medium != baseline
 
 
 def test_stale_but_present_technical_is_not_gated() -> None:

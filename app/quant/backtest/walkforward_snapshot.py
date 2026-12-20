@@ -14,6 +14,63 @@ import pandas as pd
 from app.quant.data.panel import MarketPanel
 
 MAX_COVERAGE_SYMBOLS = 1000
+MAX_COVERAGE_EVENTS = 5000
+
+
+def field_coverage(panel: MarketPanel) -> dict:
+    """Record bounded invalid cells on the loaded, aligned panel only.
+
+    Coverage describes usability, not why a value is unavailable. For amount
+    and volume zero is valid; for prices and market caps it is not. Fundamental
+    values may be negative or zero. Unprovided optional fields remain absent.
+    """
+    specs = [(name, getattr(panel, name), "positive") for name in ("open", "high", "low", "close")]
+    specs += [("volume", panel.volume, "nonnegative")]
+    specs += [("amount", panel.amount, "nonnegative"), ("market_caps", panel.market_caps, "positive")]
+    specs += [("benchmark_close", panel.benchmark_close.to_frame("benchmark") if panel.benchmark_close is not None else None, "positive")]
+    specs += [("fundamentals:" + name, frame, "finite") for name, frame in sorted(panel.fundamentals.items())]
+    fields = []
+    events = []
+    total = 0
+    for name, frame, rule in specs:
+        if frame is None:
+            fields.append({"field": name, "status": "not_provided", "invalid_cells": None})
+            continue
+        values = frame.to_numpy(dtype=float)
+        finite = np.isfinite(values)
+        invalid = ~finite
+        if rule == "positive":
+            invalid = invalid | (finite & (values <= 0))
+        elif rule == "nonnegative":
+            invalid = invalid | (finite & (values < 0))
+        count = int(invalid.sum())
+        total += count
+        fields.append({"field": name, "status": "available", "rule": rule, "invalid_cells": count})
+        remaining = MAX_COVERAGE_EVENTS - len(events)
+        if remaining > 0 and count:
+            for row in range(panel.n_bars):
+                for col in np.flatnonzero(invalid[row])[:remaining]:
+                    events.append({
+                        "field": name,
+                        "date": panel.dates[row].strftime("%Y-%m-%d"),
+                        "symbol": str(frame.columns[col]),
+                        "reason": "nonfinite" if not finite[row, col] else "outside_rule",
+                    })
+                    remaining -= 1
+                if remaining == 0:
+                    break
+    return {
+        "denominator": "aligned_panel_dates_and_loaded_symbols",
+        "panel_dates": panel.n_bars,
+        "symbols": panel.n_symbols,
+        "fields": fields,
+        "invalid_cells": total,
+        "events_returned": len(events),
+        "events_omitted": total - len(events),
+        "event_order": "field_then_date_then_panel_symbol_order",
+        "events": events,
+        "caveat": "Aligned dates are the union of loaded histories, not an exchange calendar; invalid cells do not identify suspensions or listing dates. Finite values do not prove point-in-time correctness.",
+    }
 
 
 def close_coverage(panel: MarketPanel) -> dict:
@@ -65,8 +122,10 @@ def close_coverage(panel: MarketPanel) -> dict:
     }
 
 
-def panel_fingerprint(panel: MarketPanel) -> str:
-    """Fingerprint all aligned market, benchmark, fundamental, and sector inputs."""
+def panel_fingerprint(panel: MarketPanel, version: str = "v2") -> str:
+    """Fingerprint the loaded inputs, retaining the legacy v1 definition."""
+    if version not in ("v1", "v2"):
+        raise ValueError("fingerprint_version_unsupported")
     digest = hashlib.sha256()
 
     def put(payload: bytes) -> None:
@@ -83,7 +142,7 @@ def panel_fingerprint(panel: MarketPanel) -> str:
         array[np.isnan(array)] = np.nan
         put(array.tobytes())
 
-    put(b"stock-agents-walkforward-panel-v1")
+    put(f"stock-agents-walkforward-panel-{version}".encode())
     for value in (
         panel.market,
         json.dumps(list(panel.symbols), ensure_ascii=False, separators=(",", ":")),
@@ -94,6 +153,10 @@ def panel_fingerprint(panel: MarketPanel) -> str:
     for name in ("open", "high", "low", "close", "volume", "amount", "market_caps"):
         matrix(name, getattr(panel, name))
     matrix("benchmark_close", panel.benchmark_close)
+    if version == "v2":
+        series = panel.benchmark_unaligned_close
+        put(json.dumps([d.isoformat() for d in series.index] if series is not None else None).encode())
+        matrix("benchmark_unaligned_close", series)
     for name, values in sorted(panel.fundamentals.items()):
         matrix("fundamentals:" + name, values)
     return digest.hexdigest()

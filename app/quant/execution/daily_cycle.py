@@ -21,7 +21,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import numpy as np
@@ -104,6 +104,23 @@ def _rebalance_trigger(
     A due scheduled rebalance also settles a mandate saved the same day, so the
     account is not traded twice on consecutive days.
     """
+    # A new binding cannot trade an opening that preceded its confirmation.
+    with ledger._connect() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quant_paper_bindings'"
+        ).fetchone()
+        row = conn.execute(
+            "SELECT payload_json FROM quant_paper_bindings WHERE account_id=?", (account_id,)
+        ).fetchone() if exists else None
+    if row is not None:
+        import json
+        from zoneinfo import ZoneInfo
+
+        bound = json.loads(row["payload_json"])["binding"]
+        created = datetime.fromisoformat(bound["created_at"])
+        market_zone = ZoneInfo("Asia/Shanghai" if panel.market == "cn" else "America/New_York")
+        if panel.dates[-1].date() <= created.astimezone(market_zone).date():
+            return None
     if is_execution_day(panel, mandate.rebalance_freq):
         return TRIGGER_SCHEDULE
     if ledger.needs_build(account_id):
@@ -228,10 +245,17 @@ def _valuation_inputs(
     return close_prices, exec_prices, missing, stale, fresh
 
 
-def _build_oms(ledger: QuantLedger, mandate: PaperMandate) -> PaperOMS:
+def _build_oms(ledger: QuantLedger, mandate: PaperMandate, market: str) -> PaperOMS:
     """Paper OMS whose pre-trade gate and target rules mirror the mandate's."""
+    from app.backtest.costs import CN_STOCK, US_STOCK
+    from app.quant.execution.broker import PaperBroker
+
     return PaperOMS(
         ledger=ledger,
+        broker=PaperBroker(
+            cost_model=CN_STOCK if market == "cn" else US_STOCK,
+            impact_coeff=mandate.impact_coeff,
+        ),
         risk_gate=PreTradeRiskGate(
             PreTradeRiskLimits(
                 max_single_order_pct=max(mandate.max_single_weight, 0.25),
@@ -242,6 +266,8 @@ def _build_oms(ledger: QuantLedger, mandate: PaperMandate) -> PaperOMS:
         ),
         rebalance_config=RebalanceConfig(
             turnover_deadband=mandate.turnover_deadband,
+            min_trade_notional=mandate.min_trade_notional,
+            cash_buffer_pct=mandate.cash_buffer_pct,
             fit_target_to_capital=mandate.fit_target_to_capital,
             fit_max_weight=mandate.max_single_weight,
         ),
@@ -322,20 +348,75 @@ async def _apply_rebalance(
     scale = _drawdown_scale(drawdown, mandate)
     scaled = {sym: float(weight) * scale for sym, weight in targets.items()}
 
-    oms = _build_oms(ledger, mandate)
+    oms = _build_oms(ledger, mandate, account.market)
+    from app.quant.execution.trace import binding_for, execution_snapshot
+
+    execution_prices = dict(exec_prices)
+    blocked_reasons = {}
+    up = panel.limit_up_mask(last_bar=True).iloc[-1]
+    down = panel.limit_down_mask(last_bar=True).iloc[-1]
+    previous_close = panel.close.iloc[:-1].ffill().iloc[-1]
+    for symbol in set(scaled) | set(account.positions):
+        if symbol not in panel.symbols:
+            continue
+        px = exec_prices.get(symbol)
+        volume = panel.volume.iloc[-1][symbol]
+        held = account.positions.get(symbol)
+        held_shares = held.shares if held else 0
+        target_value = scaled.get(symbol, 0.0) * pre_equity
+        current_value = held_shares * px if px else 0.0
+        direction = "buy" if target_value > current_value else "sell"
+        code = None
+        if not np.isfinite(volume) or volume <= 0:
+            code = "suspended"
+        elif px is None:
+            code = "no_open_price"
+        elif panel.market == "cn" and (
+            not np.isfinite(previous_close[symbol]) or previous_close[symbol] <= 0
+        ):
+            code = "missing_limit_reference"
+        elif direction == "buy" and bool(up[symbol]):
+            code = "price_limit_up"
+        elif direction == "sell" and bool(down[symbol]):
+            code = "price_limit_down"
+        if code:
+            execution_prices.pop(symbol, None)
+            blocked_reasons[symbol] = {"code": code, "detail": f"{code} on {as_of}"}
+
+    binding = binding_for(ledger, account_id)
+    fingerprint = signal_panel.content_hash()
     outcome = await asyncio.to_thread(
         oms.rebalance_to_weights,
         account_id,
         scaled,
-        exec_prices,
+        execution_prices,
         rebalance_id=rebalance_id,
         as_of=as_of,
         sectors=dict(panel.sectors) or None,
         adv_notional=adv_notional,
         daily_vols=daily_vols,
+        trace_payload={
+            "account_id": account_id, "cycle_date": as_of, "kind": "automatic",
+            "data_cutoff": signal_panel.dates[-1].strftime("%Y-%m-%d"),
+            "signal_cutoff_at": None, "input_fingerprint": fingerprint,
+            "binding_id": binding.get("id") if binding else None,
+            "plan_version": binding.get("plan_version") if binding else None,
+            "time_precision": "date_only",
+        },
     )
     blocked = sorted(s for s in set(account.positions) | set(scaled) if s not in exec_prices)
+    final_account = ledger.get_account(account_id)
+    trace = execution_snapshot(
+        account, scaled, execution_prices, oms._rules, outcome, final_account, "automatic",
+        blocked_reasons=blocked_reasons, allocation_prices=exec_prices, expected_targets=targets,
+    )
+    trace.update({
+        "data_cutoff": signal_panel.dates[-1].strftime("%Y-%m-%d"),
+        "signal_cutoff_at": None,
+        "input_fingerprint": fingerprint,
+    })
     return {
+        "_trace": trace,
         "fills": len(outcome.fills),
         "rejected": len(outcome.rejected),
         "rejected_orders": [
@@ -416,6 +497,7 @@ async def _run_account(
     marks_fetcher: MarksFetcher | None,
     actions_fetcher: CorporateActionsFetcher | None,
     today: str,
+    paused: bool = False,
 ) -> dict[str, Any]:
     """Mark one account and trade it when its schedule or a freshly saved mandate says so."""
     as_of = panel.dates[-1].strftime("%Y-%m-%d")
@@ -461,7 +543,14 @@ async def _run_account(
     if actions_note is not None:
         report = {**report, "error": actions_note}
 
+    from app.quant.execution.trace import list_traces
+
     rebalance_id = auto_rebalance_id(as_of)
+    previous_runs = list_traces(ledger, account_id, as_of, as_of)
+    already_run = any(
+        item["kind"] == "automatic" and item.get("target") is not None
+        for item in previous_runs
+    )
     trigger = _rebalance_trigger(ledger, account_id, mandate, panel)
     due = trigger is not None
     report = {**report, "rebalance_due": due, "rebalance_trigger": trigger}
@@ -469,11 +558,13 @@ async def _run_account(
 
     if due:
         report = {**report, "rebalance_id": rebalance_id}
-        if account.kill_switch_active:
+        if paused:
+            report = {**report, "reason": "binding_paused"}
+        elif account.kill_switch_active:
             # An operator kill switch pauses automated trading; marking continues.
             # The saved mandate stays owed until the switch is released.
             report = {**report, "reason": "kill_switch_active"}
-        elif ledger.has_rebalance(account_id, rebalance_id):
+        elif already_run or ledger.has_rebalance(account_id, rebalance_id):
             report = {**report, "reason": "already_applied"}
         else:
             try:
@@ -537,14 +628,23 @@ async def _run_cycle(
             for aid in ledger.list_mandated_account_ids(enabled_only=False)
         }
 
+    from app.quant.execution.trace import binding_for, save_trace
+
     reports: dict[str, dict[str, Any]] = {}
+    saved_accounts: set[str] = set()
+    paused_accounts: set[str] = set()
     # Mandates that share a universe and period share one panel load.
     groups: dict[tuple[str | None, tuple[str, ...], str], list[str]] = {}
     for aid, mandate in mandates.items():
         if mandate is None:
             reports[aid] = _skip(aid, "no_mandate")
         elif not mandate.enabled:
-            reports[aid] = _skip(aid, "mandate_disabled")
+            binding = binding_for(ledger, aid)
+            if binding and binding.get("status") == "paused":
+                paused_accounts.add(aid)
+                groups.setdefault(mandate.panel_key, []).append(aid)
+            else:
+                reports[aid] = _skip(aid, "mandate_disabled")
         else:
             groups.setdefault(mandate.panel_key, []).append(aid)
 
@@ -577,7 +677,8 @@ async def _run_cycle(
                 continue
             try:
                 report = await _run_account(
-                    ledger, aid, mandate, panel, marks_fetcher, actions_fetcher, today
+                    ledger, aid, mandate, panel, marks_fetcher, actions_fetcher, today,
+                    paused=aid in paused_accounts,
                 )
             except Exception as exc:  # noqa: BLE001 - one account never stops the rest
                 logger.exception(f"[PaperCycle] account {aid!r} failed unexpectedly")
@@ -586,9 +687,55 @@ async def _run_cycle(
                     "unexpected_error",
                     error=_describe(exc),
                 )
+            execution = report.pop("_trace", {})
+            binding = binding_for(ledger, aid)
+            current = ledger.get_account(aid)
+            close_dates = _last_close_dates(panel)
+            marks = [
+                {"symbol": symbol, "price": position.last_price,
+                 "price_time": None, "price_date": close_dates.get(symbol),
+                 "time_precision": "date_only",
+                 "stale": close_dates.get(symbol) != report.get("as_of")}
+                for symbol, position in (current.positions.items() if current else [])
+            ]
+            status = ("paused" if aid in paused_accounts else
+                      "failed" if report["status"] == STATUS_FAILED else
+                      "skipped" if report["status"] == STATUS_SKIPPED else "completed")
+            save_trace(ledger, {
+                "account_id": aid, "cycle_date": report.get("as_of") or today,
+                "kind": "automatic", "status": status, "time_precision": "date_only",
+                "recorded_at": (ran_at.replace(tzinfo=UTC) if ran_at.tzinfo is None
+                                else ran_at.astimezone(UTC)).isoformat(),
+                "signal_cutoff_at": None, "data_cutoff": None, "input_fingerprint": None,
+                "binding_id": binding.get("id") if binding else None,
+                "plan_version": binding.get("plan_version") if binding else None,
+                "target": None, "constrained_target": None, "intended_orders": [],
+                "rejects": [], "fills": [], "close_marks": marks,
+                "manual_interventions": [],
+                "allowed_actions": ["valuation", "manual_rebalance", "kill_switch"] if status == "paused" else [],
+                **execution,
+            })
+            saved_accounts.add(aid)
             # Whatever came of the account, its report states the data it was built on.
             reports[aid] = with_data_meta(report, data_meta)
 
+    for aid, report in reports.items():
+        if aid in saved_accounts or ledger.get_account(aid) is None:
+            continue
+        binding = binding_for(ledger, aid)
+        save_trace(ledger, {
+            "account_id": aid, "cycle_date": report.get("as_of") or today, "kind": "automatic",
+            "status": "failed" if report["status"] == STATUS_FAILED else "skipped",
+            "reason": report.get("reason"), "error": report.get("error"),
+            "recorded_at": (ran_at.replace(tzinfo=UTC) if ran_at.tzinfo is None
+                            else ran_at.astimezone(UTC)).isoformat(),
+            "binding_id": binding.get("id") if binding else None,
+            "plan_version": binding.get("plan_version") if binding else None,
+            "signal_cutoff_at": None, "data_cutoff": None, "input_fingerprint": None,
+            "target": None, "constrained_target": None, "intended_orders": [],
+            "rejects": [], "fills": [], "close_marks": [], "manual_interventions": [],
+            "time_precision": "date_only",
+        })
     return _result(ran_at, [reports[aid] for aid in mandates])
 
 

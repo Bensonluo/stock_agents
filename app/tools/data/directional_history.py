@@ -1,54 +1,45 @@
-"""Conservative adapter from provider history to the direction replay contract.
-
-The normal provider chain does not prove adjustment basis or a complete exchange
-calendar. This adapter preserves those unknowns instead of inventing sessions.
-"""
+"""Read-only XNYS snapshot adapter for strict directional replay."""
 
 from __future__ import annotations
 
-from datetime import date
-from math import isfinite
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from app.tools.data.fetcher import fetch_historical
+from app.config import get_settings
+from app.tools.data.exchange_sessions import SUPPORTED_WINDOWS, exchange_sessions
+from app.tools.data.replay_contract import build_replay_series
+from app.tools.data.yahoo_us_snapshot import fetch_nyse_snapshot
+
+NYC = ZoneInfo("America/New_York")
 
 
-async def fetch_directional_history(symbol: str, period: str = "5y") -> dict[str, Any]:
-    """Expose validated close observations, without claiming they are tradable sessions."""
-    raw = await fetch_historical(symbol, period, include_metadata=True)
-    metadata = raw.get("history_metadata")
-    metadata = metadata if isinstance(metadata, dict) else {}
-    result: dict[str, Any] = {
-        "provider": metadata.get("provider", "unknown"),
-        "exchange": metadata.get("exchange", "unknown"),
-        "exchange_namespace": metadata.get("exchange_namespace", "unknown"),
-        "timezone": metadata.get("timezone", "unknown"),
-        "adjustment_request": metadata.get("adjustment_request", "unknown"),
-        "adjustment": "unknown",
-        "calendar_complete": False,
-        "calendar_start_at": None,
-        "sessions": [],
-        "prices": {},
-        "status": "unverified",
-    }
-    dates, closes = raw.get("dates"), raw.get("close")
-    if not isinstance(dates, list) or not isinstance(closes, list) or len(dates) != len(closes):
-        return result
-    prices: dict[str, float] = {}
-    for day, price in zip(dates, closes, strict=True):
-        if not isinstance(day, str):
-            return result
-        try:
-            parsed = date.fromisoformat(day)
-        except ValueError:
-            return result
-        if parsed.isoformat() != day or day in prices:
-            return result
-        if isinstance(price, int | float) and not isinstance(price, bool) and isfinite(price) and price > 0:
-            prices[day] = float(price)
-        else:
-            return result
-    if dates != sorted(dates):
-        return result
-    result["prices"] = prices
-    return result
+def replay_window_end(now: datetime) -> date:
+    """Last New York date whose session has closed at ``now``, inside the calendar's range."""
+    end = min(now.astimezone(NYC).date(), SUPPORTED_WINDOWS["XNYS"][1])
+    if end < SUPPORTED_WINDOWS["XNYS"][0]:
+        return end
+    schedule = exchange_sessions(end, end)
+    if schedule["sessions"] and datetime.fromisoformat(schedule["sessions"][-1]["close_at"]) > now:
+        end -= timedelta(days=1)
+    return end
+
+
+async def fetch_directional_history(symbol: str, *, start: str, end: str) -> dict[str, Any]:
+    """Obtain closed sessions only after source use has been confirmed."""
+    if not get_settings().directional_replay_source_use_confirmed:
+        return {"status": "source_use_not_confirmed"}
+    now = datetime.now(UTC)
+    try:
+        start_date, end_date = date.fromisoformat(start), date.fromisoformat(end)
+        schedule = exchange_sessions(start_date, end_date)
+    except (ValueError, TypeError):
+        return {"status": "unavailable", "reason": "calendar_mismatch"}
+    snapshot = await fetch_nyse_snapshot(symbol, start_date, end_date, schedule, requested_at=now)
+    result = build_replay_series(snapshot, schedule, permitted_use=True)
+    if result.series is not None:
+        return result.series
+    unavailable: dict[str, Any] = {"status": "unavailable", "reason": result.rejection}
+    if result.detail is not None:
+        unavailable["detail"] = result.detail
+    return unavailable

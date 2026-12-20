@@ -135,7 +135,10 @@ async def fetch_nyse_snapshot(
     fingerprint = {"symbol": symbol, "start": start.isoformat(), "end": end.isoformat(),
                    "metadata": {key: metadata[key] for key in ("symbol", "exchangeName", "fullExchangeName", "exchangeTimezoneName", "currency", "instrumentType")},
                    "provider_version": result["provider_version"], "rows": rows}
+    # auto_adjust=False is what the request asked for, so these closes are the
+    # ones traded; the contract holds that statement against the adjusted series.
     result.update(status="observed", reason=None, exchange="XNYS", timezone="America/New_York",
+                  close_basis="as_traded",
                   rows=rows, source_metadata=fingerprint["metadata"],
                   snapshot_sha256=hashlib.sha256(json.dumps(fingerprint, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest(),
                   request={"symbol": symbol, "start": start.isoformat(), "end_inclusive": end.isoformat(),

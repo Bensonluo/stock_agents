@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from collections.abc import Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,7 @@ from app.quant.execution.ledger_migrations import (
     FILLS_SCHEMA_SQL,
     ORDERS_SCHEMA_SQL,
     migrate_account_scoped_orders,
+    migrate_cycle_traces,
 )
 from app.quant.execution.mandate_store import (
     MANDATE_SCHEMA_SQL,
@@ -322,7 +323,9 @@ class QuantLedger(MandateStore, CorporateActionStore, CycleRunStore):
                 ),
             )
 
-    def apply_fill(self, order: OrderRequest, fill: FillRecord) -> PortfolioAccount:
+    def apply_fill(
+        self, order: OrderRequest, fill: FillRecord, *, trace_payload: dict[str, Any] | None = None
+    ) -> PortfolioAccount:
         """Atomically record order + fill and update cash and position ledger."""
         now = fill.filled_at or datetime.now(UTC).isoformat()
         with self._connect() as conn:
@@ -431,6 +434,32 @@ class QuantLedger(MandateStore, CorporateActionStore, CycleRunStore):
                 "UPDATE quant_accounts SET cash = ?, updated_at = ? WHERE account_id = ?",
                 (new_cash, now, order.account_id),
             )
+            if trace_payload is not None:
+                # The trace tables are additive: created by the first run that
+                # traces, never by opening a ledger that only holds orders.
+                migrate_cycle_traces(conn)
+                kind = trace_payload["kind"]
+                cycle_date = trace_payload["cycle_date"]
+                prior = conn.execute(
+                    "SELECT payload_json, rerun_count FROM paper_cycle_traces "
+                    "WHERE account_id=? AND cycle_date=? AND kind=?",
+                    (order.account_id, cycle_date, kind),
+                ).fetchone()
+                previous = json.loads(prior["payload_json"]) if prior else {}
+                evidence = list(previous.get("fills") or [])
+                evidence.append(asdict(fill))
+                count = prior["rerun_count"] if prior else 0
+                partial = {
+                    **previous, **trace_payload, "fills": evidence, "status": "incomplete",
+                    "pending_review": True, "review_reason": "trace_incomplete",
+                    "_in_progress": True, "rerun_count": count,
+                    "close_marks": previous.get("close_marks", []),
+                    "manual_interventions": previous.get("manual_interventions", []),
+                }
+                conn.execute(
+                    "INSERT OR REPLACE INTO paper_cycle_traces VALUES (?,?,?,?,?)",
+                    (order.account_id, cycle_date, kind, json.dumps(partial, allow_nan=False), count),
+                )
 
         acct = self.get_account(order.account_id)
         assert acct is not None
@@ -699,6 +728,7 @@ class PaperOMS:
         sectors: Mapping[str, str] | None = None,
         adv_notional: Mapping[str, float] | None = None,
         daily_vols: Mapping[str, float] | None = None,
+        trace_payload: dict[str, Any] | None = None,
     ) -> RebalanceExecutionReport:
         account = self.ledger.get_account(account_id)
         if account is None:
@@ -722,6 +752,14 @@ class PaperOMS:
             as_of=as_of,
         )
         planned = plan.orders
+        if trace_payload is not None:
+            trace_payload = {
+                **trace_payload,
+                "target": {str(k): str(v) for k, v in target_weights.items()},
+                "constrained_target": {k: str(v) for k, v in (plan.constrained_target or {}).items()},
+                "intended_orders": [asdict(order) for order in planned],
+                "rejects": [asdict(order) for order in plan.blocked_orders],
+            }
 
         existing_ids = self.ledger.list_client_order_ids(account_id)
         approved, results = self.risk_gate.evaluate_slate(
@@ -733,6 +771,11 @@ class PaperOMS:
             existing_client_order_ids=existing_ids,
         )
         rejected = [r for r in results if not r.approved]
+        if trace_payload is not None:
+            trace_payload["rejects"].extend(
+                {"order": asdict(item.order), "reasons": list(item.violations)}
+                for item in rejected
+            )
         for rej in rejected:
             if rej.order.client_order_id not in existing_ids:
                 self.ledger.record_rejected_order(rej)
@@ -773,7 +816,10 @@ class PaperOMS:
                 self.ledger.record_rejected_order(rej)
                 continue
 
-            live_acct = self.ledger.apply_fill(order, fill)
+            if trace_payload is None:
+                live_acct = self.ledger.apply_fill(order, fill)
+            else:
+                live_acct = self.ledger.apply_fill(order, fill, trace_payload=trace_payload)
             fills.append(fill)
             traded_notional += fill.gross_value
 

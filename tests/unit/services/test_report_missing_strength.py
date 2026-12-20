@@ -21,6 +21,16 @@ def test_price_alone_does_not_turn_missing_analysis_into_a_hold():
     assert "建议: 持有" not in report["executive_summary"]
 
 
+def test_summary_names_unavailable_technical_data_even_when_block_is_present():
+    for technical in ({}, {"status": "insufficient_data"}, {"status": "unavailable"}):
+        report = ReportService.build_report({
+            "symbols": ["AAPL"], "query": "研究 AAPL",
+            "technical_analysis": {"AAPL": technical},
+            "fundamental_analysis": {"AAPL": {"overall_score": 50}},
+        })
+        assert "行情数据不可用，分析数据不足，暂无法判断" in report["executive_summary"]
+
+
 def test_summary_reports_risk_limited_decision():
     data = {"symbols": ["AAPL"], "query": "研究 AAPL"}
     sections = {"recommendations": {"by_symbol": {"AAPL": {

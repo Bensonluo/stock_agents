@@ -11,12 +11,14 @@
 import asyncio
 import json
 import logging
+from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
 from app.config import get_settings
-from app.services.directional_replay_v2 import evaluate_direction_v2
+from app.services.directional_replay_v2 import evaluate_direction_v2, replay_window_start
 from app.services.ic_service import (
     evaluate_calibration_groups,
     evaluate_confidence_calibration,
@@ -26,7 +28,8 @@ from app.services.ic_service import (
     evaluate_topk_portfolio,
 )
 from app.storage.database import AnalysisRecord, get_database
-from app.tools.data.directional_history import fetch_directional_history
+from app.tools.data.directional_history import fetch_directional_history, replay_window_end
+from app.tools.data.exchange_sessions import SUPPORTED_WINDOWS
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -329,19 +332,32 @@ async def strict_direction_replay(
         }
 
     records = get_database().list_records(status="completed", limit=limit)
+    now = datetime.now(UTC)
+    # A record observed before the calendar's range is left out on its own; the
+    # price request still starts at the earliest observation inside it.
+    window = SUPPORTED_WINDOWS["XNYS"]
+    start = replay_window_start(records, now, not_before=window[0])
+    end = replay_window_end(now)
     attempted: set[str] = set()
     omitted: set[str] = set()
+    source_use_confirmed = get_settings().directional_replay_source_use_confirmed
 
     async def bounded_history(symbol: str):
+        if not source_use_confirmed:
+            return {"status": "source_use_not_confirmed"}
         if symbol not in attempted and len(attempted) >= 10:
             omitted.add(symbol)
             return {"status": "request_budget_exhausted"}
+        if start is None or start < window[0] or end < start:
+            return {"status": "unavailable", "reason": "calendar_mismatch"}
         attempted.add(symbol)
-        return await fetch_directional_history(symbol)
+        return await fetch_directional_history(symbol, start=start.isoformat(), end=end.isoformat())
 
     try:
         async with asyncio.timeout(20):
-            result = await evaluate_direction_v2(records, bounded_history, horizon_bars=horizon_bars)
+            result = await evaluate_direction_v2(
+                records, bounded_history, horizon_bars=horizon_bars, calendar_window=window
+            )
     except TimeoutError:
         return {
             "method": "direction_close_after_observation_v2",
@@ -357,12 +373,18 @@ async def strict_direction_replay(
     counts = result["counts"]
     if counts.get("evaluated"):
         status, reason = "ok", None
+    elif counts.get("excluded_source_use_not_confirmed"):
+        status, reason = "unavailable", "source_use_not_confirmed"
     elif counts.get("excluded_missing_price_convention") or counts.get("excluded_missing_calendar"):
         status, reason = "unavailable", "price_or_calendar_unverified"
     elif counts.get("excluded_source_unavailable"):
-        status, reason = "unavailable", "source_unavailable"
+        status = "unavailable"
+        reason = next((key.removeprefix("source_rejection_") for key in counts
+                       if key.startswith("source_rejection_")), "source_unavailable")
     elif counts.get("pending_maturity") or counts.get("pending_entry"):
         status, reason = "unavailable", "pending_maturity"
+    elif counts.get("records_outside_calendar_window"):
+        status, reason = "unavailable", "outside_calendar_window"
     else:
         status, reason = "unavailable", "no_eligible_claims"
     return {
@@ -431,6 +453,13 @@ async def topk_portfolio(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+@router.get("/{thread_id}/dependents")
+async def get_history_dependents(thread_id: str):
+    from app.services.research.events import dependents
+
+    return dependents(thread_id)
+
+
 @router.get("/{thread_id}")
 async def get_history_detail(thread_id: str):
     """
@@ -456,7 +485,7 @@ async def get_history_detail(thread_id: str):
 
 
 @router.delete("/{thread_id}")
-async def delete_history(thread_id: str):
+async def delete_history(thread_id: str, mode: Literal["cancel", "report_only", "cascade"] | None = None):
     """
     删除历史记录
 
@@ -468,13 +497,9 @@ async def delete_history(thread_id: str):
     """
     logger.info(f"[History API] 删除记录: thread_id={thread_id}")
 
-    db = get_database()
-    success = db.delete_record(thread_id)
+    from app.services.research.events import delete_report
 
-    if not success:
-        logger.warning(f"[History API] 删除失败: thread_id={thread_id}")
-        raise HTTPException(status_code=404, detail="记录不存在")
-
-    logger.info(f"[History API] 删除成功: thread_id={thread_id}")
-
-    return {"success": True, "message": "记录已删除", "thread_id": thread_id}
+    result = delete_report(thread_id, mode)
+    if mode is None:
+        return {"success": True, "message": "记录已删除", "thread_id": thread_id}
+    return result

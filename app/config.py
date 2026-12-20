@@ -1,7 +1,7 @@
 """Application configuration management."""
 
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -66,6 +66,24 @@ class Settings(BaseSettings):
     # Strict replay requires verified exchange sessions and adjusted prices.
     # Opt-in while the production provider contract is still incomplete.
     directional_replay_v2_enabled: bool = False
+    directional_replay_source_use_confirmed: bool = False
+
+    # Personal research records (Phase 1 onwards). "single" is an isolated
+    # single-user local trial: personal writes are accepted under the server-set
+    # workspace "local". "shared", the default, keeps personal writes closed and
+    # personalized views hidden until identity and isolation are accepted.
+    research_workspace_mode: Literal["single", "shared"] = "shared"
+    research_check_enabled: bool = False
+    research_check_interval_minutes: int = 15
+    research_check_lease_minutes: int = 10
+    research_check_batch_size: int = 50
+    research_check_provider_concurrency: int = 2
+    research_check_extra_retries: int = 2
+    research_correction_watch_days: int = 30
+    research_automation_announcement_enabled: bool = False
+    research_automation_counter_enabled: bool = False
+    research_automation_experiment_enabled: bool = False
+    # Later phases register their personal-record settings below this block.
 
     # Daily watchlist auto-run (opt-in scheduler; off by default — behavior is
     # unchanged until explicitly enabled). One analysis workflow per calendar

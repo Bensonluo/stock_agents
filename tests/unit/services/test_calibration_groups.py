@@ -17,6 +17,49 @@ def _record(thread_id, result, created):
 
 
 @pytest.mark.asyncio
+async def test_negated_unknown_actions_are_excluded_and_counted_separately_from_hold():
+    dates = [day.strftime("%Y-%m-%d") for day in pd.bdate_range("2026-01-01", periods=30)]
+    async def fetch(_):
+        return {"dates": dates, "close": [100 + i for i in range(30)]}
+    result = {"decisions": {
+        "A": {"action": "do_not_buy", "confidence": 0.8},
+        "B": {"action": "not_sell", "confidence": 0.8},
+        "C": {"action": "hold", "confidence": 0.8},
+        "D": {"action": "moderate_sell", "confidence": 0.8},
+    }}
+    out = await evaluate_confidence_calibration(records=[_record("legacy", result, dates[0])], fetch_history=fetch)
+    assert out["predictions"] == 1
+    assert out["claim_counts"]["unknown_action"] == 2
+    assert out["claim_counts"]["no_directional_action"] == 1
+    assert out["claim_counts"]["evaluated"] == 1
+    only_unknown = {"decisions": {"A": result["decisions"]["A"]}}
+    out = await evaluate_confidence_calibration(records=[_record("unknown", only_unknown, dates[0])], fetch_history=fetch)
+    assert out["runs_skipped_reasons"]["unknown_action"] == 1
+
+
+@pytest.mark.asyncio
+async def test_legacy_duplicate_symbols_have_single_claim_or_explicit_conflict():
+    dates = [day.strftime("%Y-%m-%d") for day in pd.bdate_range("2026-01-01", periods=30)]
+
+    async def fetch(_):
+        return {"dates": dates, "close": [100 + i for i in range(30)]}
+
+    result = {"decisions": [
+        {"symbol": "A", "action": "buy", "confidence": 0.8},
+        {"symbol": "A", "action": "buy", "confidence": 0.8},
+        {"symbol": "B", "action": "buy", "confidence": 0.7},
+        {"symbol": "B", "action": "sell", "confidence": 0.7},
+    ]}
+    group, = (await evaluate_calibration_groups(
+        records=[_record("old", result, dates[0])], fetch_history=fetch
+    ))["groups"]
+    assert group["predictions"] == 1
+    assert group["claim_counts"]["examined"] == 2
+    assert group["claim_counts"]["evaluated"] == 1
+    assert group["claim_counts"]["conflicting_decision"] == 1
+
+
+@pytest.mark.asyncio
 async def test_separate_path_version_and_explain_record_counts():
     dates = [day.strftime("%Y-%m-%d") for day in pd.bdate_range("2026-01-01", periods=30)]
     calls = []
@@ -132,7 +175,9 @@ async def test_partial_maturity_duplicate_and_claim_exclusions_reconcile():
         "evaluated": 1,
         "pending_maturity": 1,
         "no_directional_action": 2,
+        "unknown_action": 0,
         "missing_or_invalid_strength": 2,
+        "invalid_composite_score": 0,
         "missing_record_date": 0,
         "duplicate_record": 3,
         "duplicate_claim": 0,

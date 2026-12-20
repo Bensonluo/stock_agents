@@ -2,6 +2,7 @@
 
 import json
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -10,12 +11,63 @@ from langchain_core.messages import AIMessage
 
 import app.api.routes.agent as agent
 import app.api.routes.history as history
+import app.orchestration.orchestrator as orchestration
 import app.services.ic_service as ic_service
 import app.storage.database as storage
 from app.analysis.forecast_calibration import directional_claims
 from app.analysis.ic import DECISION_FORMULA_VERSION, decision_scores
 from app.react_agent import react_agent
 from app.tools.report.generate import generate_report
+
+
+@pytest.mark.asyncio
+async def test_pipeline_persists_displayed_snapshot_and_reopens_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DB_PATH", tmp_path / "history.db")
+    monkeypatch.setattr(storage.Database, "_instance", None)
+    db = storage.Database()
+    monkeypatch.setattr(orchestration, "get_database", lambda: db)
+    monkeypatch.setattr(history, "get_database", lambda: db)
+    monkeypatch.setattr(orchestration, "get_monitor", lambda: SimpleNamespace())
+    monkeypatch.setattr(orchestration, "init_workflow", lambda *args: None)
+    monkeypatch.setattr(orchestration, "add_log", lambda *args: None)
+
+    class Broadcast:
+        async def broadcast_workflow_complete(self, **kwargs):
+            pass
+
+    class Graph:
+        async def ainvoke(self, state, config):
+            return {
+                **state,
+                "agent_status": {"decision": "completed"},
+                "decision": {"formula_version": "v1", "decisions": {
+                    "A": {"action": "buy", "confidence": 0.8, "score": 80}
+                }},
+                "report": {"sections": {"recommendations": {"by_symbol": {
+                    "A": {"action": "buy", "confidence": 0.8}
+                }}}},
+            }
+
+    monkeypatch.setattr(orchestration, "get_connection_manager", lambda: Broadcast())
+    runner = orchestration.MultiAgentOrchestrator.__new__(orchestration.MultiAgentOrchestrator)
+    runner.graph = Graph()
+    await runner.execute_workflow("question", ["A"], thread_id="pipeline-integration")
+    db._local.conn.close()
+    monkeypatch.setattr(storage.Database, "_instance", None)
+    db = storage.Database()
+    app = FastAPI()
+    app.include_router(history.router, prefix="/api/history")
+    with TestClient(app) as client:
+        response = client.get("/api/history/pipeline-integration")
+    assert response.status_code == 200
+    result = response.json()["result"]
+    snapshot = result["decision_snapshot"]
+    assert snapshot["source"] == "pipeline"
+    assert snapshot["formula_version"] == "v1"
+    assert snapshot["observed_at"].endswith("+00:00")
+    assert directional_claims(result) == {"A": ("buy", 0.8)}
+    assert "score" not in snapshot["decisions"]["A"]
+    assert decision_scores(result) == {"A": 80}
 
 
 def test_react_report_survives_database_reopen_and_can_be_replayed(tmp_path, monkeypatch):
@@ -39,6 +91,66 @@ def test_react_report_survives_database_reopen_and_can_be_replayed(tmp_path, mon
     assert stored["decision_snapshot"]["observed_at"].endswith("+00:00")
     assert directional_claims(stored) == {"A": ("buy", 0.8)}
     assert decision_scores(stored) == {}
+
+
+@pytest.mark.asyncio
+async def test_same_direction_survives_both_real_save_paths_and_history_api(tmp_path, monkeypatch):
+    """The displayed claim remains identical across both persistence entry points."""
+    monkeypatch.setattr(storage, "DB_PATH", tmp_path / "history.db")
+    monkeypatch.setattr(storage.Database, "_instance", None)
+    db = storage.Database()
+    monkeypatch.setattr(orchestration, "get_database", lambda: db)
+    monkeypatch.setattr(agent, "get_database", lambda: db)
+    monkeypatch.setattr(history, "get_database", lambda: db)
+    monkeypatch.setattr(orchestration, "get_monitor", lambda: SimpleNamespace())
+    monkeypatch.setattr(orchestration, "init_workflow", lambda *args: None)
+    monkeypatch.setattr(orchestration, "add_log", lambda *args: None)
+
+    class Broadcast:
+        async def broadcast_workflow_complete(self, **kwargs):
+            pass
+
+    shown = {"action": "buy", "confidence": 0.8}
+    report = {"sections": {"recommendations": {"by_symbol": {"A": shown}}}}
+
+    class Graph:
+        async def ainvoke(self, state, config):
+            return {
+                **state, "agent_status": {"decision": "completed"},
+                "decision": {"formula_version": "v1", "decisions": {
+                    "A": {"action": "buy", "confidence": 0.8, "score": 80}
+                }},
+                "report": report,
+            }
+
+    monkeypatch.setattr(orchestration, "get_connection_manager", lambda: Broadcast())
+    runner = orchestration.MultiAgentOrchestrator.__new__(orchestration.MultiAgentOrchestrator)
+    runner.graph = Graph()
+    await runner.execute_workflow("same sample", ["A"], thread_id="pipeline-same")
+    agent._save_to_db("react-same", "same sample", ["A"], {"report": report}, "completed")
+
+    originals = {
+        key: json.loads(db.get_record(key).result)["decision_snapshot"]
+        for key in ("pipeline-same", "react-same")
+    }
+    db._local.conn.close()
+    monkeypatch.setattr(storage.Database, "_instance", None)
+    db = storage.Database()
+    app = FastAPI()
+    app.include_router(history.router, prefix="/api/history")
+    with TestClient(app) as client:
+        for key, source in (("pipeline-same", "pipeline"), ("react-same", "react")):
+            response = client.get(f"/api/history/{key}")
+            assert response.status_code == 200
+            result = response.json()["result"]
+            snapshot = result["decision_snapshot"]
+            assert snapshot == originals[key]
+            assert snapshot["source"] == source
+            assert snapshot["decisions"]["A"] == shown
+            assert directional_claims(result) == {"A": ("buy", 0.8)}
+            assert snapshot["observed_at"].endswith("+00:00")
+        react = client.get("/api/history/react-same").json()["result"]
+        assert decision_scores(react) == {}
 
 
 @pytest.mark.asyncio

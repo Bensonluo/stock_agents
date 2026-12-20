@@ -15,6 +15,14 @@ from app.analysis.ic import (
 
 
 class TestDecisionScores:
+    def test_nonfinite_and_boolean_scores_are_excluded_but_zero_is_valid(self) -> None:
+        result = {"decisions": {
+            "A": {"score": float("nan")}, "B": {"score": float("inf")},
+            "C": {"score": True}, "D": {"score": 0},
+            "E": {"score": 10**1000},
+        }}
+        assert decision_scores(result) == {"D": 0.0}
+
     def test_pipeline_shape(self) -> None:
         result = {
             "decision": {
@@ -86,6 +94,18 @@ class TestDecisionDimensionScores:
 
 
 class TestInformationCoefficient:
+    @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), True])
+    def test_requires_three_finite_nonboolean_pairs(self, invalid) -> None:
+        scores = {"A": invalid, "B": 1.0, "C": 2.0}
+        returns = {"A": 0.0, "B": 0.1, "C": 0.2}
+        assert information_coefficient(scores, returns) is None
+        assert information_coefficient(returns, scores) is None
+
+    def test_zero_is_valid_when_three_pairs_remain(self) -> None:
+        scores = {"A": 0.0, "B": 1.0, "C": 2.0, "D": float("nan")}
+        returns = {"A": 0.0, "B": 0.1, "C": 0.2, "D": 0.3}
+        assert information_coefficient(scores, returns) == 1.0
+
     def test_perfect_and_inverted_order(self) -> None:
         scores = {"A": 10.0, "B": 30.0, "C": 50.0, "D": 70.0}
         rising = {"A": 0.01, "B": 0.02, "C": 0.03, "D": 0.04}

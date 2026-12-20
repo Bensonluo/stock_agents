@@ -12,16 +12,43 @@ SQLite 数据库存储模块
 import logging
 import sqlite3
 import threading
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+# Schema modules of the personal records (Phase 1 onwards): one import per module, sorted.
+from app.storage.schema_automation import AUTOMATION_SCHEMA_SQL
+from app.storage.schema_binding import BINDING_SCHEMA_SQL
+from app.storage.schema_plans import PLANS_SCHEMA_SQL
+from app.storage.schema_portfolios import PORTFOLIOS_SCHEMA_SQL
+from app.storage.schema_research import RESEARCH_SCHEMA_SQL
+from app.storage.schema_reviews import REVIEWS_SCHEMA_SQL, migrate_review_columns
+from app.storage.schema_risk import RISK_SCHEMA_SQL
+from app.storage.schema_scheduler import SCHEDULER_SCHEMA_SQL
+
 logger = logging.getLogger(__name__)
 
 # 数据库文件路径
 DB_PATH = Path(__file__).parent.parent.parent / "data" / "analysis_history.db"
+
+# Each schema module exposes one idempotent schema constant (CREATE TABLE IF NOT EXISTS).
+EXTRA_SCHEMA_SQL: list[str] = [
+    # One schema constant per line, in registration order.
+    AUTOMATION_SCHEMA_SQL,
+    BINDING_SCHEMA_SQL,
+    PLANS_SCHEMA_SQL,
+    PORTFOLIOS_SCHEMA_SQL,
+    RESEARCH_SCHEMA_SQL,
+    REVIEWS_SCHEMA_SQL,
+    RISK_SCHEMA_SQL,
+    SCHEDULER_SCHEMA_SQL,
+]
+
+# Python migrations are guarded by PRAGMA table_info and run after schema statements.
+EXTRA_MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [migrate_review_columns]
 
 
 @dataclass
@@ -121,6 +148,15 @@ class Database:
                 ON analysis_history(status)
             """
             )
+
+            # Personal-record schemas register in EXTRA_SCHEMA_SQL; each is
+            # idempotent (CREATE TABLE IF NOT EXISTS), so an older database gains
+            # the new tables without its existing rows being rewritten.
+            for schema_sql in EXTRA_SCHEMA_SQL:
+                conn.executescript(schema_sql)
+
+            for migrate in EXTRA_MIGRATIONS:
+                migrate(conn)
 
             conn.commit()
             logger.debug("[DB] 表结构初始化完成")

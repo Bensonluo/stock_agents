@@ -16,6 +16,7 @@ from typing import Any
 
 from app.analysis.copy_zh import PRICED_IN, WATCH_EN, decision_copy
 from app.analysis.events import build_catalysts_view, next_earnings_window
+from app.analysis.forecast_calibration import claim_action_kind
 from app.analysis.fundamental import compact_quality_view
 from app.analysis.fundamental.scoring import recommendation_for_score
 from app.analysis.ic import STATIC_DIMENSION_WEIGHTS
@@ -145,12 +146,12 @@ class ReportService:
 
         risk = data.get("risk_assessment") or {}
         portfolio_risk: dict[str, Any] = {}
-        overall_risk_level = "medium"
+        overall_risk_level = None
         market_regime: dict[str, Any] | None = None
         option_implied: dict[str, Any] | None = None
         if "risk_by_symbol" in risk:  # pipeline shape nests per-symbol data
             portfolio_risk = risk.get("portfolio_risk") or {}
-            overall_risk_level = risk.get("overall_risk_level", "medium")
+            overall_risk_level = risk.get("overall_risk_level")
             market_regime = risk.get("market_regime")
             option_implied = risk.get("option_implied")
             risk = risk.get("risk_by_symbol") or {}
@@ -380,7 +381,7 @@ class ReportService:
                 rating = "fair"
             # Insufficient data yields score=None — display it as such and
             # keep it OUT of the average instead of crashing on += None.
-            if isinstance(score, int | float):
+            if isinstance(score, int | float) and not isinstance(score, bool) and math.isfinite(score):
                 numeric_scores.append(float(score))
             else:
                 score = None
@@ -389,7 +390,7 @@ class ReportService:
             by_symbol[symbol] = {
                 "overall_score": score,
                 "rating": rating,
-                "recommendation": analysis.get("recommendation", "hold"),
+                "recommendation": analysis.get("recommendation", "hold" if score is not None else None),
                 "profitability": analysis.get("profitability", {}).get("rating", "N/A"),
                 "valuation": analysis.get("valuation", {}).get("rating", "N/A"),
                 "financial_health": analysis.get("financial_health", {}).get("rating", "N/A"),
@@ -444,7 +445,7 @@ class ReportService:
 
         # The section's rating reads the average of its symbols' scores through
         # the engine's own rule: with one symbol it is that symbol's recommendation.
-        overall_rating = "hold"
+        overall_rating = "insufficient_data"
         if numeric_scores:
             avg = sum(numeric_scores) / len(numeric_scores)
             overall_rating = recommendation_for_score(avg)
@@ -499,14 +500,31 @@ class ReportService:
         lang = report_language(c.get("query") or "", c.get("symbols") or [])
         by_symbol: dict[str, Any] = {}
         scores: list[float] = []
+        levels: list[str] = []
+        known_levels = {"very_low", "low", "medium", "high", "very_high"}
         for symbol, analysis in c["risk_flat"].items():
+            if not isinstance(analysis, dict):
+                continue
             metrics = analysis.get("metrics", {})
             position = analysis.get("position_recommendation", {})
-            score = analysis.get("risk_score", 50)
-            if isinstance(score, int | float):
+            level = analysis.get("risk_level")
+            score = analysis.get("risk_score")
+            if level == "insufficient_data" or analysis.get("risk_score_status") == "insufficient_data":
+                # The status is evidence about the score and derived level;
+                # a placeholder level cannot override an explicit failure.
+                level = "insufficient_data"
+                score = None
+            if (isinstance(score, int | float) and not isinstance(score, bool)
+                    and 0 <= score <= 100 and math.isfinite(score)):
                 scores.append(score)
+            else:
+                if score is not None:
+                    level = "insufficient_data"
+                score = None
+            if isinstance(level, str) and level in known_levels:
+                levels.append(level)
             by_symbol[symbol] = {
-                "risk_level": analysis.get("risk_level", "medium"),
+                "risk_level": level,
                 "risk_score": score,
                 "beta": metrics.get("beta"),
                 "beta_ci_95_low": metrics.get("beta_ci_95_low"),
@@ -554,9 +572,24 @@ class ReportService:
                     by_symbol[symbol]["stress_scenarios"] = scenarios
 
         overall = c["overall_risk_level"]
-        if c["overall_risk_level"] == "medium" and scores:
+        all_symbols_present = not c["symbols"] or set(c["symbols"]).issubset(by_symbol)
+        incomplete = any(
+            entry["risk_level"] == "insufficient_data"
+            or ((not isinstance(entry["risk_level"], str) or entry["risk_level"] not in known_levels)
+                and entry["risk_score"] is None)
+            for symbol, entry in by_symbol.items()
+            if not c["symbols"] or symbol in c["symbols"]
+        )
+        if not all_symbols_present or incomplete:
+            overall = "insufficient_data"
+        if overall is None and all_symbols_present and scores and len(scores) == len(by_symbol):
             avg = sum(scores) / len(scores)
             overall = "high" if avg >= 60 else "low" if avg < 30 else "medium"
+        elif (overall is None and all_symbols_present and levels
+              and len(levels) == len(by_symbol) and len(set(levels)) == 1):
+            overall = levels[0]
+        if not isinstance(overall, str) or overall not in known_levels:
+            overall = "insufficient_data"
         risk_section = {
             "by_symbol": by_symbol,
             "portfolio_risk": c["portfolio_risk"],
@@ -984,8 +1017,8 @@ class ReportService:
         caps: dict[str, float] = {}
         for symbol in c["symbols"]:
             decision = c["decisions"].get(symbol) or summary["by_symbol"].get(symbol) or {}
-            action = str(decision.get("action", ""))
-            if "buy" not in action and action != "add":
+            action = decision.get("action")
+            if claim_action_kind(action) != "buy":
                 continue
             risk = c["risk_flat"].get(symbol) or {}
             metrics = risk.get("metrics") or {}
@@ -1012,9 +1045,11 @@ class ReportService:
         worst_score = float("inf")
 
         for symbol, decision in c["decisions"].items():
-            action = decision.get("action", "hold")
-            score = decision.get("score", 0)
-            actionable_levels = decision.get("decision_status") not in {"risk_limited", "insufficient_data"}
+            action = decision.get("action")
+            score = decision.get("score")
+            kind = claim_action_kind(action)
+            actionable_levels = (kind != "unknown" and decision.get("decision_status")
+                                 not in {"risk_limited", "insufficient_data"})
             summary["by_symbol"][symbol] = {
                 "action": action,
                 "confidence": decision.get("confidence"),
@@ -1033,14 +1068,14 @@ class ReportService:
             warnings = decision.get("warnings")
             if warnings:
                 summary["by_symbol"][symbol]["warnings"] = cls._sentences(warnings, lang)
-            if "buy" in str(action):
+            if kind == "buy":
                 summary["portfolio_actions"].append({"symbol": symbol, "action": action})
-            elif "sell" in str(action):
+            elif kind == "sell":
                 summary["avoid"].append(symbol)
-            if isinstance(score, int | float) and score > best_score:
+            if kind != "unknown" and isinstance(score, int | float) and score > best_score:
                 best_score = score
                 summary["top_pick"] = symbol
-            if isinstance(score, int | float) and score < worst_score:
+            if kind != "unknown" and isinstance(score, int | float) and score < worst_score:
                 worst_score = score
         return summary
 
@@ -1150,20 +1185,32 @@ class ReportService:
         parts: list[str] = []
         for symbol in c["symbols"]:
             rec = by_symbol.get(symbol, {}) or {}
-            action = rec.get("action", "hold")
+            action = rec.get("action")
             confidence = rec.get("confidence")
             composite = rec.get("composite_score")
             m = market_summary.get(symbol) or c["market_data"].get(symbol, {}) or {}
             price = m.get("current_price")
             company = m.get("company_name") or symbol
 
+            if claim_action_kind(action) == "unknown":
+                parts.append(
+                    f"⚠ {symbol}: 判断动作无法识别，暂无法判断。"
+                    if lang == "zh" else f"⚠ {symbol}: unrecognized action; judgement unavailable."
+                )
+                continue
+
             # No price AND no usable technical block means the data layer
             # failed for this symbol — say so loudly instead of dressing a
             # neutral fallback up as a real "hold" recommendation.
             tech_block = c["technical_analysis"].get(symbol)
-            tech_usable = isinstance(tech_block, dict) and tech_block and "_error" not in tech_block
+            tech_usable = (
+                isinstance(tech_block, dict)
+                and bool(tech_block)
+                and "_error" not in tech_block
+                and tech_block.get("status") not in {"insufficient_data", "unavailable"}
+            )
             if rec.get("decision_status") == "insufficient_data":
-                missing_market = price is None and not tech_usable
+                missing_market = not tech_usable
                 parts.append(
                     (f"⚠ {symbol}: 行情数据不可用，分析数据不足，暂无法判断。" if missing_market
                      else f"⚠ {symbol}: 分析数据不足，暂无法判断。")
@@ -1200,7 +1247,7 @@ class ReportService:
             strength = (
                 f"{confidence:.0%}" if isinstance(confidence, int | float) else None
             )
-            action_label = labels[action]
+            action_label = labels.get(action, labels.get(claim_action_kind(action), str(action)))
             if rec.get("decision_status") == "assessed" and action == "hold":
                 action_label = "当前信号中性" if lang == "zh" else "neutral signal"
             if lang == "zh":
@@ -1216,12 +1263,14 @@ class ReportService:
                     f"({strength_str}{composite_str})."
                 )
 
-        overall_risk = (sections.get("risk_analysis", {}) or {}).get("overall_risk", "medium")
+        overall_risk = (sections.get("risk_analysis", {}) or {}).get("overall_risk")
+        if not isinstance(overall_risk, str) or overall_risk not in _RISK_LABELS_ZH:
+            overall_risk = None
         if lang == "zh":
-            risk_label = _RISK_LABELS_ZH.get(overall_risk, overall_risk)
+            risk_label = _RISK_LABELS_ZH.get(overall_risk, "暂无")
             parts.append(f"整体{labels['risk']}水平: {risk_label}。")
         else:
-            parts.append(f"Overall {labels['risk']}: {overall_risk}.")
+            parts.append(f"Overall {labels['risk']}: {overall_risk or 'unavailable'}.")
 
         return " ".join(parts)
 
@@ -1374,37 +1423,53 @@ def derive_recommendation(
     are ignored and missing keys fall back to the static constants, so a
     partial dict can never silently zero a dimension.
     """
+    def finite_number(value: Any) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
+        return number if math.isfinite(number) else None
+
     fund_raw = fundamental.get("overall_score")
     if isinstance(fund_raw, dict):
         fund_raw = fund_raw.get("score")
-    fund_score = float(fund_raw) if isinstance(fund_raw, int | float) else None
+    fund_score = finite_number(fund_raw)
+    if fund_score is not None and not 0 <= fund_score <= 100:
+        fund_score = None
     fund_rec = str(fundamental.get("recommendation", "hold")).lower()
     # The per-symbol technical block is {"signals": {...}, "sentiment": {...}}.
     tech_trend = str(technical.get("signals", {}).get("trend", "neutral")).lower()
     tech_raw = technical.get("sentiment", {}).get("score")
-    tech_score = float(tech_raw) if isinstance(tech_raw, int | float) else None
+    tech_score = finite_number(tech_raw)
+    if tech_score is not None and not -100 <= tech_score <= 100:
+        tech_score = None
     sent_raw = sentiment.get("score")
     # A zero-article feed scored 0 is absence, not neutrality.
-    sent_score = (
-        float(sent_raw)
-        if isinstance(sent_raw, int | float) and (sentiment.get("article_count") or 0) > 0
-        else None
-    )
+    article_count = finite_number(sentiment.get("article_count"))
+    sent_score = finite_number(sent_raw) if article_count is not None and article_count > 0 else None
+    if sent_score is not None and not -100 <= sent_score <= 100:
+        sent_score = None
     risk_level = str(risk.get("risk_level") or "").lower()
-    risk_available = bool(risk_level) and risk_level != "insufficient_data"
+    risk_score = risk.get("risk_score")
+    finite_risk_score = finite_number(risk_score)
+    risk_available = (
+        risk_level in {"very_low", "low", "medium", "high", "very_high"}
+        and risk.get("risk_score_status") != "insufficient_data"
+        and (risk_score is None or (finite_risk_score is not None
+                                    and 0 <= finite_risk_score <= 100))
+    )
 
     # Directional blend: caller-provided IC-adaptive weights or the static
     # 45/30/15 constants. Partial dicts fall back per-key, never silently
     # zeroing a dimension. Risk's 0.10 modifier weight is fixed — risk is a
     # modifier, not a signal, and no IC is measured for it.
-    weights = {
-        **STATIC_DIMENSION_WEIGHTS,
-        **{
-            k: float(v)
-            for k, v in (dimension_weights or {}).items()
-            if k in STATIC_DIMENSION_WEIGHTS
-        },
-    }
+    weights = dict(STATIC_DIMENSION_WEIGHTS)
+    for key, value in (dimension_weights or {}).items():
+        number = finite_number(value)
+        if key in weights and number is not None and 0 <= number <= 1:
+            weights[key] = number
 
     parts: list[tuple[float, float]] = []  # (normalized score, weight)
     missing: list[str] = []
@@ -1459,7 +1524,19 @@ def derive_recommendation(
             "reasoning": words.no_quotes + words.kept.format(evidence=words.joiner.join(survivors)),
         }
 
-    combined = sum(score * weight for score, weight in parts) / sum(weight for _, weight in parts)
+    directional_weight = sum(
+        weights[name] for name, value in (
+            ("fundamental", fund_score), ("technical", tech_score), ("sentiment", sent_score)
+        ) if value is not None
+    )
+    total_weight = sum(weight for _, weight in parts)
+    if directional_weight <= 0 or not math.isfinite(total_weight):
+        return {
+            "action": "hold", "confidence": 0.0, "composite_score": None,
+            "reasoning": ("有效信号权重无法计算，暂无法判断。" if lang == "zh"
+                          else "Available signal weights cannot be calculated; no judgement is available."),
+        }
+    combined = sum(score * weight for score, weight in parts) / total_weight
 
     if combined >= 70:
         action = "buy"

@@ -1,7 +1,13 @@
 """Stored report decisions must be replayed as the user saw them."""
 
 from app.analysis.forecast_calibration import directional_claims
-from app.analysis.ic import decision_entries, decision_scores, displayed_decision_snapshot
+from app.analysis.ic import (
+    conflicting_decision_symbols,
+    decision_entries,
+    decision_formula_version,
+    decision_scores,
+    displayed_decision_snapshot,
+)
 from app.services.ic_service import _decisions_fingerprint
 
 
@@ -68,3 +74,20 @@ def test_missing_displayed_strength_is_not_filled_from_raw_decision():
     snapshot = displayed_decision_snapshot(result, source="pipeline", observed_at="now")
     assert snapshot["decisions"]["A"]["confidence"] is None
     assert directional_claims({**result, "decision_snapshot": snapshot}) == {}
+
+
+def test_legacy_list_deduplicates_symbols_and_rejects_disagreement():
+    result = {"decisions": [
+        {"symbol": "A", "action": "buy", "confidence": 0.7},
+        {"symbol": "A", "action": "buy", "confidence": 0.7},
+        {"symbol": "B", "action": "buy", "confidence": 0.8},
+        {"symbol": "B", "action": "sell", "confidence": 0.8},
+    ]}
+    assert [symbol for symbol, _ in decision_entries(result)] == ["A"]
+    assert conflicting_decision_symbols(result) == {"B"}
+    assert directional_claims(result) == {"A": ("buy", 0.7)}
+
+
+def test_malformed_decision_block_does_not_break_legacy_version_lookup():
+    assert decision_formula_version({"decision": ["bad"], "formula_version": "v1"}) == "v1"
+    assert decision_formula_version({"decision": "bad"}) is None
