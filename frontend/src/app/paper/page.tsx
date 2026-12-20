@@ -18,13 +18,15 @@ export default function PaperPage() {
 
       <CatalogGate>{(catalog) => <PaperOMSPanel catalog={catalog} />}</CatalogGate>
 
-      <p className="text-sm text-muted-foreground">
-        账户里的股票想单独细看,回到{' '}
-        <Link href="/" className="text-blue-600 hover:underline">
-          个股研究
-        </Link>{' '}
-        发起一次多智能体研究报告。
-      </p>
+      <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-sm text-muted-foreground">
+        <p>
+          账户里的股票想单独细看,可前往{' '}
+          <Link href="/research" className="font-medium text-blue-700 hover:underline">
+            个股研究
+          </Link>{' '}
+          发起一次多智能体研究报告。
+        </p>
+      </div>
     </div>
   )
 }

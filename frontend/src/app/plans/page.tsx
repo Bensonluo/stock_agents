@@ -1,6 +1,12 @@
+import { FolderKanban } from 'lucide-react'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { PlanList } from '@/components/plans/PlanList'
 import { StrategyExperiment } from '@/components/plans/StrategyExperiment'
 
 export default function PlansPage() {
-  return <main className="container max-w-6xl px-4 py-6"><h1>研究方案</h1><p>保存实验和方案版本，供后续对照。</p><PlanList /><StrategyExperiment /></main>
+  return <main className="container max-w-6xl min-w-0 space-y-6 px-4 py-6">
+    <PageHeader eyebrow="投研" title="研究方案" description="保存实验和方案版本，供后续对照。" icon={FolderKanban} />
+    <PlanList />
+    <StrategyExperiment />
+  </main>
 }

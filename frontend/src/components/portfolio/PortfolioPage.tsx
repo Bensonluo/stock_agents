@@ -1,19 +1,42 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { PieChart } from 'lucide-react'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Notice } from '@/components/ui/notice'
 import { key, portfolioRequest, type Book, type Position, type Preview, type Risk } from '@/lib/portfolio-api'
 import { kindLabel, percent, reasonZh } from '@/lib/portfolio-zh'
 import { RiskLimitsCard } from './RiskLimitsCard'
 
+const KIND_HINTS: Record<Book['kind'], string> = {
+  watchlist: '只记录关注的代码，不设权重。',
+  observation: '按权重记录的观察组合，用于风险与压力试算。',
+  paper: '来自模拟盘的持仓快照，只读。',
+}
+
 function RiskCard({ title, risk }: { title: string; risk: Risk }) {
-  return <section className="min-w-0 rounded border p-4"><h3>{title}</h3>
-    <p>现金：{percent(risk.cash)} · 集中度：{risk.concentration}</p>
-    <p>最大单股：{percent(risk.largest_single_weight)} · 未分类：{percent(risk.unclassified_share)}</p>
-    <p>组合波动：{risk.volatility === null ? '暂无' : percent(risk.volatility)} · 相关性：{risk.correlation === null ? '暂无' : risk.correlation.toFixed(2)}</p>
-    {risk.risk_unavailable_reason && <p>{reasonZh(risk.risk_unavailable_reason)}</p>}
-    {Object.entries(risk.industry_weights).map(([sector, weight]) => <p key={sector}>{sector}：{percent(weight)}</p>)}
-    {risk.stress_impacts.map((item, i) => <p key={i}>{item.sector} 压力影响：{percent(item.impact)}</p>)}
-    {risk.top_five_holdings.map(item => <p key={item.symbol}>{item.symbol}：{percent(item.weight)}</p>)}
+  return <section className="min-w-0 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+    <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+    <div className="space-y-1 text-sm text-slate-700">
+      <p>现金：{percent(risk.cash)} · 集中度：{risk.concentration}</p>
+      <p>最大单股：{percent(risk.largest_single_weight)} · 未分类：{percent(risk.unclassified_share)}</p>
+      <p>组合波动：{risk.volatility === null ? '暂无' : percent(risk.volatility)} · 相关性：{risk.correlation === null ? '暂无' : risk.correlation.toFixed(2)}</p>
+    </div>
+    {risk.risk_unavailable_reason && <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{reasonZh(risk.risk_unavailable_reason)}</p>}
+    {Object.keys(risk.industry_weights).length > 0 && <div className="space-y-1 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+      {Object.entries(risk.industry_weights).map(([sector, weight]) => <p key={sector}>{sector}：{percent(weight)}</p>)}
+    </div>}
+    {risk.stress_impacts.length > 0 && <div className="space-y-1 rounded-md bg-rose-50/70 px-3 py-2 text-xs text-rose-800">
+      {risk.stress_impacts.map((item, i) => <p key={i}>{item.sector} 压力影响：{percent(item.impact)}</p>)}
+    </div>}
+    {risk.top_five_holdings.length > 0 && <div className="space-y-1 text-xs text-slate-500">
+      {risk.top_five_holdings.map(item => <p key={item.symbol}>{item.symbol}：{percent(item.weight)}</p>)}
+    </div>}
   </section>
 }
 
@@ -31,17 +54,127 @@ export default function PortfolioPage() {
   async function save() { if (!selected) return; try { const result = await portfolioRequest<Book>(`/portfolios/${selected.id}/positions`, 'PUT', { positions: rows, expected_version: selected.version, idempotency_key: key() }); setSelected(result); setFieldErrors([]); setError('') } catch (e) { failed(e) } }
   async function run() { if (!selected) return; try { const result = await portfolioRequest<Preview>(`/portfolios/${selected.id}/scenario`, 'POST', { add: symbol ? { symbol, weight, funding } : null, stress: sector ? [{sector, shock}] : [], window_days: 120, expected_version: selected.version, idempotency_key: key() }); setPreview(result); setFieldErrors(result.refusals); setError('') } catch (e) { failed(e) } }
   async function cancel() { if (preview?.scenario_id) { try { await portfolioRequest(`/scenarios/${preview.scenario_id}?expected_version=1&idempotency_key=${encodeURIComponent(key())}`, 'DELETE'); setPreview(null) } catch (e) { failed(e) } } }
-  const errors = (field: string) => fieldErrors.filter(e => e.field === field).map((e, i) => <p role="alert" key={i}>{reasonZh(e.code)}</p>)
-  return <main className="mx-auto w-full max-w-5xl min-w-0 space-y-4 p-4"><h1 className="text-2xl font-bold">我的组合</h1>
-    <nav className="flex flex-wrap gap-2">{(Object.keys(kindLabel) as Book['kind'][]).map(k => <button key={k} onClick={() => { setKind(k); setSelected(null); setPreview(null) }} aria-pressed={kind === k}>{kindLabel[k]}</button>)}</nav>
-    {error && <p role="alert">{error}</p>}
-    <div className="flex flex-wrap gap-2">{books.filter(b => b.kind === kind).map(book => <button key={book.id} onClick={() => choose(book)}>{book.name || kindLabel[book.kind]}</button>)}</div>
-    {kind === 'observation' && <section className="space-y-2"><h2>新建观察组合</h2><label>名称 <input className="max-w-full border" value={name} onChange={e => setName(e.target.value)} /></label><label>市场 <input className="max-w-full border" value={market} onChange={e => setMarket(e.target.value)} /></label><label>币种 <input className="max-w-full border" value={currency} onChange={e => setCurrency(e.target.value)} /></label><button onClick={create}>创建</button></section>}
+  const errors = (field: string) => fieldErrors.filter(e => e.field === field).map((e, i) => <p role="alert" key={i} className="text-xs font-medium text-red-700">{reasonZh(e.code)}</p>)
+  const shelf = books.filter(b => b.kind === kind)
+  return <main className="container max-w-5xl min-w-0 space-y-6 px-4 py-6">
+    <PageHeader eyebrow="投研" title="我的组合" description="自选、观察组合与模拟持仓，以及在加入新持仓前试算组合风险的变化。" icon={PieChart} />
+
+    <div className="flex flex-wrap gap-2" role="group" aria-label="组合类型">
+      {(Object.keys(kindLabel) as Book['kind'][]).map(k => <button key={k} type="button" onClick={() => { setKind(k); setSelected(null); setPreview(null) }} aria-pressed={kind === k} className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${kind === k ? 'border-blue-600 bg-blue-50 text-blue-700 shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'}`}>{kindLabel[k]}</button>)}
+    </div>
+
+    {error && <Notice tone="error" role="alert">{error}</Notice>}
+
+    <Card className="border-slate-200/80 shadow-sm">
+      <CardHeader className="space-y-1 p-5 pb-4">
+        <h2 className="text-base font-semibold text-slate-900">{kindLabel[kind]}</h2>
+        <CardDescription>{KIND_HINTS[kind]}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 p-5 pt-0">
+        <div className="flex flex-wrap gap-2">
+          {shelf.length
+            ? shelf.map(book => <Button key={book.id} type="button" size="sm" variant={selected?.id === book.id ? 'default' : 'outline'} onClick={() => choose(book)}>{book.name || kindLabel[book.kind]}</Button>)
+            : <p className="text-sm text-muted-foreground">还没有{kindLabel[kind]}。</p>}
+        </div>
+        {kind === 'observation' && <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
+          <h3 className="text-sm font-semibold text-slate-900">新建观察组合</h3>
+          <div className="grid gap-3 sm:grid-cols-[1fr_120px_120px_auto] sm:items-end">
+            <div className="space-y-1.5"><Label htmlFor="portfolio-name">名称</Label><Input id="portfolio-name" value={name} onChange={e => setName(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="portfolio-market">市场</Label><Input id="portfolio-market" value={market} onChange={e => setMarket(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="portfolio-currency">币种</Label><Input id="portfolio-currency" value={currency} onChange={e => setCurrency(e.target.value)} /></div>
+            <Button type="button" onClick={create}>创建</Button>
+          </div>
+        </div>}
+      </CardContent>
+    </Card>
+
     {selected?.kind === 'observation' && <RiskLimitsCard portfolioId={selected.id} />}
-    {selected?.kind === 'watchlist' && <section><h2>自选（不设权重）</h2>{selected.symbols?.map(s => <p key={s}>{s}</p>)}</section>}
-    {selected?.kind === 'paper' && <section><h2>模拟持仓（只读）</h2><p>现金：{selected.cash} · 币种：{selected.currency || '未记录'}</p><p>价格时间未记录；持仓更新时间不代表价格时间。</p><p>未定价：{selected.unpriced?.join('、') || '无'}</p>{selected.positions?.map(p => <p key={p.symbol}>{p.symbol} · {p.shares} 股 · 记录价格 {p.last_price || '未记录'} · 持仓更新 {p.updated_at || '未知'}</p>)}</section>}
-    {selected?.kind === 'observation' && <><section className="space-y-2"><h2>持仓权重</h2>{rows.map((row, i) => <div key={i} className="flex flex-wrap gap-2"><label>代码 <input className="w-28 border" value={row.symbol} onChange={e => setRows(rows.map((r, n) => n === i ? {...r, symbol: e.target.value} : r))} /></label><label>权重（小数） <input className="w-24 border" value={row.weight} onChange={e => setRows(rows.map((r, n) => n === i ? {...r, weight: e.target.value} : r))} /></label><button onClick={() => setRows(rows.filter((_, n) => n !== i))}>移除</button></div>)}{errors('positions')}{errors('symbol')}{errors('weight')}<p>剩余现金：{percent(1 - rows.reduce((sum, row) => sum + (Number(row.weight) || 0), 0))}</p><button onClick={() => setRows([...rows, {symbol:'', weight:'0'}])}>添加持仓</button> <button onClick={save}>保存持仓</button></section>
-    <section className="space-y-2"><h2>加入后会怎样</h2><label>代码 <input className="w-28 border" value={symbol} onChange={e => setSymbol(e.target.value)} /></label>{errors('symbol')}<label>权重（小数） <input className="w-24 border" value={weight} onChange={e => setWeight(e.target.value)} /></label>{errors('weight')}<label>资金来源 <select value={funding} onChange={e => setFunding(e.target.value)}><option value="cash">现金</option><option value="proportional">按比例缩减持仓</option></select></label><label>行业 <input className="w-28 border" value={sector} onChange={e => setSector(e.target.value)} /></label><label>行业冲击（小数） <input className="w-24 border" value={shock} onChange={e => setShock(e.target.value)} /></label><button onClick={run}>试算</button></section></>}
-    {preview?.before && preview.after && <section className="space-y-2"><h2>试算结果</h2><div className="grid gap-2 sm:grid-cols-2"><RiskCard title="加入前" risk={preview.before} /><RiskCard title="加入后" risk={preview.after} /></div><p>共同有效收益日：{preview.coverage?.common_valid_days} / {preview.coverage?.window_days}</p>{preview.coverage?.price_reason && <p>{reasonZh(preview.coverage.price_reason)}</p>}{preview.coverage?.missing_prices.map(p => <p key={p.symbol}>缺价 {p.symbol} · 时点 {p.as_of || '未知'} · 权重 {percent(p.weight)}</p>)}{preview.coverage?.unclassified.map(p => <p key={p.symbol}>行业未分类 {p.symbol} · {percent(p.weight)}</p>)}<button onClick={cancel}>撤销</button></section>}
+
+    {selected?.kind === 'watchlist' && <Card className="border-slate-200/80 shadow-sm">
+      <CardHeader className="space-y-1 p-5 pb-3">
+        <h2 className="text-base font-semibold text-slate-900">自选（不设权重）</h2>
+        <CardDescription>这里只列出关注的股票代码。</CardDescription>
+      </CardHeader>
+      <CardContent className="p-5 pt-0">
+        {selected.symbols?.length
+          ? <div className="flex flex-wrap gap-2">{selected.symbols.map(s => <span key={s} className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700">{s}</span>)}</div>
+          : <p className="text-sm text-muted-foreground">暂无自选代码。</p>}
+      </CardContent>
+    </Card>}
+
+    {selected?.kind === 'paper' && <Card className="border-slate-200/80 shadow-sm">
+      <CardHeader className="space-y-1 p-5 pb-3">
+        <h2 className="text-base font-semibold text-slate-900">模拟持仓（只读）</h2>
+        <CardDescription>模拟盘账户的持仓快照。</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 p-5 pt-0">
+        <p className="text-sm text-slate-700">现金：{selected.cash} · 币种：{selected.currency || '未记录'}</p>
+        <p className="text-xs text-muted-foreground">价格时间未记录；持仓更新时间不代表价格时间。</p>
+        <p className="text-sm text-slate-700">未定价：{selected.unpriced?.join('、') || '无'}</p>
+        <div className="space-y-2">
+          {selected.positions?.map(p => <p key={p.symbol} className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">{p.symbol} · {p.shares} 股 · 记录价格 {p.last_price || '未记录'} · 持仓更新 {p.updated_at || '未知'}</p>)}
+        </div>
+      </CardContent>
+    </Card>}
+
+    {selected?.kind === 'observation' && <>
+      <Card className="border-slate-200/80 shadow-sm">
+        <CardHeader className="space-y-1 p-5 pb-3">
+          <h2 className="text-base font-semibold text-slate-900">持仓权重</h2>
+          <CardDescription>权重为小数（0 到 1），合计不足 1 的部分按现金计。</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 p-5 pt-0">
+          {rows.length === 0
+            ? <p className="text-sm text-muted-foreground">还没有持仓；点「添加持仓」开始。</p>
+            : <div className="space-y-2">{rows.map((row, i) => <div key={i} className="grid gap-2 sm:grid-cols-[1fr_160px_auto] sm:items-end">
+              <div className="space-y-1"><Label htmlFor={`position-symbol-${i}`} className="text-xs text-muted-foreground">代码</Label><Input id={`position-symbol-${i}`} value={row.symbol} onChange={e => setRows(rows.map((r, n) => n === i ? {...r, symbol: e.target.value} : r))} /></div>
+              <div className="space-y-1"><Label htmlFor={`position-weight-${i}`} className="text-xs text-muted-foreground">权重（小数）</Label><Input id={`position-weight-${i}`} value={row.weight} onChange={e => setRows(rows.map((r, n) => n === i ? {...r, weight: e.target.value} : r))} /></div>
+              <Button type="button" size="sm" variant="ghost" className="text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setRows(rows.filter((_, n) => n !== i))}>移除</Button>
+            </div>)}</div>}
+          {errors('positions')}{errors('symbol')}{errors('weight')}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+            <p className="text-sm text-muted-foreground">剩余现金：{percent(1 - rows.reduce((sum, row) => sum + (Number(row.weight) || 0), 0))}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => setRows([...rows, {symbol:'', weight:'0'}])}>添加持仓</Button>
+              <Button type="button" size="sm" onClick={save}>保存持仓</Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-slate-200/80 shadow-sm">
+        <CardHeader className="space-y-1 p-5 pb-3">
+          <h2 className="text-base font-semibold text-slate-900">加入后会怎样</h2>
+          <CardDescription>试算加入一只持仓或施加行业冲击前后的风险变化；试算不会保存。</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 p-5 pt-0">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="space-y-1.5"><Label htmlFor="scenario-symbol">代码</Label><Input id="scenario-symbol" value={symbol} onChange={e => setSymbol(e.target.value)} />{errors('symbol')}</div>
+            <div className="space-y-1.5"><Label htmlFor="scenario-weight">权重（小数）</Label><Input id="scenario-weight" value={weight} onChange={e => setWeight(e.target.value)} />{errors('weight')}</div>
+            <div className="space-y-1.5"><Label htmlFor="scenario-funding">资金来源</Label><NativeSelect id="scenario-funding" value={funding} onChange={e => setFunding(e.target.value)}><option value="cash">现金</option><option value="proportional">按比例缩减持仓</option></NativeSelect></div>
+            <div className="space-y-1.5"><Label htmlFor="scenario-sector">行业</Label><Input id="scenario-sector" value={sector} onChange={e => setSector(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="scenario-shock">行业冲击（小数）</Label><Input id="scenario-shock" value={shock} onChange={e => setShock(e.target.value)} /></div>
+          </div>
+          <Button type="button" onClick={run}>试算</Button>
+        </CardContent>
+      </Card>
+    </>}
+
+    {preview?.before && preview.after && <Card className="border-blue-200/80 shadow-sm">
+      <CardHeader className="space-y-1 p-5 pb-4">
+        <h2 className="text-base font-semibold text-slate-900">试算结果</h2>
+        <CardDescription>加入前与加入后的组合风险对照。</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 p-5 pt-0">
+        <div className="grid gap-3 sm:grid-cols-2"><RiskCard title="加入前" risk={preview.before} /><RiskCard title="加入后" risk={preview.after} /></div>
+        <div className="space-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          <p>共同有效收益日：{preview.coverage?.common_valid_days} / {preview.coverage?.window_days}</p>
+          {preview.coverage?.price_reason && <p>{reasonZh(preview.coverage.price_reason)}</p>}
+          {preview.coverage?.missing_prices.map(p => <p key={p.symbol}>缺价 {p.symbol} · 时点 {p.as_of || '未知'} · 权重 {percent(p.weight)}</p>)}
+          {preview.coverage?.unclassified.map(p => <p key={p.symbol}>行业未分类 {p.symbol} · {percent(p.weight)}</p>)}
+        </div>
+        <div className="flex justify-end"><Button type="button" variant="outline" size="sm" onClick={cancel}>撤销</Button></div>
+      </CardContent>
+    </Card>}
   </main>
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { research, type Workspace } from '@/lib/research-api'
+import { Notice } from '@/components/ui/notice'
 
 type WorkspaceState = { workspace: Workspace | null; error: string | null }
 export function useWorkspace(enabled = true): WorkspaceState {
@@ -15,7 +16,7 @@ export function useWorkspace(enabled = true): WorkspaceState {
   return { workspace, error }
 }
 export function WorkspaceNotice({ workspace, error }: WorkspaceState) {
-  if (error) return <p role="alert">{error}</p>
-  if (workspace && !workspace.writable) return <p role="status">个人写入在共享环境关闭；本地单人试用请在 .env 设置 RESEARCH_WORKSPACE_MODE=single</p>
+  if (error) return <Notice tone="error" role="alert">{error}</Notice>
+  if (workspace && !workspace.writable) return <Notice tone="info" role="status">个人写入在共享环境关闭；本地单人试用请在 .env 设置 RESEARCH_WORKSPACE_MODE=single</Notice>
   return null
 }

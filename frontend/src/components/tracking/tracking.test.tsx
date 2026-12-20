@@ -54,6 +54,18 @@ describe('tracking journeys with synthetic responses', () => {
     expect(await screen.findByRole('link', { name: '600000' })).toBeInTheDocument()
     expect(screen.getByRole('table').parentElement).toHaveClass('overflow-x-auto')
     expect(JSON.parse(fetcher.mock.calls[2][1].body)).toMatchObject({ market: 'CN', symbol: '600000', rule: null })
+    expect(screen.getByText(/如需设置观察条件，请从个股研究报告中创建跟踪/)).toBeInTheDocument()
+  })
+  it('distinguishes a loading or failed watchlist request from an empty list', async () => {
+    let fail!: (error: Error) => void
+    const pending = new Promise((_, reject) => { fail = reject })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response(workspace)).mockReturnValueOnce(pending))
+    render(<WatchlistView />)
+    expect(await screen.findByText('正在加载跟踪记录…')).toBeInTheDocument()
+    expect(screen.queryByText(/暂无跟踪记录/)).not.toBeInTheDocument()
+    fail(new Error('network error'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法读取关注列表')
+    expect(screen.queryByText(/暂无跟踪记录/)).not.toBeInTheDocument()
   })
   it('shows evidence and requires a reason before completing a review', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(response(workspace)).mockResolvedValueOnce(response(detail))
@@ -65,6 +77,36 @@ describe('tracking journeys with synthetic responses', () => {
     fireEvent.click(screen.getByText('维持'))
     expect(screen.getByRole('alert')).toHaveTextContent('请填写原因')
     expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+  it('closes the archive confirmation after a successful archive', async () => {
+    const archived = { ...detail, watch_item: { ...detail.watch_item, status: 'archived' } }
+    const fetcher = vi.fn().mockResolvedValueOnce(response(workspace)).mockResolvedValueOnce(response(detail)).mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(archived))
+    vi.stubGlobal('fetch', fetcher)
+    render(<TrackingDetail id="w1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '归档' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认归档' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '确认归档' })).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: '归档' })).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(4)
+  })
+  it('keeps archive confirmation available when the request fails', async () => {
+    const failure = { ok: false, status: 500, clone: () => ({ json: async () => ({ detail: '归档失败' }) }) }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response(workspace)).mockResolvedValueOnce(response(detail)).mockResolvedValueOnce(failure))
+    render(<TrackingDetail id="w1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '归档' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认归档' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认归档' })).toBeEnabled()
+  })
+  it('does not offer another archive if the successful write is followed by a failed refresh', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(response(workspace)).mockResolvedValueOnce(response(detail)).mockResolvedValueOnce(response({})).mockRejectedValueOnce(new Error('network error'))
+    vi.stubGlobal('fetch', fetcher)
+    render(<TrackingDetail id="w1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '归档' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认归档' }))
+    expect(await screen.findByText('无法读取跟踪详情')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '确认归档' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '归档' })).not.toBeInTheDocument()
   })
   it.each(['维持', '结束', '确认修订'])('requires a reason for %s', async action => {
     const fetcher = vi.fn().mockResolvedValueOnce(response(workspace)).mockResolvedValueOnce(response(detail))

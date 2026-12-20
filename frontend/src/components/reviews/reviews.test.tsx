@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReviewDetail } from './ReviewDetail'
 import { ReviewsIndex } from './ReviewsIndex'
@@ -78,5 +78,47 @@ describe('review pages', () => {
     await waitFor(() => expect(reviews.save).toHaveBeenCalledWith({ horizons: [], metrics: ['毛利率'], topics: [] }, 0))
     fireEvent.click(screen.getByText('清除偏好'))
     await waitFor(() => expect(reviews.clear).toHaveBeenCalledWith(1))
+  })
+  it('distinguishes loading, failed and empty timeline and monthly results', async () => {
+    let rejectTimeline!: (error: Error) => void
+    let rejectMonthly!: (error: Error) => void
+    vi.mocked(reviews.preferences).mockResolvedValue({ preferences: null, version: 0 })
+    vi.mocked(reviews.timeline).mockReturnValueOnce(new Promise((_, reject) => { rejectTimeline = reject }))
+      .mockResolvedValue({ items: [], next_cursor: null })
+    vi.mocked(reviews.monthly).mockReturnValueOnce(new Promise((_, reject) => { rejectMonthly = reject }))
+    render(<ReviewsIndex />)
+    await waitFor(() => expect(reviews.timeline).toHaveBeenCalled())
+    expect(screen.getByText('正在加载时间线…')).toBeTruthy()
+    expect(screen.getByText('正在加载月度摘要…')).toBeTruthy()
+    expect(screen.queryByText('没有符合条件的变化记录。')).toBeNull()
+    await act(async () => { rejectTimeline(new Error('offline')); rejectMonthly(new Error('offline')) })
+    expect(await screen.findByText('加载时间线失败')).toBeTruthy()
+    expect(screen.getByText('加载月度摘要失败')).toBeTruthy()
+    expect(screen.queryByText('没有符合条件的变化记录。')).toBeNull()
+    expect(screen.queryByText('这个月还没有摘要条目。')).toBeNull()
+    fireEvent.change(screen.getByLabelText('股票'), { target: { value: 'ABC' } })
+    expect(await screen.findByText('没有符合条件的变化记录。')).toBeTruthy()
+    expect(screen.getByText('加载月度摘要失败')).toBeTruthy()
+  })
+  it('ignores older responses after filters or month change', async () => {
+    let resolveTimeline!: (value: Awaited<ReturnType<typeof reviews.timeline>>) => void
+    let resolveMonthly!: (value: Awaited<ReturnType<typeof reviews.monthly>>) => void
+    vi.mocked(reviews.preferences).mockResolvedValue({ preferences: null, version: 0 })
+    vi.mocked(reviews.timeline).mockReturnValueOnce(new Promise(resolve => { resolveTimeline = resolve }))
+      .mockResolvedValue({ items: [{ id: 'new', kind: 'check', at: '2026-01-01', symbol: 'NEW', summary: '新结果', href: '/' }], next_cursor: null })
+    vi.mocked(reviews.monthly).mockReturnValueOnce(new Promise(resolve => { resolveMonthly = resolve }))
+      .mockResolvedValue({ items: [{ symbol: 'NEW', statement: '新月份', at: '2026-01-01', counter_evidence: [], sample_scope: { watch_items: 1 }, href: '/' }] })
+    render(<ReviewsIndex />)
+    await waitFor(() => expect(reviews.timeline).toHaveBeenCalled())
+    fireEvent.change(screen.getByLabelText('股票'), { target: { value: 'NEW' } })
+    fireEvent.change(screen.getByLabelText('月份'), { target: { value: '2026-01' } })
+    expect(await screen.findByText(/新结果/)).toBeTruthy()
+    expect(await screen.findByText(/新月份/)).toBeTruthy()
+    await act(async () => {
+      resolveTimeline({ items: [], next_cursor: null })
+      resolveMonthly({ items: [] })
+    })
+    expect(screen.getByText(/新结果/)).toBeTruthy()
+    expect(screen.getByText(/新月份/)).toBeTruthy()
   })
 })

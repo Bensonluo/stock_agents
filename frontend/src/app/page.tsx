@@ -3,13 +3,25 @@
 import Link from 'next/link'
 import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { LayoutDashboard } from 'lucide-react'
+import { ArrowRight, CalendarClock, CheckCircle2, LayoutDashboard, Lightbulb, LineChart, ListTodo, Loader2, Search } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { InboxCard } from '@/components/workbench/InboxCard'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Notice } from '@/components/ui/notice'
+import { Progress } from '@/components/ui/progress'
 import { getWorkbench, Workbench } from '@/lib/workbench-api'
 
 export default function HomePage() {
-  return <Suspense fallback={<p>加载中…</p>}><WorkbenchHome /></Suspense>
+  return <Suspense fallback={<p className="container max-w-6xl px-4 py-10 text-sm text-muted-foreground">加载中…</p>}><WorkbenchHome /></Suspense>
+}
+
+function LoadingLine({ text }: { text: string }) {
+  return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />{text}</p>
 }
 
 function WorkbenchHome() {
@@ -26,32 +38,103 @@ function WorkbenchHome() {
     getWorkbench().then(value => { if (active) setData(value) }).catch(() => { if (active) setError('工作台加载失败，请稍后重试。') })
     return () => { active = false }
   }, [forwarding, query, router])
-  if (forwarding) return <p>正在打开预填的研究表单…</p>
-  return <main className="mx-auto w-full max-w-5xl min-w-0 space-y-6 px-4 py-8">
+  if (forwarding) return <main className="container max-w-6xl px-4 py-10"><LoadingLine text="正在打开预填的研究表单…" /></main>
+  return <main className="container max-w-6xl min-w-0 space-y-6 px-4 py-6">
     <PageHeader eyebrow="投研" title="工作台" description="查看跟踪变化，继续个股研究。" icon={LayoutDashboard} />
-    {error && <p role="alert">{error}</p>}
-    {!data && !error && <p>加载中…</p>}
-    {data && <>
-      {!data.workspace.writable && <p role="status">共享模式下，个人记录不可用；切换到单人本地模式后可使用跟踪。</p>}
+    {error && <Notice tone="error" role="alert">{error}</Notice>}
+    {!data && !error && <LoadingLine text="加载中…" />}
+    {data && <div className="space-y-6">
+      {!data.workspace.writable && <Notice role="status">共享模式下，个人记录不可用；切换到单人本地模式后可使用跟踪。</Notice>}
       {data.workspace.writable && !data.empty && <>
-        <section className="space-y-3"><h2 className="text-xl font-semibold">跟踪概况</h2>
-          <p>上次成功检查：{data.tracking.last_successful_check_at ?? '尚无'}</p>
-          <p>已检查 {data.tracking.checked}/{data.tracking.total}{data.tracking.total > data.tracking.checked ? `，${data.tracking.total - data.tracking.checked} 项待补查` : ''}</p>
-          <h2 className="text-xl font-semibold">待复查</h2>
-          {data.first_screen.todos.length ? data.first_screen.todos.slice(0, 5).map(item => <InboxCard key={item.id} item={item} />) : <p>暂无待复查变化。</p>}
-          <Link className="text-blue-700 underline focus-visible:outline focus-visible:outline-2" href="/inbox">查看全部待办</Link>
-          <p>数据问题：{data.first_screen.data_problems.count} 项{data.first_screen.data_problems.earliest && <> · <Link className="text-blue-700 underline focus-visible:outline focus-visible:outline-2" href="/inbox?kind=data_problem">最早：{data.first_screen.data_problems.earliest.title}</Link></>}</p>
+        <section aria-label="跟踪概况" className="grid gap-4 sm:grid-cols-3">
+          <Card className="border-slate-200/80 shadow-sm">
+            <CardContent className="flex items-center gap-3 p-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><CalendarClock className="h-4 w-4" aria-hidden /></span>
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">上次成功检查</p>
+                <p className="truncate text-sm font-semibold text-slate-900">{data.tracking.last_successful_check_at ?? '尚无'}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="border-slate-200/80 shadow-sm">
+            <CardContent className="space-y-2 p-4">
+              <p className="text-xs text-muted-foreground">检查进度</p>
+              <p className="text-sm font-semibold text-slate-900">已检查 {data.tracking.checked}/{data.tracking.total}{data.tracking.total > data.tracking.checked ? `，${data.tracking.total - data.tracking.checked} 项待补查` : ''}</p>
+              <Progress value={data.tracking.total ? (data.tracking.checked / data.tracking.total) * 100 : 0} className="h-1.5" aria-hidden />
+            </CardContent>
+          </Card>
+          <Card className="border-slate-200/80 shadow-sm">
+            <CardContent className="flex items-center gap-3 p-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><LineChart className="h-4 w-4" aria-hidden /></span>
+              <div>
+                <p className="text-xs text-muted-foreground">关注标的</p>
+                <p className="text-sm font-semibold text-slate-900">{data.tracking.count} 只</p>
+              </div>
+            </CardContent>
+          </Card>
         </section>
+
+        <Card className="border-slate-200/80 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 p-5 pb-4">
+            <div className="space-y-1">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900"><ListTodo className="h-4 w-4 text-blue-600" aria-hidden />待复查</h2>
+              <CardDescription>需要复查的变化与数据问题，按优先级列出前 5 项。</CardDescription>
+            </div>
+            <Badge variant="secondary">{data.first_screen.todos.length} 项</Badge>
+          </CardHeader>
+          <CardContent className="space-y-3 p-5 pt-0">
+            {data.first_screen.todos.length
+              ? data.first_screen.todos.slice(0, 5).map(item => <InboxCard key={item.id} item={item} />)
+              : <EmptyState icon={CheckCircle2} title="暂无待复查变化。" description="新的披露或数据变化出现后会列在这里。" />}
+            <div className="flex justify-end">
+              <Button asChild variant="outline" size="sm">
+                <Link href="/inbox">查看全部待办<ArrowRight className="ml-1.5 h-4 w-4" aria-hidden /></Link>
+              </Button>
+            </div>
+            <p className="border-t border-slate-100 pt-3 text-sm text-muted-foreground">数据问题：{data.first_screen.data_problems.count} 项{data.first_screen.data_problems.earliest && <> · <Link className="font-medium text-blue-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" href="/inbox?kind=data_problem">最早：{data.first_screen.data_problems.earliest.title}</Link></>}</p>
+          </CardContent>
+        </Card>
       </>}
-      <section className="space-y-3"><h2 className="text-xl font-semibold">个股研究</h2>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); router.push(symbol.trim() ? `/research?symbols=${encodeURIComponent(symbol.trim())}` : '/research') }}>
-          <label>股票代码 <input className="block max-w-full rounded border p-2 focus-visible:outline focus-visible:outline-2" value={symbol} onChange={event => setSymbol(event.target.value)} /></label>
-          <button className="rounded bg-blue-700 px-4 py-2 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" type="submit">开始研究</button>
-        </form>
-        {data.workspace.writable && data.recent.watch_items.length > 0 && <p>关注的股票： {data.recent.watch_items.map(item => <Link key={item.id} className="mr-3 text-blue-700 underline focus-visible:outline focus-visible:outline-2" href={`/research?symbols=${encodeURIComponent(item.symbol)}`}>{item.symbol}</Link>)}</p>}
-      </section>
-      {(data.empty || !data.workspace.writable) && <section className="space-y-2"><h2 className="text-xl font-semibold">示例问题</h2><ul className="list-disc pl-5">{data.examples.questions.map(question => <li key={question}>{question}</li>)}</ul><p>虚构数据 · {data.examples.fictional_example.symbol} · {data.examples.fictional_example.title} · {data.examples.fictional_example.note}</p></section>}
-      {data.workspace.writable && !data.empty && <section className="space-y-2"><h2 className="text-xl font-semibold">近期研究</h2>{data.recent.reports.length === 0 ? <p>暂无近期研究。</p> : <ul>{data.recent.reports.map(report => <li key={report.thread_id}><Link className="text-blue-700 underline focus-visible:outline focus-visible:outline-2" href={`/result?thread_id=${encodeURIComponent(report.thread_id)}`}>{report.symbol} · {report.action} · {report.created_at}</Link></li>)}</ul>}</section>}
-    </>}
+
+      <Card className="border-slate-200/80 shadow-sm">
+        <CardHeader className="space-y-1 p-5 pb-4">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900"><LineChart className="h-4 w-4 text-blue-600" aria-hidden />个股研究</h2>
+          <CardDescription>输入股票代码，跳到研究页并预填；留空则打开空白的研究表单。</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 p-5 pt-0">
+          <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); router.push(symbol.trim() ? `/research?symbols=${encodeURIComponent(symbol.trim())}` : '/research') }}>
+            <div className="min-w-[200px] flex-1 space-y-1.5">
+              <Label htmlFor="home-symbol">股票代码</Label>
+              <Input id="home-symbol" placeholder="如 AAPL、600519、00700" value={symbol} onChange={event => setSymbol(event.target.value)} />
+            </div>
+            <Button type="submit" className="shadow-sm shadow-blue-600/20"><Search className="mr-2 h-4 w-4" aria-hidden />开始研究</Button>
+          </form>
+          {data.workspace.writable && data.recent.watch_items.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm"><span className="text-muted-foreground">关注的股票：</span>{data.recent.watch_items.map(item => <Link key={item.id} className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" href={`/research?symbols=${encodeURIComponent(item.symbol)}`}>{item.symbol}</Link>)}</div>}
+        </CardContent>
+      </Card>
+
+      {(data.empty || !data.workspace.writable) && <Card className="border-slate-200/80 shadow-sm">
+        <CardHeader className="space-y-1 p-5 pb-4">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900"><Lightbulb className="h-4 w-4 text-amber-500" aria-hidden />示例问题</h2>
+          <CardDescription>还没有个人记录时，可以先从这些问题开始。</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 p-5 pt-0">
+          <ul className="grid gap-2">{data.examples.questions.map(question => <li key={question} className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-700">{question}</li>)}</ul>
+          <p className="text-xs text-muted-foreground">虚构数据 · {data.examples.fictional_example.symbol} · {data.examples.fictional_example.title} · {data.examples.fictional_example.note}</p>
+        </CardContent>
+      </Card>}
+
+      {data.workspace.writable && !data.empty && <Card className="border-slate-200/80 shadow-sm">
+        <CardHeader className="space-y-1 p-5 pb-4">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900"><LineChart className="h-4 w-4 text-blue-600" aria-hidden />近期研究</h2>
+          <CardDescription>最近完成的个股研究报告。</CardDescription>
+        </CardHeader>
+        <CardContent className="p-5 pt-0">
+          {data.recent.reports.length === 0
+            ? <EmptyState title="暂无近期研究。" description="完成一次个股研究后，报告会列在这里。" />
+            : <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">{data.recent.reports.map(report => <li key={report.thread_id} className="px-3 py-2.5 text-sm"><Link className="font-medium text-blue-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" href={`/result?thread_id=${encodeURIComponent(report.thread_id)}`}>{report.symbol} · {report.action} · {report.created_at}</Link></li>)}</ul>}
+        </CardContent>
+      </Card>}
+    </div>}
   </main>
 }

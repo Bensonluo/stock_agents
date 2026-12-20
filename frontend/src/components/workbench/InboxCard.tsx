@@ -2,9 +2,33 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Notice } from '@/components/ui/notice'
 import { InboxItem, recheckItem, snoozeItem } from '@/lib/workbench-api'
 
-const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 focus-visible:outline-offset-2'
+const KIND_NAMES: Record<InboxItem['kind'], string> = {
+  review: '复查',
+  data_problem: '数据问题',
+  manual_due: '人工复查到期',
+  risk_limit: '风险上限',
+}
+
+const KIND_STYLES: Record<InboxItem['kind'], string> = {
+  review: 'border-blue-200 bg-blue-50 text-blue-700',
+  data_problem: 'border-amber-200 bg-amber-50 text-amber-800',
+  manual_due: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  risk_limit: 'border-rose-200 bg-rose-50 text-rose-700',
+}
+
+const STATUS_NAMES: Record<InboxItem['status'], string> = {
+  open: '待处理',
+  snoozed: '已暂缓',
+  done: '已完成',
+}
 
 export function InboxCard({ item, onChange, writable = true }: { item: InboxItem; onChange?: () => void; writable?: boolean }) {
   const [until, setUntil] = useState('')
@@ -20,16 +44,26 @@ export function InboxCard({ item, onChange, writable = true }: { item: InboxItem
   const href = item.kind === 'risk_limit' ? '/portfolio'
     : item.kind === 'review' && item.check_id?.trim() ? `/reviews/${encodeURIComponent(item.check_id)}`
     : tracking
-  return <article className="min-w-0 rounded-lg border p-4 space-y-2 break-words" aria-label={item.title}>
-    <h3 className="font-semibold">{href ? <Link className={`text-blue-700 underline ${focus}`} href={href}>{item.title}</Link> : item.title}</h3>
-    <p>{item.market} {item.symbol} · {item.summary}</p>
-    {item.conditions.length > 0 && <ul className="list-disc pl-5">{item.conditions.map((condition, index) => <li key={`${condition.rule_id}-${condition.target_period}-${index}`}>{condition.target_period} · {condition.outcome}{condition.value !== null && ` · ${condition.value}`}{condition.difference !== null && ` · 差额 ${condition.difference}`}</li>)}</ul>}
-    {item.data_problem && <p>数据问题自 {item.data_problem.since} 起：{item.data_problem.detail || item.data_problem.code}</p>}
-    {onChange && writable && item.status !== 'done' && <div className="flex flex-wrap items-end gap-2">
-      {item.kind === 'data_problem' && watchId && <button className={`rounded border px-3 py-2 ${focus}`} disabled={busy} onClick={() => perform(() => recheckItem(watchId))}>补查</button>}
-      <label className="text-sm">暂缓至 <input className="block max-w-full rounded border p-2" type="datetime-local" value={until} onChange={event => setUntil(event.target.value)} /></label>
-      <button className={`rounded border px-3 py-2 ${focus}`} disabled={busy || !until} onClick={() => perform(() => snoozeItem(item.id, new Date(until).toISOString()))}>暂缓</button>
+  return <article aria-label={item.title} className="min-w-0 space-y-2.5 rounded-lg border border-slate-200 bg-white p-4 break-words shadow-sm transition-colors hover:border-slate-300">
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <Badge variant="outline" className={KIND_STYLES[item.kind]}>{KIND_NAMES[item.kind]}</Badge>
+      <span className="font-medium text-slate-600">{item.market} {item.symbol}</span>
+      {item.status !== 'open' && <span className="text-slate-400">{STATUS_NAMES[item.status]}</span>}
+    </div>
+    <h3 className="text-sm font-semibold leading-snug text-slate-900">
+      {href ? <Link className="rounded-sm underline-offset-4 transition-colors hover:text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" href={href}>{item.title}</Link> : item.title}
+    </h3>
+    <p className="text-sm text-slate-600">{item.summary}</p>
+    {item.conditions.length > 0 && <ul className="space-y-1 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">{item.conditions.map((condition, index) => <li key={`${condition.rule_id}-${condition.target_period}-${index}`}>{condition.target_period} · {condition.outcome}{condition.value !== null && ` · ${condition.value}`}{condition.difference !== null && ` · 差额 ${condition.difference}`}</li>)}</ul>}
+    {item.data_problem && <p className="rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">数据问题自 {item.data_problem.since} 起：{item.data_problem.detail || item.data_problem.code}</p>}
+    {onChange && writable && item.status !== 'done' && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+      {item.kind === 'data_problem' && watchId && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => perform(() => recheckItem(watchId))}><RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />补查</Button>}
+      <div className="space-y-1">
+        <Label htmlFor={`snooze-${item.id}`} className="text-xs text-muted-foreground">暂缓至</Label>
+        <Input id={`snooze-${item.id}`} className="h-9 w-auto" type="datetime-local" value={until} onChange={event => setUntil(event.target.value)} />
+      </div>
+      <Button type="button" size="sm" disabled={busy || !until} onClick={() => perform(() => snoozeItem(item.id, new Date(until).toISOString()))}>暂缓</Button>
     </div>}
-    {error && <p role="alert">{error}</p>}
+    {error && <Notice tone="error" role="alert">{error}</Notice>}
   </article>
 }

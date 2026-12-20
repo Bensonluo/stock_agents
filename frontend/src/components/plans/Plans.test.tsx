@@ -76,3 +76,17 @@ it('creates a walk-forward candidate draft without presenting its stitched perfo
   await screen.findByText('查看已保存的方案')
   expect(JSON.parse(fetcher.mock.calls[0][1].body as string).candidate).toBe('defensive')
 })
+
+it('associates each candidate name label with its own input', () => {
+  render(<><SavePlan experimentId="e1" candidate="first" /><SavePlan experimentId="e1" candidate="second" /></>)
+  for (const button of screen.getAllByRole('button', { name: /从该候选新建方案/ })) fireEvent.click(button)
+  const inputs = screen.getAllByRole('textbox', { name: '方案名称' }) as HTMLInputElement[]
+  const labels = screen.getAllByText('方案名称') as HTMLLabelElement[]
+  expect(inputs).toHaveLength(2)
+  expect(inputs[0].id).not.toBe(inputs[1].id)
+  expect(labels[0].control).toBe(inputs[0])
+  expect(labels[1].control).toBe(inputs[1])
+  fireEvent.change(inputs[1], { target: { value: '第二个方案' } })
+  expect(inputs[0].value).toBe('')
+  expect(inputs[1].value).toBe('第二个方案')
+})
