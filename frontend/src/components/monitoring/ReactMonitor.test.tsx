@@ -55,4 +55,22 @@ describe('ReactMonitor', () => {
     render(<ReactMonitor threadId="react-1" />)
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('智能体研究监控')
   })
+
+  it('states what the run was asked for in place of its id, and the id without it', async () => {
+    vi.spyOn(API, 'getReactProgress').mockResolvedValue({
+      ...PROGRESS,
+      symbols: ['600519', 'AAPL'],
+      query: '当前估值处于什么区间',
+    } as never)
+    render(<ReactMonitor threadId="react-1" />)
+    const asked = await screen.findByText('600519、AAPL · 当前估值处于什么区间')
+    expect(asked.getAttribute('title')).toBe('600519、AAPL · 当前估值处于什么区间')
+    expect(screen.queryByText(/线程/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the id when a run states nothing it was asked for', async () => {
+    vi.spyOn(API, 'getReactProgress').mockResolvedValue(PROGRESS as never)
+    render(<ReactMonitor threadId="react-1" />)
+    expect(await screen.findByText('线程 react-1...')).toBeInTheDocument()
+  })
 })

@@ -9,6 +9,7 @@ import { Progress } from '@/components/ui/progress'
 import { API } from '@/lib/utils'
 import type { ReactProgressResponse } from '@/lib/utils'
 import { toolLabel } from '@/lib/tool-names'
+import { readRunProgress } from '@/lib/run-progress'
 import { useDataSourceHealth } from './useDataSourceHealth'
 import { DataSourceHealthPanel } from './DataSourceHealthPanel'
 import { AgentHealthPanel } from './AgentHealthPanel'
@@ -30,11 +31,6 @@ const STEP_META: Record<string, { label: string; hex: string }> = {
 
 // ReAct 循环的展示顺序(推理→工具→观察→反思，随后回到推理)
 const PIPELINE = ['starting', 'reasoning', 'executing_tools', 'observing', 'reflecting'] as const
-
-const formatElapsed = (ms: number) => {
-  const s = Math.floor(ms / 1000)
-  return s >= 60 ? `${Math.floor(s / 60)}分${String(s % 60).padStart(2, '0')}秒` : `${s}秒`
-}
 
 export function ReactMonitor({ threadId }: { threadId: string }) {
   const router = useRouter()
@@ -106,26 +102,45 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
     if (el) el.scrollTop = el.scrollHeight
   }, [progress?.tool_call_history.length])
 
+  const runContext = [progress?.symbols?.join('、'), progress?.query].filter(Boolean).join(' · ')
+
   const stepInfo = STEP_META[progress?.current_step || 'starting'] || STEP_META.starting
-  const iterPct = progress ? Math.round((progress.iteration / progress.max_iterations) * 100) : 0
+  const runProgress = progress
+    ? readRunProgress({
+        elapsedMs,
+        iteration: progress.iteration,
+        maxIterations: progress.max_iterations,
+        status: progress.status === 'completed' || progress.status === 'failed' ? progress.status : 'processing',
+      })
+    : null
 
   return (
     <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 items-center gap-4">
           <Button variant="ghost" size="icon" onClick={() => router.push('/')}>
             <ArrowLeft className="h-5 w-5" />
             <span className="sr-only">返回工作台</span>
           </Button>
-          <div>
+          <div className="min-w-0">
             <h1 className="text-2xl font-bold">智能体研究监控</h1>
-            <p className="text-sm text-muted-foreground font-mono">线程 {threadId.slice(0, 24)}...</p>
+            {/* The run's question comes before its id: an id tells a reader nothing to wait for. */}
+            <p
+              className="truncate text-sm text-muted-foreground"
+              title={runContext || `线程 ${threadId}`}
+            >
+              {runContext || <span className="font-mono">线程 {threadId.slice(0, 24)}...</span>}
+            </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {polling && <Loader2 className="h-4 w-4 animate-spin text-blue-500" />}
-          <Badge variant={progress?.status === 'completed' ? 'success' : progress?.status === 'failed' ? 'destructive' : 'default'}>
+          {/* A phone's header line is short: the status keeps one line and the thread id gives way. */}
+          <Badge
+            variant={progress?.status === 'completed' ? 'success' : progress?.status === 'failed' ? 'destructive' : 'default'}
+            className="whitespace-nowrap"
+          >
             {progress?.status === 'completed' ? '已完成' : progress?.status === 'failed' ? '失败' : '处理中'}
           </Badge>
         </div>
@@ -160,7 +175,8 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
                 const active = progress.status === 'processing' && progress.current_step === step
                 return (
                   <div key={step} className="flex items-center gap-1">
-                    {idx > 0 && <ChevronRight className="h-3 w-3 text-slate-300" />}
+                    {/* On a phone the steps wrap onto two rows, and a connector that opens a row reads as a stray dot. */}
+                    {idx > 0 && <ChevronRight className="hidden h-3 w-3 text-slate-300 sm:block" />}
                     <div
                       className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-all duration-300 ${
                         active
@@ -175,7 +191,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
                   </div>
                 )
               })}
-              <ChevronRight className="h-3 w-3 text-slate-300" />
+              <ChevronRight className="hidden h-3 w-3 text-slate-300 sm:block" />
               <div
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors ${
                   progress.status === 'completed'
@@ -191,13 +207,13 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
               </div>
             </div>
             <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <span>迭代 {progress.iteration} / {progress.max_iterations}</span>
+              {runProgress?.rounds ?? <span />}
               <span className="tabular-nums">
-                {elapsedMs !== null ? `已运行 ${formatElapsed(elapsedMs)}` : '计时不可用'}
-                {' · '}{iterPct}%
+                {runProgress?.elapsed}
+                {runProgress?.expectation ? ` · ${runProgress.expectation}` : ''}
               </span>
-            </div>
-            <Progress value={iterPct} className="h-2" />
+</div>
+            <Progress value={runProgress?.bar ?? 0} className="h-2" />
           </CardContent>
         </Card>
       )}

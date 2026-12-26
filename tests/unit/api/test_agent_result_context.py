@@ -98,3 +98,52 @@ async def test_interrupted_run_states_so_in_chinese(clean_store, monkeypatch, st
     assert answer.endswith("。")
     assert routes._results["react-ctx"]["query"] == "问一下"
     assert routes._results["react-ctx"]["symbols"] == ["AAPL"]
+
+
+@pytest.mark.asyncio
+async def test_progress_names_the_query_and_symbols_of_a_running_analysis(clean_store) -> None:
+    routes._progress_states["react-ctx"] = {
+        "thread_id": "react-ctx",
+        "status": "processing",
+        "iteration": 0,
+        "max_iterations": 15,
+        "tools_used": [],
+        "tool_call_history": [],
+        "current_step": "starting",
+        "started_at": "2026-12-27T00:00:00+00:00",
+        "completed_at": None,
+        "query": "分析这只股票的投资价值",
+        "symbols": ["600519"],
+    }
+
+    progress = await routes.get_progress("react-ctx")
+
+    assert progress.query == "分析这只股票的投资价值"
+    assert progress.symbols == ["600519"]
+
+
+@pytest.mark.asyncio
+async def test_progress_of_a_stored_run_reads_its_record(monkeypatch) -> None:
+    record = MagicMock(
+        status="completed",
+        result="{}",
+        symbols='["600519", "AAPL", 7, null]',
+        query="当前估值处于什么区间",
+        created_at="2026-12-27T00:00:00+00:00",
+        updated_at="2026-12-27T00:00:40+00:00",
+    )
+    database = MagicMock()
+    database.get_record.return_value = record
+    monkeypatch.setattr(routes, "get_database", lambda: database)
+    monkeypatch.setattr(routes, "_progress_states", {})
+
+    progress = await routes.get_progress("react-stored")
+
+    assert progress.query == "当前估值处于什么区间"
+    assert progress.symbols == ["600519", "AAPL"]
+
+
+def test_record_symbols_without_a_list_reads_empty() -> None:
+    assert routes._record_symbols("") == []
+    assert routes._record_symbols("not json") == []
+    assert routes._record_symbols('{"a": 1}') == []

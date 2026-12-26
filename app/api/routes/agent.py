@@ -96,6 +96,9 @@ class ProgressResponse(BaseModel):
     current_step: str
     started_at: str | None
     completed_at: str | None
+    # What the run was asked for, so a monitor states it before a result exists.
+    query: str | None = None
+    symbols: list[str] = Field(default_factory=list)
 
 
 @router.post(
@@ -147,6 +150,8 @@ async def get_progress(thread_id: str):
                 current_step="completed" if record.status == "completed" else "failed",
                 started_at=record.created_at,
                 completed_at=record.updated_at,
+                query=record.query or None,
+                symbols=_record_symbols(record.symbols),
             )
     except Exception:
         pass
@@ -382,6 +387,15 @@ def _save_to_db(thread_id: str, query: str, symbols: list[str], result: dict, st
         logger.warning(f"Failed to save to DB for {thread_id}: {e}")
 
 
+def _record_symbols(raw: str) -> list[str]:
+    """The symbols a stored record was asked for; empty when it states none."""
+    try:
+        parsed = json.loads(raw) if raw else []
+    except (TypeError, ValueError):
+        return []
+    return [s for s in parsed if isinstance(s, str)] if isinstance(parsed, list) else []
+
+
 async def _run_guarded_analysis(
     thread_id: str,
     query: str,
@@ -414,6 +428,10 @@ async def _run_analysis(thread_id: str, query: str, symbols: list[str], max_iter
         "started_at": datetime.now(UTC).isoformat(),
         "completed_at": None,
     }
+
+    # Stated from the first poll: the run has not produced a result to read them from.
+    _progress_states[thread_id]["query"] = query
+    _progress_states[thread_id]["symbols"] = list(symbols)
 
     # Create DB record immediately
     _save_to_db(thread_id, query, symbols, {}, "running")

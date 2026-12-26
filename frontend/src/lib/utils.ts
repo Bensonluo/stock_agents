@@ -832,6 +832,9 @@ export interface ReactProgressResponse {
   max_iterations: number
   tools_used: string[]
   tool_names_zh?: Record<string, string>
+  /** What the run was asked for; absent on a backend that predates the two fields. */
+  query?: string | null
+  symbols?: string[]
   tool_call_history: Array<{
     tool: string
     args: Record<string, any>
