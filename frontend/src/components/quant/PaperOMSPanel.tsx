@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { NativeSelect } from '@/components/ui/native-select'
 import {
   QUANT_API,
   defaultStrategyIds,
@@ -258,41 +259,58 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
               新建模拟盘账户
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <Input
-                aria-label="账户编号"
-                placeholder="账户编号，如 desk-us-1"
-                value={newAcctId}
-                onChange={(e) => setNewAcctId(e.target.value)}
-              />
-              <select
-                aria-label="市场"
-                value={newAcctMarket}
-                onChange={(e) =>
-                  setNewAcctMarket(e.target.value as (typeof ACCOUNT_MARKETS)[number]['value'])
-                }
-                className="h-10 rounded-md border border-input bg-background px-2 text-sm"
-              >
-                {ACCOUNT_MARKETS.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1.5">
+                <Label htmlFor="oms-new-id">账户编号</Label>
+                <Input
+                  id="oms-new-id"
+                  placeholder="如 desk-us-1"
+                  autoComplete="off"
+                  value={newAcctId}
+                  onChange={(e) => setNewAcctId(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="oms-new-market">市场</Label>
+                <NativeSelect
+                  id="oms-new-market"
+                  value={newAcctMarket}
+                  onChange={(e) =>
+                    setNewAcctMarket(e.target.value as (typeof ACCOUNT_MARKETS)[number]['value'])
+                  }
+                >
+                  {ACCOUNT_MARKETS.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
             </div>
-            <Input
-              aria-label="账户名称"
-              placeholder="账户名称"
-              value={newAcctName}
-              onChange={(e) => setNewAcctName(e.target.value)}
-            />
-            <Input
-              aria-label="初始资金"
-              type="number"
-              min={10000}
-              step={10000}
-              value={newAcctCash}
-              onChange={(e) => setNewAcctCash(e.target.value)}
-            />
+            <div className="space-y-1.5">
+              <Label htmlFor="oms-new-name">账户名称</Label>
+              <Input
+                id="oms-new-name"
+                placeholder="给这个账户起个名字"
+                autoComplete="off"
+                value={newAcctName}
+                onChange={(e) => setNewAcctName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="oms-new-cash">初始资金</Label>
+              <Input
+                id="oms-new-cash"
+                aria-describedby="oms-new-cash-hint"
+                type="number"
+                min={10000}
+                step={10000}
+                value={newAcctCash}
+                onChange={(e) => setNewAcctCash(e.target.value)}
+              />
+              <p id="oms-new-cash-hint" className="text-xs text-muted-foreground">
+                以所选市场的货币计，至少 10,000。
+              </p>
+            </div>
             <Button type="submit" variant="secondary" className="w-full" disabled={busy}>
                 新建账户
               </Button>

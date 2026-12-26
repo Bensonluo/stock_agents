@@ -8,6 +8,7 @@ import { reviewZh } from '@/lib/reviews-zh'
 import { loadErrorZh } from '@/lib/api-error'
 import { LIST_SEPARATORS } from '@/lib/parse'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
@@ -112,6 +113,7 @@ export function ReviewsIndex() {
       .finally(() => { if (timelineGeneration.current === generation) setLoadingMore(false) })
   }
   const [savedNote, setSavedNote] = useState('')
+  const [clearAsking, setClearAsking] = useState<string | null>(null)
   const save = async () => { try { const p = await reviews.save({ horizons: splitList(draft.horizons), metrics: splitList(draft.metrics), topics: splitList(draft.topics) }, prefs.version); setPrefs(p); setError(''); setSavedNote('偏好已保存') } catch { setError('保存失败，记录可能已变化，请刷新后重试') } }
   const clear = async () => {
     // Clearing removes what the reader saved, so it asks first and names what goes.
@@ -119,8 +121,11 @@ export function ReviewsIndex() {
     const savedCount = saved ? [...saved.horizons, ...saved.metrics, ...saved.topics].length : 0
     // What is typed but not saved goes too, so an unsaved draft asks in its own words.
     const draftCount = (['horizons', 'metrics', 'topics'] as const).reduce((n, key) => n + splitList(draft[key]).length, 0)
-    if (savedCount > 0 && !window.confirm(`清除已保存的 ${savedCount} 项研究偏好？清除后需要重新填写。`)) return
-    if (savedCount === 0 && draftCount > 0 && !window.confirm(`清空尚未保存的 ${draftCount} 项？`)) return
+    // The choice is made in a dialog that states what goes; nothing goes before it is confirmed.
+    if (savedCount > 0) { setClearAsking(`清除已保存的 ${savedCount} 项研究偏好？清除后需要重新填写。`); return }
+    if (draftCount > 0) { setClearAsking(`清空尚未保存的 ${draftCount} 项？`); return }
+    await clearConfirmed() }
+  const clearConfirmed = async () => { setClearAsking(null)
     try { const p = await reviews.clear(prefs.version); setPrefs(p); setDraft({ horizons: '', metrics: '', topics: '' }); setError(''); setSavedNote('已清除偏好') } catch { setError('清除失败，记录可能已变化，请刷新后重试') } }
   // A state that does not read leaves the form in place; only a stated refusal closes it.
   const { workspace } = useWorkspace()
@@ -220,9 +225,13 @@ export function ReviewsIndex() {
         </dl>}
         {writable && <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" onClick={save}>保存偏好</Button>
-          <Button type="button" size="sm" variant="outline" onClick={clear} disabled={!prefs.preferences && !draft.horizons && !draft.metrics && !draft.topics}>清除偏好</Button>
+          <Button type="button" size="sm" variant="outline" id="prefs-clear" onClick={clear} disabled={!prefs.preferences && !draft.horizons && !draft.metrics && !draft.topics}>清除偏好</Button>
         </div>}
         {savedNote && <Notice tone="success" role="status">{savedNote}</Notice>}
+        {clearAsking && <ConfirmDialog title="清除研究偏好" triggerId="prefs-clear" confirmLabel={prefs.preferences ? '清除偏好' : '清空未保存的内容'}
+          onClose={() => setClearAsking(null)} onConfirm={clearConfirmed}>
+          <p>{clearAsking}</p>
+        </ConfirmDialog>}
       </CardContent>
     </Card>
   </div>

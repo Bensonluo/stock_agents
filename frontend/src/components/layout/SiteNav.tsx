@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import {
@@ -54,6 +54,82 @@ export function SiteNav() {
   const moreItems = NAV_ITEMS.filter((item) => !MOBILE_TAB_HREFS.includes(item.href))
   const moreHoldsActive = moreItems.some(isActive)
 
+  // Where the pages the line cannot hold begin; every page fits until a width says otherwise.
+  const [hiddenFrom, setHiddenFrom] = useState(NAV_ITEMS.length)
+  const navRef = useRef<HTMLElement>(null)
+  const measureRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const nav = navRef.current
+      const track = measureRef.current
+      // Without a laid-out width (a test environment) every page is listed.
+      if (!nav || !track || nav.clientWidth === 0) {
+        setHiddenFrom(NAV_ITEMS.length)
+        return
+      }
+      const widths = [...track.children].map((part) => part.getBoundingClientRect().width)
+      const gap = parseFloat(getComputedStyle(track).columnGap || '0') || 0
+      const moreWidth = widths[widths.length - 1]
+      const line = (count: number) =>
+        widths.slice(0, count).reduce((sum, width) => sum + width, 0) + (count > 1 ? gap * (count - 1) : 0)
+      let fits = 0
+      for (let count = NAV_ITEMS.length; count >= 0; count -= 1) {
+        const needed = line(count) + (count < NAV_ITEMS.length ? gap + moreWidth : 0)
+        if (needed <= nav.clientWidth) {
+          fits = count
+          break
+        }
+      }
+      setHiddenFrom(fits)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    if (navRef.current) observer.observe(navRef.current)
+    return () => observer.disconnect()
+  }, [])
+
+  const heldHoldsActive = NAV_ITEMS.slice(hiddenFrom).some(isActive)
+
+  // A press outside the line's 更多, or Escape, closes it.
+  useEffect(() => {
+    if (!moreOpen || hiddenFrom === NAV_ITEMS.length) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (event.target instanceof Node && navRef.current?.contains(event.target)) return
+      setMoreOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoreOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [moreOpen, hiddenFrom])
+
+  const renderItem = ({ href, label, icon: Icon, exact, divider }: NavItem) => {
+    const active = exact ? pathname === href : pathname.startsWith(href)
+    return (
+      <div key={href} className="flex items-center gap-1 shrink-0">
+        {divider && <span aria-hidden className="mx-1 h-5 w-px bg-slate-200" />}
+        <Link
+          href={href}
+          aria-current={active ? 'page' : undefined}
+          className={`flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg transition-colors ${FOCUS} ${
+            active
+              ? 'bg-blue-50 text-blue-700 font-medium'
+              : 'text-muted-foreground hover:text-foreground hover:bg-slate-100'
+          }`}
+        >
+          <Icon className="h-4 w-4" />
+          <span>{label}</span>
+        </Link>
+      </div>
+    )
+  }
   useEffect(() => {
     setMoreOpen(false)
   }, [pathname])
@@ -67,30 +143,67 @@ export function SiteNav() {
 
   return (
     <>
+      {/* The pages that do not fit the line sit behind 更多, as on a phone, instead of being scrolled out of sight. */}
       <nav
-        className="hidden sm:flex items-end gap-3 overflow-x-auto whitespace-nowrap max-w-full min-w-0"
+        ref={navRef}
+        className="relative hidden sm:flex items-end whitespace-nowrap flex-1 min-w-0"
         aria-label="主导航"
       >
-        {NAV_ITEMS.map(({ href, label, icon: Icon, exact, divider }) => {
-          const active = exact ? pathname === href : pathname.startsWith(href)
-          return (
-            <div key={href} className="flex items-center gap-1 shrink-0">
-              {divider && <span aria-hidden className="mx-1 h-5 w-px bg-slate-200" />}
-              <Link
-                href={href}
-                aria-current={active ? 'page' : undefined}
+        {/* Laid out at natural width and never shown, to be measured on every resize; clipped, so it cannot widen the page. */}
+        <div aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none">
+          <div ref={measureRef} className="invisible absolute top-0 left-0 flex items-end gap-3">
+            {NAV_ITEMS.map(renderItem)}
+            <span className="flex items-center gap-1.5 text-sm px-3 py-1.5">
+              <MoreHorizontal className="h-4 w-4" />
+              更多
+            </span>
+          </div>
+        </div>
+        <div className="flex items-end gap-3 min-w-0">
+          {NAV_ITEMS.slice(0, hiddenFrom).map(renderItem)}
+          {hiddenFrom < NAV_ITEMS.length && (
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-expanded={moreOpen}
+                aria-label="更多页面"
+                onClick={() => setMoreOpen((open) => !open)}
                 className={`flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg transition-colors ${FOCUS} ${
-                  active
+                  moreOpen || heldHoldsActive
                     ? 'bg-blue-50 text-blue-700 font-medium'
                     : 'text-muted-foreground hover:text-foreground hover:bg-slate-100'
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                <span>{label}</span>
-              </Link>
+                <MoreHorizontal className="h-4 w-4" />
+                更多
+              </button>
+              {moreOpen && (
+                <ul className="absolute right-0 top-full mt-2 z-50 min-w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                  {NAV_ITEMS.slice(hiddenFrom).map((item) => {
+                    const { href, label, icon: Icon } = item
+                    const active = isActive(item)
+                    return (
+                      <li key={href}>
+                        <Link
+                          href={href}
+                          aria-current={active ? 'page' : undefined}
+                          className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm ${FOCUS} ${
+                            active
+                              ? 'bg-blue-50 text-blue-700 font-medium'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-slate-100'
+                          }`}
+                        >
+                          <Icon className="h-4 w-4" />
+                          {label}
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </div>
-          )
-        })}
+          )}
+        </div>
       </nav>
       {mounted &&
         createPortal(

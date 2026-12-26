@@ -1,6 +1,8 @@
 'use client'
 
+import Link from 'next/link'
 import { fetchOrUnreachable } from '@/lib/api-error'
+import { resultHref } from '@/lib/result-mode'
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -40,13 +42,14 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
     useDataSourceHealth()
   const [error, setError] = useState<string | null>(null)
   const [polling, setPolling] = useState(true)
+  const [notFound, setNotFound] = useState(false)
 
   const fetchWorkflow = useCallback(async () => {
     if (!threadId) return
     try {
       const res = await fetchOrUnreachable(`${API_BASE}/monitor/workflow/${threadId}`)
       if (!res.ok) {
-        if (res.status === 404) { setError('未找到工作流'); return }
+        if (res.status === 404) { setNotFound(true); setPolling(false); return }
         throw new Error(`HTTP ${res.status}`)
       }
       const data = await res.json()
@@ -95,6 +98,39 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
       case 'failed': return 'bg-red-500/10 border-red-500/50'
       default: return 'bg-gray-500/10 border-gray-500/50'
     }
+  }
+
+  if (notFound) {
+    return (
+      <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
+        <div className="flex items-center gap-4">
+          <Button variant="ghost" size="icon" onClick={() => router.push('/')}>
+            <ArrowLeft className="h-5 w-5" />
+            <span className="sr-only">返回工作台</span>
+          </Button>
+          <div>
+            <h1 className="text-2xl font-bold">工作流监控</h1>
+            <p className="text-sm text-muted-foreground font-mono">线程 {threadId.slice(0, 20)}...</p>
+          </div>
+        </div>
+        <Card>
+          <CardContent className="space-y-4 p-6">
+            <p className="text-sm">这次运行的进度已经不在了，监控页看不到它的过程。</p>
+            <p className="text-sm text-muted-foreground">
+              运行结束后进度只保留到服务重启；已经写好的报告不受影响。
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Button asChild>
+                <Link href={resultHref(threadId)}>查看报告</Link>
+              </Button>
+              <Button variant="outline" onClick={() => router.push('/monitoring')}>
+                查看最近的运行
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
   }
 
   return (
