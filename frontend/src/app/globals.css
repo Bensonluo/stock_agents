@@ -267,3 +267,13 @@
     min-height: 2.75rem;
   }
 }
+
+/* The phone's bottom navigation bar stands over the last 54px of the window. A
+   control the keyboard focuses near the bottom is scrolled to the window's edge
+   and lands under it (WCAG 2.2 SC 2.4.11 Focus Not Obscured), so a scroll into
+   view keeps the bar's height, and a little air, free. */
+@media (max-width: 639px) {
+  html {
+    scroll-padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}

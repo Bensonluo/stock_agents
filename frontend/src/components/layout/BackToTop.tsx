@@ -16,12 +16,13 @@ export function BackToTop() {
 
   if (!visible) return null
 
+  // On a phone the button stands above the bottom navigation bar, which would cover its lower part.
   return (
     <button
       type="button"
       aria-label="返回顶部"
       onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-      className="no-print fixed bottom-6 right-6 z-40 h-10 w-10 rounded-full bg-slate-900 text-white shadow-lg shadow-slate-900/20 hover:bg-slate-700 flex items-center justify-center transition-colors"
+      className="no-print fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] right-6 z-40 sm:bottom-6 h-10 w-10 rounded-full bg-slate-900 text-white shadow-lg shadow-slate-900/20 hover:bg-slate-700 flex items-center justify-center transition-colors"
     >
       <ArrowUp className="h-5 w-5" />
     </button>

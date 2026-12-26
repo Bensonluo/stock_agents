@@ -143,3 +143,24 @@ class TestOptionRegimeWarnings:
         assert decision["action"] == "buy"
         assert len(decision["warnings"]) == 1
         assert "自满" in decision["warnings"][0]
+
+
+class TestUnstatedSize:
+    def test_a_size_the_tool_did_not_state_reads_unknown_and_keeps_the_action(self, monkeypatch) -> None:
+        for sizing in ({}, {"TEST": {"error": "risk data missing"}}):
+            state = _state(regime=None)
+            state["tool_results"]["calculate_position_size"] = sizing
+
+            decision = _decision(monkeypatch, "approve", state)
+
+            assert decision["action"] in {"buy", "add"}
+            assert decision["position_size"] is None
+            assert decision["decision_status"] == "assessed"
+
+    def test_a_cap_does_not_turn_an_unknown_size_into_one(self, monkeypatch) -> None:
+        state = _state(regime=None)
+        state["tool_results"]["calculate_position_size"] = {}
+
+        decision = _decision(monkeypatch, "limit", state)
+
+        assert decision["position_size"] is None

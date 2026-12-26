@@ -372,8 +372,10 @@ def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
         )
 
         sizing = pos_bucket.get(sym, {}) if isinstance(pos_bucket, dict) else {}
-        position_size = sizing.get("position_size", 0) if isinstance(sizing, dict) else 0
-        position_size = float(position_size or 0)
+        # A size the tool did not state for this symbol is unknown, not zero: zero
+        # reads as a decision to hold none, beside an action that says to add.
+        stated_size = sizing.get("position_size") if isinstance(sizing, dict) else None
+        position_size = float(stated_size) if isinstance(stated_size, int | float) else None
 
         committee = synthesis_by_symbol.get(sym, {}).get("committee", {})
         verdict = committee.get("verdict", "watch")
@@ -389,7 +391,7 @@ def _build_report_data(state: dict[str, Any]) -> dict[str, Any]:
             position_size = 0.0
             confidence = min(confidence, 0.5)
         elif verdict == "limit" and isinstance(position_cap, int | float):
-            position_size = min(position_size, float(position_cap))
+            position_size = min(position_size, float(position_cap)) if position_size is not None else None
 
         if decision_status == "insufficient_data":
             # The sizing tool may have run independently of the missing quote

@@ -108,7 +108,7 @@ export function DataSourceHealthPanel({
                     </span>
                   </div>
                   {stats.last_error && (
-                    <p className="mt-1 text-xs text-red-600/80 truncate" title={stats.last_error}>
+                    <p className="mt-1 truncate text-xs text-red-600" title={stats.last_error}>
                       最近错误：{providerErrorZh(stats.last_error)}
                     </p>
                   )}

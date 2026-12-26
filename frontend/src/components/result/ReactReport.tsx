@@ -639,7 +639,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                 const trendZh: Record<string, string> = { bull: '牛市', bear: '熊市', neutral: '震荡' }
                 const trendColor: Record<string, string> = { bull: 'text-green-700', bear: 'text-red-600', neutral: 'text-slate-600' }
                 const volZh: Record<string, string> = { elevated: '高波动', calm: '平静', normal: '正常' }
-                const volColor: Record<string, string> = { elevated: 'text-amber-700', calm: 'text-sky-600', normal: 'text-slate-600' }
+                const volColor: Record<string, string> = { elevated: 'text-amber-700', calm: 'text-sky-700', normal: 'text-slate-600' }
                 return (
                   <div className="p-3 border border-slate-200 rounded-lg space-y-1 text-xs">
                     {reg.trend != null && (
