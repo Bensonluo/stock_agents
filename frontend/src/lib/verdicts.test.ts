@@ -10,6 +10,8 @@ import {
   deflatedSharpeVerdict,
   calibrationVerdict,
   providerTone,
+  providerStatusZh,
+  providerErrorZh,
   preferredTStat,
   tStatTier,
   tStatVerdict,
@@ -20,7 +22,7 @@ import {
 
 const EMERALD = 'text-emerald-600 dark:text-emerald-400'
 const RED = 'text-red-500'
-const AMBER = 'text-amber-600 dark:text-amber-400'
+const AMBER = 'text-amber-700 dark:text-amber-400'
 
 describe('nullBenchmarkVerdict', () => {
   it('labels p ≤ 0.05 as significantly better than random (boundary inclusive)', () => {
@@ -89,6 +91,17 @@ describe('providerTone', () => {
     expect(providerTone({ ok: 2, fallback: 0, fail: 1 })).toBe('degraded')
     // fallback counts as survival — the fallback chain caught the failures.
     expect(providerTone({ ok: 0, fallback: 2, fail: 3 })).toBe('degraded')
+  })
+})
+
+describe('providerStatusZh', () => {
+  it('names the state of a source in words', () => {
+    expect(providerStatusZh({ ok: 3, fallback: 0, fail: 0 })).toBe('正常')
+    expect(providerStatusZh({ ok: 2, fallback: 0, fail: 1 })).toBe('部分失败')
+    expect(providerStatusZh({ ok: 0, fallback: 0, fail: 5 })).toBe('不可用')
+  })
+  it('does not call a source nothing has used healthy', () => {
+    expect(providerStatusZh({ ok: 0, fallback: 0, fail: 0 })).toBe('尚未调用')
   })
 })
 
@@ -162,5 +175,20 @@ describe('tier color maps', () => {
     expect(CALIBRATION_GAP_CLS.overconfident).toBe(AMBER)
     expect(CALIBRATION_GAP_CLS.conservative).toBe('text-blue-500')
     expect(CALIBRATION_GAP_CLS.aligned).toBe(EMERALD)
+  })
+})
+
+describe('providerErrorZh', () => {
+  it('names the cause of a provider failure in the reader\'s words', () => {
+    expect(providerErrorZh('YFRateLimitError: Too Many Requests. Rate limited. Try after a while.')).toBe('请求过于频繁，被数据源限流')
+    expect(providerErrorZh('HTTP 429')).toBe('请求过于频繁，被数据源限流')
+    expect(providerErrorZh('ReadTimeout: read operation timed out')).toBe('数据源响应超时')
+    expect(providerErrorZh('ConnectionError: connection reset by peer')).toBe('连不上数据源')
+    expect(providerErrorZh('HTTP 503 Service Unavailable')).toBe('数据源服务出错')
+    expect(providerErrorZh('no dates')).toBe('数据源没有返回数据')
+    expect(providerErrorZh('coverage gate: 100 bars cannot cover 3y')).toBe('返回的行情不够请求的日期区间')
+  })
+  it('keeps a text it cannot read, so the row never states a cause it was not told', () => {
+    expect(providerErrorZh('something unusual')).toBe('something unusual')
   })
 })

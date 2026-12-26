@@ -1,4 +1,4 @@
-import { apiErrorMessage } from './api-error'
+import { apiErrorMessage, fetchOrUnreachable } from './api-error'
 
 const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + '/api'
 export type Workspace = { mode: 'single' | 'shared'; writable: boolean; workspace_id: string | null }
@@ -32,12 +32,12 @@ export class ResearchError extends Error {
   constructor(message: string, public status: number, public detail: unknown) { super(message) }
 }
 export async function request<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-  const res = await fetch(`${base}${path}`, { method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) })
+  const res = await fetchOrUnreachable(`${base}${path}`, { method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) })
   if (!res.ok) {
     const copy = res.clone()
     const data = await copy.json().catch(() => null)
     const detail = object(data) ? data.detail : null
-    const message = res.status === 403 ? '个人写入在共享环境关闭' : res.status === 409 ? '记录已变化，请比较后重试' : res.status === 422 ? '输入不符合要求，请检查后重试' : await apiErrorMessage(res, '请求失败')
+    const message = res.status === 403 ? '当前环境不保存个人记录' : res.status === 409 ? '记录已变化，请比较后重试' : res.status === 422 ? '输入不符合要求，请检查后重试' : await apiErrorMessage(res, '请求失败')
     throw new ResearchError(message, res.status, detail)
   }
   return res.json() as Promise<T>

@@ -3,6 +3,8 @@
 // null when the run cannot state it (no loss to average, no fill stating how
 // long a position was held, a response written before the readings were).
 
+import { moneySymbol } from '@/lib/format'
+
 export interface TradeStats {
   wonTrades: number
   lostTrades: number
@@ -56,8 +58,8 @@ export function readTradeStats(payload: unknown): TradeStats | null {
   }
 }
 
-const money = (value: number): string =>
-  `${value >= 0 ? '+$' : '-$'}${Math.abs(value).toFixed(2)}`
+const money = (value: number, sign: string): string =>
+  `${value >= 0 ? `+${sign}` : `-${sign}`}${Math.abs(value).toFixed(2)}`
 
 const pct = (value: number): string => `${value >= 0 ? '+' : ''}${(value * 100).toFixed(2)}%`
 
@@ -78,10 +80,11 @@ const SQN_MIN_TRADES = 30
 const sqnReading = (sqn: number, trades: number): string =>
   `${sqn.toFixed(2)}${trades < SQN_MIN_TRADES ? ` · 样本 ${trades} 笔` : ''}`
 
-/** The readings as a strategy report's trade analysis lists them. */
-export function tradeStatReadings(stats: TradeStats | null): TradeStatReading[] {
+/** The readings as a strategy report's trade analysis lists them, in the stock's own money. */
+export function tradeStatReadings(stats: TradeStats | null, symbol = 'AAPL'): TradeStatReading[] {
   if (!stats) return []
   const count = stats.wonTrades + stats.lostTrades
+  const sign = moneySymbol(symbol)
   return [
     {
       label: '盈利 / 亏损次数',
@@ -92,15 +95,15 @@ export function tradeStatReadings(stats: TradeStats | null): TradeStatReading[] 
       value: stats.profitFactor === null ? DASH : ratio(stats.profitFactor),
       title: '盈利回合的盈亏之和除以亏损回合的亏损之和',
     },
-    { label: '平均每笔盈亏', value: stats.avgTrade === null ? DASH : money(stats.avgTrade) },
-    { label: '平均盈利', value: stats.avgWin === null ? DASH : money(stats.avgWin) },
-    { label: '平均亏损', value: stats.avgLoss === null ? DASH : money(stats.avgLoss) },
+    { label: '平均每笔盈亏', value: stats.avgTrade === null ? DASH : money(stats.avgTrade, sign) },
+    { label: '平均盈利', value: stats.avgWin === null ? DASH : money(stats.avgWin, sign) },
+    { label: '平均亏损', value: stats.avgLoss === null ? DASH : money(stats.avgLoss, sign) },
     {
       label: '平均盈利 / 平均亏损',
       value: stats.payoffRatio === null ? DASH : ratio(stats.payoffRatio),
     },
-    { label: '单笔最大盈利', value: stats.largestWin === null ? DASH : money(stats.largestWin) },
-    { label: '单笔最大亏损', value: stats.largestLoss === null ? DASH : money(stats.largestLoss) },
+    { label: '单笔最大盈利', value: stats.largestWin === null ? DASH : money(stats.largestWin, sign) },
+    { label: '单笔最大亏损', value: stats.largestLoss === null ? DASH : money(stats.largestLoss, sign) },
     { label: '平均持有', value: stats.avgBarsHeld === null ? DASH : held(stats.avgBarsHeld) },
     {
       label: '在场时间',

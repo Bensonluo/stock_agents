@@ -1,4 +1,4 @@
-import { apiErrorMessage } from './api-error'
+import { apiErrorMessage, fetchOrUnreachable } from './api-error'
 
 const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
@@ -20,7 +20,7 @@ export interface BindingPreviewResult {
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(`${base}/api/quant${path}`, {
+  const response = await fetchOrUnreachable(`${base}/api/quant${path}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
   if (!response.ok) throw new Error(await apiErrorMessage(response, '请求失败'))

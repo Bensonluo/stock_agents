@@ -1,3 +1,5 @@
+import { LIST_SEPARATORS } from '@/lib/parse'
+
 /** The selection buffer in share terms: 0 to 1, where the backend holds it. */
 export const SELECTION_BUFFER_BOUNDS = { min: 0, max: 1, step: 0.05 } as const
 
@@ -42,12 +44,13 @@ export function readSelectionBufferReadout(raw: unknown): SelectionBufferReadout
 export const MAX_BUFFER_TRIALS = 4
 
 /**
- * Reads the walk-forward form's list of selection buffers to try, as comma-separated
+ * Reads the walk-forward form's list of selection buffers to try, as a comma-separated
  * shares. An empty list is `[]`; anything that is not a share above 0 and at most 1, or
  * more than MAX_BUFFER_TRIALS values, is the message the form shows in its place.
  */
 export function readBufferList(text: string): number[] | string {
-  const parts = text.split(',').map((part) => part.trim())
+  // The separators are the ones every list field of the product splits on.
+  const parts = text.split(LIST_SEPARATORS).map((part) => part.trim())
   if (parts.every((part) => part === '')) return []
   const values: number[] = []
   for (const part of parts) {

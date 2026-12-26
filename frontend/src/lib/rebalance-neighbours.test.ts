@@ -47,10 +47,10 @@ describe('the note text', () => {
   it('names the run and where its Sharpe sits between the others', () => {
     const out = readRebalanceNeighbours({ rebalance_neighbours: reading })!
     expect(rebalanceNeighboursTitle(out)).toBe(
-      'Rebalance Neighbours · this run at Weekly, read beside the others'
+      '调仓频率对照 · 本次为每周'
     )
     expect(rebalanceNeighboursVerdict(out)).toBe(
-      "Sharpe ranges from 0.85 (daily) to 1.22 (monthly). This run's 1.10 sits between them."
+      '夏普比率从 0.85（每日）到 1.22（每月）。本次的 1.10 落在两者之间。'
     )
   })
 
@@ -58,15 +58,15 @@ describe('the note text', () => {
     const high = readRebalanceNeighbours({ rebalance_neighbours: { ...reading, run: 'monthly' } })!
     const low = readRebalanceNeighbours({ rebalance_neighbours: { ...reading, run: 'daily' } })!
     expect(rebalanceNeighboursVerdict(high)).toBe(
-      "Sharpe ranges from 0.85 (daily) to 1.22 (monthly). This run's 1.22 is the high end of it."
+      '夏普比率从 0.85（每日）到 1.22（每月）。本次的 1.22 是其中较高的。'
     )
     expect(rebalanceNeighboursVerdict(low)).toBe(
-      "Sharpe ranges from 0.85 (daily) to 1.22 (monthly). This run's 0.85 is the low end of it."
+      '夏普比率从 0.85（每日）到 1.22（每月）。本次的 0.85 是其中较低的。'
     )
   })
 
   it('says when the run is the only frequency that read', () => {
     const alone = readRebalanceNeighbours({ rebalance_neighbours: { ...reading, rows: reading.rows.slice(0, 1) } })!
-    expect(rebalanceNeighboursVerdict(alone)).toBe('This is the only frequency that read.')
+    expect(rebalanceNeighboursVerdict(alone)).toBe('只读出了这一个调仓频率。')
   })
 })

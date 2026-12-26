@@ -42,6 +42,7 @@ describe('readBufferList', () => {
     expect(readBufferList('0.25, 0.5,0.25')).toEqual([0.25, 0.5])
     expect(readBufferList('')).toEqual([])
     expect(readBufferList(' , ')).toEqual([])
+    expect(readBufferList('0.25，0.5、0.25')).toEqual([0.25, 0.5])
   })
 
   it('refuses a value that is not such a share, or too many', () => {

@@ -12,9 +12,13 @@
  * Empty segments (trailing/double commas) are dropped; null means the list
  * is empty after filtering or any member is not a finite number.
  */
+// A Chinese keyboard gives a full-width comma, and a list is often typed with 、,
+// so all three separators split a field the same way.
+export const LIST_SEPARATORS = /[,，、]/
+
 export function parseNumberList(raw: string): number[] | null {
   const values = raw
-    .split(',')
+    .split(LIST_SEPARATORS)
     .map((s) => s.trim())
     .filter((s) => s.length > 0)
     .map(Number)

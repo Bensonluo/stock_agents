@@ -1,4 +1,4 @@
-import { apiErrorMessage } from './api-error'
+import { apiErrorMessage, fetchOrUnreachable } from './api-error'
 import type { CapitalFitReadout } from './capital-fit'
 import type { DrawdownEpisode } from './drawdown-episodes'
 import type { LotFitSummary } from './lot-fit'
@@ -602,7 +602,7 @@ async function requestJson<T>(
   init?: RequestInit,
   fallback = 'Quant request failed'
 ): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, init)
+  const response = await fetchOrUnreachable(`${API_BASE_URL}${path}`, init)
   if (!response.ok) {
     throw new Error(await apiErrorMessage(response, fallback))
   }

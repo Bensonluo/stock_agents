@@ -1,6 +1,6 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { apiErrorMessage } from './api-error'
+import { apiErrorMessage, fetchOrUnreachable, BACKEND_UNREACHABLE } from './api-error'
 import type {
   AlertsResponse,
   CircuitBreakersResponse,
@@ -28,7 +28,7 @@ export const API = {
 
     let response: Response
     try {
-      response = await fetch(`${API_BASE_URL}/api/analysis/analyze`, {
+      response = await fetchOrUnreachable(`${API_BASE_URL}/api/analysis/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
@@ -36,7 +36,7 @@ export const API = {
       console.log('[API] Response status:', response.status, response.statusText)
     } catch (fetchError) {
       console.error('[API] Fetch error:', fetchError)
-      throw new Error(`Network error: ${fetchError instanceof Error ? fetchError.message : 'Failed to connect to server'}`)
+      throw new Error(BACKEND_UNREACHABLE)
     }
 
     if (!response.ok) {
@@ -49,7 +49,7 @@ export const API = {
   },
 
   analyzeSync: async (data: AnalysisRequest) => {
-    const response = await fetch(`${API_BASE_URL}/api/analysis/analyze/sync`, {
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/analysis/analyze/sync`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -61,7 +61,7 @@ export const API = {
   },
 
   getWorkflowStatus: async (threadId: string) => {
-    const response = await fetch(`${API_BASE_URL}/api/analysis/workflow/${threadId}`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/analysis/workflow/${threadId}`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get workflow status'))
     }
@@ -69,7 +69,7 @@ export const API = {
   },
 
   getAnalysisResult: async (threadId: string) => {
-    const response = await fetch(`${API_BASE_URL}/api/analysis/result/${threadId}`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/analysis/result/${threadId}`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get analysis result'))
     }
@@ -78,7 +78,7 @@ export const API = {
 
   // Backtest endpoints
   runBacktest: async (data: BacktestRequest) => {
-    const response = await fetch(`${API_BASE_URL}/api/backtest/run`, {
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/backtest/run`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -90,7 +90,7 @@ export const API = {
   },
 
   getStrategies: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/backtest/strategies`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/backtest/strategies`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get strategies'))
     }
@@ -98,7 +98,7 @@ export const API = {
   },
 
   runWalkForward: async (data: WalkForwardRequest) => {
-    const response = await fetch(`${API_BASE_URL}/api/backtest/v2/walkforward`, {
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/backtest/v2/walkforward`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -110,7 +110,7 @@ export const API = {
   },
 
   calibrateSignals: async (data: CalibrateRequest) => {
-    const response = await fetch(`${API_BASE_URL}/api/backtest/v2/calibrate`, {
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/backtest/v2/calibrate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -123,7 +123,7 @@ export const API = {
 
   // Decision-layer signal quality endpoints
   getDecisionIC: async (horizonBars = 20) => {
-    const response = await fetch(`${API_BASE_URL}/api/history/ic?horizon_bars=${horizonBars}`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/history/ic?horizon_bars=${horizonBars}`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get decision IC'))
     }
@@ -131,7 +131,7 @@ export const API = {
   },
 
   getDecisionICDecay: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/history/ic/decay`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/history/ic/decay`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get IC decay'))
     }
@@ -139,7 +139,7 @@ export const API = {
   },
 
   getRegimeConditionalIC: async (horizonBars = 20) => {
-    const response = await fetch(
+    const response = await fetchOrUnreachable(
       `${API_BASE_URL}/api/history/ic/regime?horizon_bars=${horizonBars}`
     )
     if (!response.ok) {
@@ -149,7 +149,7 @@ export const API = {
   },
 
   getConfidenceCalibration: async (horizonBars = 20) => {
-    const response = await fetch(
+    const response = await fetchOrUnreachable(
       `${API_BASE_URL}/api/history/ic/calibration?horizon_bars=${horizonBars}`
     )
     if (!response.ok) {
@@ -158,7 +158,7 @@ export const API = {
     return response.json() as Promise<ConfidenceCalibrationResponse>
   },
   getConfidenceCalibrationGroups: async (horizonBars = 20) => {
-    const response = await fetch(
+    const response = await fetchOrUnreachable(
       `${API_BASE_URL}/api/history/ic/calibration/groups?horizon_bars=${horizonBars}`
     )
     if (!response.ok) {
@@ -168,7 +168,7 @@ export const API = {
   },
 
   getStrictDirectionReplay: async (horizonBars = 20) => {
-    const response = await fetch(
+    const response = await fetchOrUnreachable(
       `${API_BASE_URL}/api/history/direction-v2?horizon_bars=${horizonBars}`
     )
     if (!response.ok) {
@@ -178,7 +178,7 @@ export const API = {
   },
 
   getTopKPortfolio: async (horizonBars = 20, topK = 1) => {
-    const response = await fetch(
+    const response = await fetchOrUnreachable(
       `${API_BASE_URL}/api/history/portfolio?horizon_bars=${horizonBars}&top_k=${topK}`
     )
     if (!response.ok) {
@@ -188,12 +188,13 @@ export const API = {
   },
 
   // History endpoints —— SQLite 持久化的历次分析记录
-  getHistory: async (page = 1, pageSize = 20) => {
+  getHistory: async (page = 1, pageSize = 20, status = '') => {
     const params = new URLSearchParams({
       page: String(page),
       page_size: String(pageSize),
     })
-    const response = await fetch(`${API_BASE_URL}/api/history?${params}`)
+    if (status) params.set('status', status)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/history?${params}`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, '获取历史记录失败'))
     }
@@ -202,7 +203,7 @@ export const API = {
 
   searchHistory: async (keyword: string, limit = 20) => {
     const params = new URLSearchParams({ keyword, limit: String(limit) })
-    const response = await fetch(`${API_BASE_URL}/api/history/search?${params}`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/history/search?${params}`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, '搜索历史记录失败'))
     }
@@ -210,7 +211,7 @@ export const API = {
   },
 
   getHistoryStats: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/history/stats`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/history/stats`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, '获取历史统计失败'))
     }
@@ -218,7 +219,7 @@ export const API = {
   },
 
   deleteHistory: async (threadId: string) => {
-    const response = await fetch(`${API_BASE_URL}/api/history/${threadId}`, {
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/history/${threadId}`, {
       method: 'DELETE',
     })
     if (!response.ok) {
@@ -228,7 +229,7 @@ export const API = {
 
   // Monitoring endpoints
   getHealth: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/monitoring/health`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/monitoring/health`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get health'))
     }
@@ -236,7 +237,7 @@ export const API = {
   },
 
   getDataSourceHealth: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/monitoring/data-sources`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/monitoring/data-sources`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get data source health'))
     }
@@ -244,7 +245,7 @@ export const API = {
   },
 
   getMetrics: async (agentName?: string) => {
-    const response = await fetch(
+    const response = await fetchOrUnreachable(
       `${API_BASE_URL}/api/monitoring/metrics${agentName ? `?agent_name=${agentName}` : ''}`
     )
     if (!response.ok) {
@@ -254,7 +255,7 @@ export const API = {
   },
 
   getCircuitBreakers: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/monitoring/circuit-breakers`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/monitoring/circuit-breakers`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get circuit breakers'))
     }
@@ -265,7 +266,7 @@ export const API = {
     const params = new URLSearchParams({ limit: limit.toString() })
     if (agentName) params.set('agent_name', agentName)
     if (eventType) params.set('event_type', eventType)
-    const response = await fetch(
+    const response = await fetchOrUnreachable(
       `${API_BASE_URL}/api/monitoring/events?${params.toString()}`
     )
     if (!response.ok) {
@@ -281,7 +282,7 @@ export const API = {
     })
     if (severity) params.set('severity', severity)
     if (agentName) params.set('agent_name', agentName)
-    const response = await fetch(
+    const response = await fetchOrUnreachable(
       `${API_BASE_URL}/api/monitoring/alerts?${params.toString()}`
     )
     if (!response.ok) {
@@ -291,7 +292,7 @@ export const API = {
   },
 
   getRetryStats: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/monitoring/retry/stats`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/monitoring/retry/stats`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get retry stats'))
     }
@@ -299,7 +300,7 @@ export const API = {
   },
 
   getTimeoutStats: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/monitoring/timeout/stats`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/monitoring/timeout/stats`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get timeout stats'))
     }
@@ -307,7 +308,7 @@ export const API = {
   },
 
   resetCircuitBreaker: async (name?: string) => {
-    const response = await fetch(`${API_BASE_URL}/api/monitoring/circuit-breakers/reset`, {
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/monitoring/circuit-breakers/reset`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(name ? { name } : {}),
@@ -320,7 +321,7 @@ export const API = {
 
   // ReAct Agent endpoints
   reactAnalyze: async (data: ReactAnalyzeRequest) => {
-    const response = await fetch(`${API_BASE_URL}/api/agent/analyze`, {
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/agent/analyze`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -332,7 +333,7 @@ export const API = {
   },
 
   getReactProgress: async (threadId: string) => {
-    const response = await fetch(`${API_BASE_URL}/api/agent/progress/${threadId}`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/agent/progress/${threadId}`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get progress'))
     }
@@ -340,7 +341,7 @@ export const API = {
   },
 
   getReactResult: async (threadId: string) => {
-    const response = await fetch(`${API_BASE_URL}/api/agent/result/${threadId}`)
+    const response = await fetchOrUnreachable(`${API_BASE_URL}/api/agent/result/${threadId}`)
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get result'))
     }
@@ -507,6 +508,8 @@ export interface WalkForwardAggregate {
   param_stability: number | null
   /** Mean of the folds' plateau shares; null when no fold states one */
   plateau_mean?: number | null
+  /** The band each fold's plateau share was read against, as a share of the grid's score range */
+  plateau_band?: number | null
   deflated_sharpe: DeflatedSharpe | null
   error?: string
 }

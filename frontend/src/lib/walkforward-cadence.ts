@@ -16,5 +16,5 @@ export function readWalkForwardCadence(result: unknown): RebalanceFrequency | nu
 
 /** The one line the note shows. */
 export function walkForwardCadenceLine(cadence: RebalanceFrequency): string {
-  return `Rebalance Cadence · ${rebalanceNeighbourLabel(cadence)}, in every fold`
+  return `调仓频率：${rebalanceNeighbourLabel(cadence)}，每一折相同`
 }

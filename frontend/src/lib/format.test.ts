@@ -10,7 +10,9 @@ import {
   formatPercent,
   formatAdv,
   formatCurrency,
+  cashUnitZh,
   currencyForSymbol,
+  moneySymbol,
   formatMarketCap,
   sparkColor,
   formatSignedPercent,
@@ -94,6 +96,22 @@ describe('currencyForSymbol', () => {
     // 000001.SS is an index feed symbol, not a tradable A-share code; the
     // strict regex keeps it out of the CNY branch, same as _liquidity_block.
     expect(currencyForSymbol('000001.SS')).toBe('USD')
+  })
+})
+
+describe('cashUnitZh', () => {
+  it('names the money unit of a stock the way a form label states it', () => {
+    expect(cashUnitZh('600000')).toBe('人民币')
+    expect(cashUnitZh('00700.HK')).toBe('港元')
+    expect(cashUnitZh('AAPL')).toBe('美元')
+  })
+})
+
+describe('moneySymbol', () => {
+  it('signs an amount in the unit the stock is priced in', () => {
+    expect(moneySymbol('600000')).toBe('¥')
+    expect(moneySymbol('00700.HK')).toBe('HK$')
+    expect(moneySymbol('AAPL')).toBe('$')
   })
 })
 

@@ -5,6 +5,7 @@ import {
   parseIntField,
   parseNonEmptyText,
   parseNumberField,
+  LIST_SEPARATORS,
   parseNumberList,
   requireDateField,
   requireDateOrder,
@@ -22,6 +23,10 @@ describe('parseNumberList — comma-separated numeric grids (walk-forward param_
   it('keeps float members and drops empty segments (trailing/double commas)', () => {
     // Current form semantics pinned: empty segments are filtered, not fatal.
     expect(parseNumberList(' 3.5 ,, 7, ')).toEqual([3.5, 7])
+  })
+
+  it('splits a list typed with a full-width comma or a dun comma the same way', () => {
+    expect(parseNumberList('5，10、20')).toEqual([5, 10, 20])
   })
 
   it('accepts scientific notation members', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionZh, dominantZh, readingZh, recommendationZh, signalZh, strengthZh, trendKeyZh } from './key-vocabulary'
+import { actionZh, dataSourceZh, evidenceSourceZh, marketZh, dominantZh, readingZh, sectorZh, recommendationZh, signalZh, strengthZh, trendKeyZh } from './key-vocabulary'
 
 describe('key vocabulary', () => {
   it('names a trend key in full, keeping 强势 apart from the plain reading', () => {
@@ -45,4 +45,27 @@ describe('key vocabulary', () => {
     expect(readingZh('')).toBe('中性')
   })
 
+  it('reads the English sector name of a data source in Chinese and keeps what it does not know', () => {
+    expect(evidenceSourceZh('financial_metrics')).toBe('财务指标')
+    expect(evidenceSourceZh('market_data_history')).toBe('历史行情')
+    expect(evidenceSourceZh('some_new_source')).toBe('some_new_source')
+    expect(evidenceSourceZh(undefined)).toBe('')
+    expect(marketZh('us')).toBe('美股')
+    expect(marketZh('HK')).toBe('港股')
+    expect(marketZh('XX')).toBe('XX')
+    expect(marketZh(undefined)).toBe('')
+    expect(dataSourceZh('yfinance-hist')).toBe('Yahoo 历史行情')
+    expect(dataSourceZh('tencent-benchmark')).toBe('腾讯 基准行情')
+    expect(dataSourceZh('akshare-cn-statements')).toBe('AkShare A 股报表')
+    expect(dataSourceZh('em-news-cn')).toBe('东方财富 新闻')
+    // A leg the table does not name is kept beside its provider.
+    expect(dataSourceZh('sina-quote')).toBe('新浪 quote')
+    expect(dataSourceZh('unknown-hist')).toBe('unknown-hist')
+    expect(dataSourceZh(undefined)).toBe('')
+    expect(sectorZh('Consumer Defensive')).toBe('日常消费')
+    expect(sectorZh('Technology')).toBe('信息技术')
+    expect(sectorZh('白酒')).toBe('白酒')
+    expect(sectorZh('Some New Sector')).toBe('Some New Sector')
+    expect(sectorZh(null)).toBe('')
+  })
 })

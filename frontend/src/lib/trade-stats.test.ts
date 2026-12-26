@@ -57,6 +57,16 @@ describe('readTradeStats', () => {
 })
 
 describe('tradeStatReadings', () => {
+  it('signs the amounts in the unit the stock is priced in', () => {
+    const stats = readTradeStats({ won_trades: 1, lost_trades: 1, avg_trade: 12.5, avg_loss: -30 })
+    expect(tradeStatReadings(stats, '600519').slice(2, 5)).toMatchObject([
+      { value: '+¥12.50' },
+      { value: '—' },
+      { value: '-¥30.00' },
+    ])
+    expect(tradeStatReadings(stats, '00700.HK')[2]?.value).toBe('+HK$12.50')
+  })
+
   it('lists the trade analysis rows with a dash for what the run cannot state', () => {
     const rows = tradeStatReadings(
       readTradeStats({

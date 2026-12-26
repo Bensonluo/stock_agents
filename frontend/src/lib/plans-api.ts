@@ -1,4 +1,4 @@
-import { apiErrorMessage } from './api-error'
+import { apiErrorMessage, fetchOrUnreachable } from './api-error'
 
 const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
@@ -32,7 +32,7 @@ export interface Plan {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${base}/api/quant${path}`, init)
+  const response = await fetchOrUnreachable(`${base}/api/quant${path}`, init)
   if (!response.ok) {
     const body: unknown = await response.clone().json().catch(() => null)
     if (body && typeof body === 'object' && 'detail' in body && body.detail && typeof body.detail === 'object' && 'code' in body.detail && body.detail.code === 'factor_not_registered') throw new Error('因子未注册，不能运行此规则。')

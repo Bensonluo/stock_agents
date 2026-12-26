@@ -1,3 +1,5 @@
+import { fetchOrUnreachable } from './api-error'
+
 const base = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/portfolio`
 
 export type Position = { symbol: string; weight: string }
@@ -6,7 +8,7 @@ export type Risk = { industry_weights: Record<string, string>; cash: string; con
 export type Preview = { scenario_id: string | null; before: Risk | null; after: Risk | null; coverage: { common_valid_days: number; window_days: number; missing_prices: { symbol: string; as_of: string | null; weight: string }[]; unclassified: Position[]; price_reason: string | null } | null; refusals: { code: string; field: string; message: string }[] }
 
 export async function portfolioRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const response = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const response = await fetchOrUnreachable(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
   if (!response.ok) {
     const value = await response.json().catch(() => ({}))
     throw value.detail || { code: 'request_failed' }

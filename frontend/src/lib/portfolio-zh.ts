@@ -8,7 +8,7 @@ const reasons: Record<string, string> = {
   weight_sum_above_one: '权重合计超过 100%，请调整。',
   weight_negative: '权重不能为负。',
   too_many_names: '观察组合最多 30 只股票。',
-  personal_writes_disabled: '共享模式下个人写入已关闭。',
+  personal_writes_disabled: '当前环境不保存个人记录。',
   fewer_than_60_common_days: '共同有效收益日不足 60 日，无法比较波动和相关性。',
   missing_prices: '部分行情缺失，无法比较波动和相关性。',
   price_provider_unavailable: '行情数据源未接通。',

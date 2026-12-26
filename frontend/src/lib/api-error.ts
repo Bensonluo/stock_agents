@@ -60,3 +60,52 @@ export async function apiErrorMessage(response: Response, fallback: string): Pro
   }
   return `${fallback} (HTTP ${response.status})`
 }
+
+// The browser's own words for a request that never reached the server: fetch rejects
+// with a TypeError whose message is the engine's ('Failed to fetch' in Chrome, 'Load
+// failed' in Safari), which says nothing to a reader.
+const NOT_REACHED = /fetch|network|load failed/i
+
+/** What a page says when its request never reached the backend. */
+export const BACKEND_UNREACHABLE = '连接不上后端服务，请确认服务已启动后重试。'
+
+/**
+ * A request that never reached the backend is reported in the reader's words at the
+ * client, so every page that reads through one of these wrappers states it the same way.
+ * fetch rejects with a TypeError alone; anything else is thrown on as it came.
+ */
+export async function fetchOrUnreachable(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init)
+  } catch (error) {
+    if (error instanceof TypeError) throw new Error(BACKEND_UNREACHABLE)
+    throw error
+  }
+}
+
+// The backtest engines state their refusals in English. A refusal the reader can act on
+// is restated here; one this does not know is shown as the backend stated it.
+const NO_DATA = /^No data (?:available|found) for (\S+?)(?: in \S+\.\.\S+)?$/
+
+/** A backtest refusal in the reader's words: what fell short and what to change. */
+export function backtestErrorZh(message: string): string {
+  const text = message.trim()
+  const noData = NO_DATA.exec(text)
+  if (noData) {
+    return `没有取到 ${noData[1]} 这段日期的行情，换一个代码或放宽日期后再试。`
+  }
+  const known: Record<string, string> = {
+    'not enough data for one train+test window':
+      '这段日期里的行情不够跑一个训练窗口加一个测试窗口。',
+    'train_bars and test_bars must be positive': '训练窗口和测试窗口的根数要填正数。',
+  }
+  return known[text] ?? message
+}
+
+/** The message a failed load shows: a request that never reached the server, else the error's own. */
+export function loadErrorZh(error: unknown, fallback: string): string {
+  if (error instanceof TypeError && NOT_REACHED.test(error.message)) {
+    return BACKEND_UNREACHABLE
+  }
+  return error instanceof Error && error.message ? error.message : fallback
+}

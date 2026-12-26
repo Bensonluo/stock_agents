@@ -7,10 +7,10 @@ export type RebalanceFrequency = 'daily' | 'weekly' | 'biweekly' | 'monthly'
 const FREQUENCIES: readonly RebalanceFrequency[] = ['daily', 'weekly', 'biweekly', 'monthly']
 
 const LABELS: Record<RebalanceFrequency, string> = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  biweekly: 'Biweekly',
-  monthly: 'Monthly',
+  daily: '每日',
+  weekly: '每周',
+  biweekly: '双周',
+  monthly: '每月',
 }
 
 function isFrequency(raw: unknown): raw is RebalanceFrequency {
@@ -63,7 +63,7 @@ export function rebalanceNeighbourLabel(frequency: RebalanceFrequency): string {
 
 /** The one-line title of the note. */
 export function rebalanceNeighboursTitle(reading: RebalanceNeighboursReading): string {
-  return `Rebalance Neighbours · this run at ${LABELS[reading.run]}, read beside the others`
+  return `调仓频率对照 · 本次为${LABELS[reading.run]}`
 }
 
 /**
@@ -77,16 +77,16 @@ export function rebalanceNeighboursVerdict(reading: RebalanceNeighboursReading):
   const low = sorted[0]
   const high = sorted[sorted.length - 1]
   const others = reading.rows.filter((row) => row.frequency !== reading.run)
-  if (others.length === 0) return `This is the only frequency that read.`
+  if (others.length === 0) return `只读出了这一个调仓频率。`
   const range =
     low.frequency === high.frequency
       ? ''
-      : `Sharpe ranges from ${sharpeText(low.sharpe)} (${LABELS[low.frequency].toLowerCase()}) to ${sharpeText(high.sharpe)} (${LABELS[high.frequency].toLowerCase()}).`
+      : `夏普比率从 ${sharpeText(low.sharpe)}（${LABELS[low.frequency]}）到 ${sharpeText(high.sharpe)}（${LABELS[high.frequency]}）。`
   const place =
     high.frequency === reading.run
-      ? `This run's ${sharpeText(own.sharpe)} is the high end of it.`
+      ? `本次的 ${sharpeText(own.sharpe)} 是其中较高的。`
       : low.frequency === reading.run
-        ? `This run's ${sharpeText(own.sharpe)} is the low end of it.`
-        : `This run's ${sharpeText(own.sharpe)} sits between them.`
-  return `${range} ${place}`.trim()
+        ? `本次的 ${sharpeText(own.sharpe)} 是其中较低的。`
+        : `本次的 ${sharpeText(own.sharpe)} 落在两者之间。`
+  return [range, place].filter(Boolean).join('')
 }

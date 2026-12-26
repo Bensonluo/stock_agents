@@ -1,3 +1,5 @@
+import { fetchOrUnreachable } from './api-error'
+
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 export type TraceReason = { code: string; detail: string }
@@ -28,7 +30,7 @@ export type RunTraceRecord = {
 }
 
 async function get<T>(accountId: string, resource: string): Promise<T> {
-  const response = await fetch(`${BASE}/api/quant/oms/accounts/${encodeURIComponent(accountId)}/${resource}`)
+  const response = await fetchOrUnreachable(`${BASE}/api/quant/oms/accounts/${encodeURIComponent(accountId)}/${resource}`)
   if (!response.ok) throw new Error('加载运行记录失败')
   return response.json() as Promise<T>
 }

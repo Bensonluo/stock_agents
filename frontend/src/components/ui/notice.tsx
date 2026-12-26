@@ -11,16 +11,18 @@ const TONES: Record<NoticeTone, { box: string; icon: LucideIcon }> = {
   error: { box: 'border-red-200 bg-red-50 text-red-700', icon: AlertCircle },
 }
 
-/** A one-line message box for status, refusal and guidance copy. */
+/** A one-line message box for status, refusal and guidance copy, with an optional way forward. */
 export function Notice({
   tone = 'info',
   role,
   className,
+  action,
   children,
 }: {
   tone?: NoticeTone
   role?: 'alert' | 'status'
   className?: string
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   const { box, icon: Icon } = TONES[tone]
@@ -28,6 +30,7 @@ export function Notice({
     <div role={role} className={cn('flex items-start gap-2 rounded-lg border p-3 text-sm', box, className)}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1 break-words">{children}</div>
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   )
 }

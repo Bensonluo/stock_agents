@@ -1,3 +1,5 @@
+import { fetchOrUnreachable } from './api-error'
+
 const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + '/api/research'
 
 export interface InboxItem {
@@ -34,7 +36,7 @@ export interface Workbench {
 export interface Inbox { items: InboxItem[]; counts: { open: number; snoozed: number; done: number; data_problems: number }; next_cursor: string | null }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(base + path, init)
+  const response = await fetchOrUnreachable(base + path, init)
   if (!response.ok) throw new Error(`请求失败 (${response.status})`)
   return response.json() as Promise<T>
 }

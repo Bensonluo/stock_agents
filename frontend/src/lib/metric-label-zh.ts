@@ -11,6 +11,7 @@ const PREFIXES: ReadonlyArray<[string, string]> = [
 
 const NAMES: ReadonlyMap<string, string> = new Map([
   ['Total Return', '累计收益'],
+  ['Return', '收益'],
   ['CAGR', '年化收益'],
   ['Positive 3M Windows', '近 3 月窗口赚钱占比'],
   ['Positive 1Y Windows', '近 1 年窗口赚钱占比'],
@@ -56,7 +57,7 @@ const NAMES: ReadonlyMap<string, string> = new Map([
   ['Smart Sharpe', '自相关调整后夏普'],
   ['Smart Sortino', '自相关调整后索提诺'],
   ['Tracking Error', '跟踪误差'],
-  ['Deflated Sharpe (DSR)', 'Deflated Sharpe(DSR)'],
+  ['DSR Probability', '成绩高过运气的把握(DSR)'],
   ['IS → OOS Degradation', '样本内到样本外的衰减'],
   ['Initial Cash', '初始资金'],
   ['Total Net P&L', '净盈亏合计'],

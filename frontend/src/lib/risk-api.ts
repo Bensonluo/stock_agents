@@ -1,4 +1,5 @@
 import { request } from './research-api'
+import { fetchOrUnreachable } from './api-error'
 
 export type RiskKind = 'confirmed_assumption' | 'historical_correlation' | 'user_stress'
 export type RiskTag = { tag: string; label: string; kind: RiskKind; confirmed: boolean; version: number }
@@ -8,7 +9,7 @@ export type RiskLimit = { id: string; metric: string; scope: string | null; thre
 export type Reading = { limit_id: string; value: string; breached: boolean; stale_prices: string[]; priced_as_of: string | null; action: string; episode: Episode | null }
 export const kindNames: Record<RiskKind, string> = { confirmed_assumption: '共同业务假设', historical_correlation: '历史相关', user_stress: '人为压力情景' }
 const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + '/api/research'
-export async function remove(path: string) { const response = await fetch(base + path, { method: 'DELETE' }); if (!response.ok) throw new Error('删除失败') }
+export async function remove(path: string) { const response = await fetchOrUnreachable(base + path, { method: 'DELETE' }); if (!response.ok) throw new Error('删除失败') }
 export const risk = {
   tags: (id: string) => request<{items: RiskTag[]}>(`/research/theses/${encodeURIComponent(id)}/risk-tags`),
   putTag: (id: string, tag: RiskTag) => request(`/research/theses/${encodeURIComponent(id)}/risk-tags`, { ...tag, expected_version: tag.version }),

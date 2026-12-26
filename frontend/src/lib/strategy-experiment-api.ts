@@ -1,4 +1,4 @@
-import { apiErrorMessage } from './api-error'
+import { apiErrorMessage, fetchOrUnreachable } from './api-error'
 
 const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 const url = `${base}/api/research/automations`
@@ -16,7 +16,7 @@ export type ExperimentRun = {
 }
 export type Candidate = { index: number; status: string; params: unknown; reason?: string | null; in_sample?: unknown }
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${url}${path}`, init)
+  const response = await fetchOrUnreachable(`${url}${path}`, init)
   if (!response.ok) throw new Error(await apiErrorMessage(response, '请求失败'))
   return response.json() as Promise<T>
 }

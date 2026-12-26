@@ -3,6 +3,14 @@
 // — these encode the money/currency semantics mirrored from the backend's
 // _liquidity_block / market-cap conventions.
 
+// Reads a whole number as a reader would say it, in groups of three
+// ("1000000" → "1,000,000"); anything that is not a whole number reads nothing.
+export function groupDigits(value: string): string | null {
+  const text = value.trim()
+  if (!/^\d+$/.test(text)) return null
+  return Number(text).toLocaleString('en-US')
+}
+
 // 格式化数字
 export function formatNumber(num: number | undefined, decimals = 2): string {
   if (num === undefined || num === null || isNaN(num as number)) return '-'
@@ -46,6 +54,18 @@ export function currencyForSymbol(symbol: string): string {
   if (symbol.toUpperCase().includes('.HK')) return 'HKD'
   if (/^\d{6}$/.test(symbol)) return 'CNY'
   return 'USD'
+}
+
+// The money a backtest counts in is the stock's own price unit, named for a form label.
+export function cashUnitZh(symbol: string): string {
+  const unit: Record<string, string> = { CNY: '人民币', HKD: '港元', USD: '美元' }
+  return unit[currencyForSymbol(symbol)] ?? '美元'
+}
+
+// The sign that stands before an amount in the stock's own price unit.
+export function moneySymbol(symbol: string): string {
+  const sign: Record<string, string> = { CNY: '¥', HKD: 'HK$', USD: '$' }
+  return sign[currencyForSymbol(symbol)] ?? '$'
 }
 
 // 格式化市值（CNY 按亿，USD 按 B —— A 股市值以亿计是本土惯例）
@@ -94,4 +114,10 @@ export function relativeTime(iso: string | null): string | null {
 export function axisDay(value: string): string {
   const match = /^(\d{4}-\d{2}-\d{2})[T ]/.exec(value)
   return match ? match[1] : value
+}
+
+/** A record's time stamp to the minute, `2026-12-18 13:42`; a value that is not one is stated as given. */
+export function stampToMinute(value: string | null | undefined): string | null | undefined {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value ?? '')
+  return match ? `${match[1]} ${match[2]}` : value
 }

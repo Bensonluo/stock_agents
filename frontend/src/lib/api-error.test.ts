@@ -9,7 +9,7 @@
 // an opaque generic string. apiErrorMessage unifies every branch; the
 // wiring tests pin that the real client methods now surface the message.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apiErrorMessage } from './api-error'
+import { apiErrorMessage, fetchOrUnreachable } from './api-error'
 import { API } from '@/lib/utils'
 
 function jsonResponse(body: unknown, status = 422): Response {
@@ -157,5 +157,22 @@ describe('API error propagation (wiring)', () => {
     await expect(API.analyzeSync({ query: 'q', symbols: ['AAPL'] })).rejects.toThrow(
       'Sync analysis failed (HTTP 502)',
     )
+  })
+})
+
+describe('fetchOrUnreachable', () => {
+  it('reports a request that never reached the backend in the reader\'s words', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    await expect(fetchOrUnreachable('/api/x')).rejects.toThrow('连接不上后端服务，请确认服务已启动后重试。')
+    vi.unstubAllGlobals()
+  })
+  it('passes a response through, and throws on anything that is not a network failure', async () => {
+    const response = new Response('{}')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+    expect(await fetchOrUnreachable('/api/x')).toBe(response)
+    const other = new RangeError('not a network failure')
+    vi.mocked(fetch).mockRejectedValue(other)
+    await expect(fetchOrUnreachable('/api/x')).rejects.toBe(other)
+    vi.unstubAllGlobals()
   })
 })

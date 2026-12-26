@@ -15,7 +15,7 @@ export function nullBenchmarkVerdict(pValue: number): { text: string; cls: strin
     ? { text: '信号显著优于随机入场（p ≤ 0.05）', cls: 'text-emerald-600 dark:text-emerald-400' }
     : isAntiSignal
       ? { text: '显著差于随机入场——择时在帮倒忙', cls: 'text-red-500' }
-      : { text: '与随机入场不可区分——收益更可能来自行情而非择时', cls: 'text-amber-600 dark:text-amber-400' }
+      : { text: '与随机入场不可区分——收益更可能来自行情而非择时', cls: 'text-amber-700 dark:text-amber-400' }
 }
 
 // Deflated Sharpe 三档判读(WalkForwardForm · DeflatedSharpeCard)
@@ -24,12 +24,12 @@ export function deflatedSharpeVerdict(dsr: number): { text: string; cls: string 
   const isDeflated = dsr <= 0.05
   return isSignificant
     ? {
-        text: '折减选参偏差后 Sharpe 仍显著为正——选参结果可信',
+        text: '折减选参偏差后夏普比率仍显著为正',
         cls: 'text-emerald-600 dark:text-emerald-400',
       }
     : isDeflated
-      ? { text: '选参优势在折减后消失——大概率是搜索幸存者', cls: 'text-red-500' }
-      : { text: '尚不能把该 Sharpe 与选参噪音区分开', cls: 'text-amber-600 dark:text-amber-400' }
+      ? { text: '选参优势在折减后消失——多半是多试多选中碰上的', cls: 'text-red-500' }
+      : { text: '尚不能把这个夏普比率与选参噪音区分开', cls: 'text-amber-700 dark:text-amber-400' }
 }
 
 // 校准命中率 + Wilson 保守下界三档判读(CalibrationForm · horizonVerdict)
@@ -38,7 +38,7 @@ export function calibrationVerdict(
   wilsonLower: number | null
 ): { text: string; cls: string } {
   if (hitRate === null) {
-    return { text: '无成熟事件', cls: 'text-amber-600 dark:text-amber-400' }
+    return { text: '无成熟事件', cls: 'text-amber-700 dark:text-amber-400' }
   }
   if (wilsonLower !== null && wilsonLower > 0.5) {
     return {
@@ -51,7 +51,7 @@ export function calibrationVerdict(
   }
   return {
     text: '命中率过半但保守下界未过半——样本量还不足以确证优势',
-    cls: 'text-amber-600 dark:text-amber-400',
+    cls: 'text-amber-700 dark:text-amber-400',
   }
 }
 
@@ -66,6 +66,14 @@ export function providerTone(stats: {
   if (stats.fail === 0) return 'healthy'
   if (stats.ok + stats.fallback === 0) return 'down'
   return 'degraded'
+}
+
+// The word a reader sees beside a data source's dot, so the state is not carried
+// by colour alone (the way a status page names each component's state). A source
+// nothing has called yet is not called healthy.
+export function providerStatusZh(stats: { ok: number; fallback: number; fail: number }): string {
+  if (stats.ok + stats.fallback + stats.fail === 0) return '尚未调用'
+  return { healthy: '正常', degraded: '部分失败', down: '不可用' }[providerTone(stats)]
 }
 
 // ── IC t-stat 判读(SignalQualityCard,iteration 127 提取)───────────────
@@ -117,7 +125,7 @@ export function tStatVerdict(t: number | null | undefined): { text: string; cls:
   }
   return {
     text: '尚无法与随机排序区分——需要更多已成熟的多标的 run',
-    cls: 'text-amber-600 dark:text-amber-400',
+    cls: 'text-amber-700 dark:text-amber-400',
   }
 }
 
@@ -133,7 +141,26 @@ export function calibrationGapTier(gap: number): CalibrationGapTier {
 }
 
 export const CALIBRATION_GAP_CLS: Record<CalibrationGapTier, string> = {
-  overconfident: 'text-amber-600 dark:text-amber-400',
+  overconfident: 'text-amber-700 dark:text-amber-400',
   conservative: 'text-blue-500',
   aligned: 'text-emerald-600 dark:text-emerald-400',
+}
+
+// What a data source's last failure means to a reader. The provider writes its errors
+// in its own words (an exception class, an HTTP status); the cause is named here and the
+// text as it came stays on the row's hover.
+const PROVIDER_ERRORS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/rate.?limit|too many|\b429\b/i, '请求过于频繁，被数据源限流'],
+  [/timed? ?out|timeout/i, '数据源响应超时'],
+  [/connection|network|dns|ssl|unreachable|refused|reset by peer/i, '连不上数据源'],
+  [/\b5\d\d\b|server error|bad gateway|service unavailable/i, '数据源服务出错'],
+  [/no dates|no data|not found|empty|no result/i, '数据源没有返回数据'],
+  // A free-tier source caps its reply: it answered, with fewer bars than the dates asked for.
+  [/coverage gate/i, '返回的行情不够请求的日期区间'],
+]
+
+/** The cause of a provider failure in the reader's words; the raw text when it names none. */
+export function providerErrorZh(error: string): string {
+  const hit = PROVIDER_ERRORS.find(([pattern]) => pattern.test(error))
+  return hit ? hit[1] : error
 }

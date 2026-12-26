@@ -14,6 +14,6 @@ describe('readWalkForwardCadence', () => {
   })
 
   it('names the cadence and that every fold ran at it', () => {
-    expect(walkForwardCadenceLine('weekly')).toBe('Rebalance Cadence · Weekly, in every fold')
+    expect(walkForwardCadenceLine('weekly')).toBe('调仓频率：每周，每一折相同')
   })
 })

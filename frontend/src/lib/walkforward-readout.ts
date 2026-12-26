@@ -6,7 +6,7 @@
  */
 export function sr0HurdleLabel(nTrials: unknown): string {
   if (typeof nTrials !== 'number' || !Number.isInteger(nTrials) || nTrials <= 0) {
-    return 'SR0 Hurdle'
+    return 'SR0 门槛'
   }
-  return `SR0 Hurdle · ${nTrials} trial${nTrials === 1 ? '' : 's'}`
+  return `SR0 门槛 · ${nTrials} 次试验`
 }

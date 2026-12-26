@@ -17,6 +17,13 @@ describe('metricLabelZh', () => {
     expect(metricLabelZh('OOS Benchmark Positive 3M Windows')).toBe('样本外 基准 近 3 月窗口赚钱占比')
   })
 
+  it('reads the out-of-sample return and the deflated Sharpe in the page words', () => {
+    expect(metricLabelZh('OOS Return')).toBe('样本外 收益')
+    // The card states a probability; its name says so, since the number beside it is a Sharpe ratio.
+    expect(metricLabelZh('DSR Probability')).toBe('成绩高过运气的把握(DSR)')
+    expect(metricLabelZh('Deflated Sharpe (DSR)')).toBe('Deflated Sharpe (DSR)')
+  })
+
   it('shows a label this build does not list as it was stated', () => {
     expect(metricLabelZh('WF Efficiency · 3 of 4 folds')).toBe('WF Efficiency · 3 of 4 folds')
     expect(metricLabelZh('OOS Something New')).toBe('OOS Something New')
