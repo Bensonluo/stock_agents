@@ -70,7 +70,10 @@ echo "发布提交: ${DEPLOY_COMMIT}"
 # 2. Build the committed frontend without copying local environment files.
 echo -e "${YELLOW}[2/6] 构建前端...${NC}"
 test -d "$PROJECT_ROOT/frontend/node_modules"
-ln -s "$PROJECT_ROOT/frontend/node_modules" "$SNAPSHOT_DIR/frontend/node_modules"
+# Copy node_modules instead of linking it: Next.js file tracing follows a
+# symlink to its real path and then fails to copy the traced files inside the
+# snapshot's root. A clone on APFS costs no extra space and falls back to a copy.
+cp -cR "$PROJECT_ROOT/frontend/node_modules" "$SNAPSHOT_DIR/frontend/node_modules"
 cd "$SNAPSHOT_DIR/frontend"
 npm run build
 cd "$SNAPSHOT_DIR"
