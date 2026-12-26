@@ -54,7 +54,9 @@ describe('formatAdv', () => {
   it('renders CNY turnover in 万 (万-scaling is absolute, no B branch)', () => {
     expect(formatAdv(1_500_000, 'CNY')).toBe('150万')
     // CNY takes precedence over the >=1e9 B branch — pinned as-is.
-    expect(formatAdv(2.5e9, 'CNY')).toBe('250000万')
+    expect(formatAdv(2.5e9, 'CNY')).toBe('25.0亿')
+    expect(formatAdv(1.5e12, 'CNY')).toBe('1.50万亿')
+    expect(formatAdv(1.5e12, 'USD')).toBe('1.5T')
   })
   it('rounds 万 to whole units', () => {
     expect(formatAdv(999_999, 'CNY')).toBe('100万')
@@ -118,6 +120,11 @@ describe('moneySymbol', () => {
 describe('formatMarketCap', () => {
   it('renders CNY market cap in 亿', () => {
     expect(formatMarketCap(2.5e9, 'CNY')).toBe('¥25亿')
+    expect(formatMarketCap(1.8957e11, 'CNY')).toBe('¥1,896亿')
+    expect(formatMarketCap(1.8957e12, 'CNY')).toBe('¥1.90万亿')
+    expect(formatMarketCap(2.5e12, 'CNY')).toBe('¥2.50万亿')
+    expect(formatMarketCap(2.5e11, 'HKD')).toBe('HK$250.00B')
+    expect(formatMarketCap(2.5e12, 'USD')).toBe('$2.50T')
   })
   it('renders USD market cap in B below a trillion', () => {
     expect(formatMarketCap(1.23e9, 'USD')).toBe('$1.23B')

@@ -11,9 +11,18 @@ import { useEffect } from 'react'
  * may put that title back after this page named itself, so the name is held while
  * the page is open rather than written once.
  */
-export function DocumentTitle({ title }: { title: string }) {
+// The subject a page names first in the tab: up to three of its symbols, then 等 when more
+// were named. A tab lists many pages of one kind side by side, so what differs leads.
+export function tabSubject(symbols?: readonly (string | null)[] | null) {
+  const named = (symbols ?? []).filter((symbol): symbol is string => Boolean(symbol))
+  if (!named.length) return ''
+  const shown = named.slice(0, 3).join('、')
+  return named.length > 3 ? `${shown}等` : shown
+}
+
+export function DocumentTitle({ title, subject }: { title: string; subject?: string }) {
   useEffect(() => {
-    const wanted = `${title} · Stock Agent`
+    const wanted = `${subject ? `${subject} ` : ''}${title} · Stock Agent`
     const titleElement = document.querySelector('title')
     const before = titleElement?.textContent ?? ''
     const hold = () => {
@@ -28,6 +37,6 @@ export function DocumentTitle({ title }: { title: string }) {
       observer.disconnect()
       if (titleElement?.isConnected) titleElement.textContent = before
     }
-  }, [title])
+  }, [title, subject])
   return null
 }

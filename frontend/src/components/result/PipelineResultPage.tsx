@@ -136,7 +136,8 @@ const AGENT_ICONS: Record<string, any> = {
 
 /* ── Pipeline Result View (original) ──────────────────────────── */
 
-export function PipelineResultPage({ threadId }: { threadId: string | null }) {
+// onSymbols hands the run's symbols to the page, which names the tab with them.
+export function PipelineResultPage({ threadId, onSymbols }: { threadId: string | null; onSymbols?: (symbols: string[]) => void }) {
   const router = useRouter()
   const [result, setResult] = useState<AnalysisResult | null>(null)
   const [loading, setLoading] = useState(true)
@@ -149,6 +150,10 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
   const mainRef = useRef<HTMLDivElement>(null)
   const workspaceState = useWorkspace(Boolean(result))
   const [watchSymbol, setWatchSymbol] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (result?.symbols?.length) onSymbols?.(result.symbols)
+  }, [result?.symbols, onSymbols])
   // Set when the result came from the SQLite history archive rather than
   // the in-memory workflow cache (lost on every server restart).
   const [historyDate, setHistoryDate] = useState<string | null>(null)

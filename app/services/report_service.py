@@ -1194,7 +1194,7 @@ class ReportService:
 
             if claim_action_kind(action) == "unknown":
                 parts.append(
-                    f"⚠ {symbol}: 判断动作无法识别，暂无法判断。"
+                    f"⚠ {symbol}：判断动作无法识别，暂无法判断。"
                     if lang == "zh" else f"⚠ {symbol}: unrecognized action; judgement unavailable."
                 )
                 continue
@@ -1212,8 +1212,8 @@ class ReportService:
             if rec.get("decision_status") == "insufficient_data":
                 missing_market = not tech_usable
                 parts.append(
-                    (f"⚠ {symbol}: 行情数据不可用，分析数据不足，暂无法判断。" if missing_market
-                     else f"⚠ {symbol}: 分析数据不足，暂无法判断。")
+                    (f"⚠ {symbol}：行情数据不可用，分析数据不足，暂无法判断。" if missing_market
+                     else f"⚠ {symbol}：分析数据不足，暂无法判断。")
                     if lang == "zh"
                     else (f"⚠ {symbol}: market data unavailable; insufficient analysis data to make a judgement."
                           if missing_market else f"⚠ {symbol}: insufficient analysis data to make a judgement.")
@@ -1229,7 +1229,7 @@ class ReportService:
             if price is None and not tech_usable:
                 if lang == "zh":
                     parts.append(
-                        f"⚠ {symbol}: 行情数据不可用,本次未能生成有效分析(以下为空数据回退,不构成建议)。"
+                        f"⚠ {symbol}：行情数据不可用，本次未能生成有效分析（以下为空数据回退，不构成建议）。"
                     )
                 else:
                     parts.append(
@@ -1241,20 +1241,20 @@ class ReportService:
             price_str = (
                 f"{_price_prefix(symbol)}{price:.2f}" if isinstance(price, int | float) else "N/A"
             )
+            # A Chinese sentence joins its clauses with its own comma and reads a unit as a percent.
+            sep, percent = ("，", "{:.0%}") if lang == "zh" else (", ", "{:.0%}")
             composite_str = (
-                f", {labels['composite']} {composite:.0f}/100" if composite is not None else ""
+                f"{sep}{labels['composite']} {composite:.0f}/100" if composite is not None else ""
             )
-            strength = (
-                f"{confidence:.0%}" if isinstance(confidence, int | float) else None
-            )
+            strength = percent.format(confidence) if isinstance(confidence, int | float) else None
             action_label = labels.get(action, labels.get(claim_action_kind(action), str(action)))
             if rec.get("decision_status") == "assessed" and action == "hold":
                 action_label = "当前信号中性" if lang == "zh" else "neutral signal"
             if lang == "zh":
                 strength_str = f"规则信号强度 {strength}" if strength is not None else "规则信号强度暂无"
                 parts.append(
-                    f"{company}({symbol}) 当前价 {price_str} — 建议: {action_label} "
-                    f"({strength_str}{composite_str})。"
+                    f"{company}（{symbol}）当前价 {price_str} — 建议：{action_label}"
+                    f"（{strength_str}{composite_str}）。"
                 )
             else:
                 strength_str = f"rule signal strength {strength}" if strength is not None else "rule signal strength unavailable"
@@ -1268,7 +1268,7 @@ class ReportService:
             overall_risk = None
         if lang == "zh":
             risk_label = _RISK_LABELS_ZH.get(overall_risk, "暂无")
-            parts.append(f"整体{labels['risk']}水平: {risk_label}。")
+            parts.append(f"整体{labels['risk']}水平：{risk_label}。")
         else:
             parts.append(f"Overall {labels['risk']}: {overall_risk or 'unavailable'}.")
 

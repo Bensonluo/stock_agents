@@ -31,7 +31,7 @@ def test_unknown_actions_are_excluded_from_summary_and_allocation(monkeypatch):
     assert recommendations["avoid"] == []
     assert recommendations["top_pick"] == "B"
     assert set(captured) == {"B"}
-    assert "A: 判断动作无法识别，暂无法判断" in report["executive_summary"]
+    assert "A：判断动作无法识别，暂无法判断" in report["executive_summary"]
 
 
 def test_missing_action_is_unknown_not_default_hold():

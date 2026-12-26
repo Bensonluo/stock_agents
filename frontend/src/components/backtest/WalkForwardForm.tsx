@@ -138,7 +138,7 @@ export function WalkForwardForm() {
                   value={symbol}
                   onChange={(e) => setSymbol(e.target.value.toUpperCase())}
                   disabled={loading}
-                  placeholder="如 AAPL、600519"
+                  placeholder="如 AAPL 或 600519"
                 />
               </div>
 

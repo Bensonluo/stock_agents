@@ -79,5 +79,6 @@ def test_a_query_that_only_names_a_symbol_reads_in_chinese():
         _data("AAPL", "AAPL", 100.0), _sections("AAPL", 100.0)
     )
 
-    assert "建议: 买入" in summary
+    assert "建议：买入" in summary
+    assert "整体风险水平：" in summary
     assert "Report" not in summary

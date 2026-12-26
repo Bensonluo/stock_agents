@@ -167,7 +167,7 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
                   value={symbol}
                   onChange={(e) => setSymbol(e.target.value.toUpperCase())}
                   disabled={loading}
-                  placeholder="如 AAPL、600519"
+                  placeholder="如 AAPL 或 600519"
                 />
               </div>
 
@@ -502,15 +502,18 @@ function NullBenchmarkCard({ nb }: { nb: NonNullable<BacktestResponse['null_benc
           <div className="text-lg font-bold">{formatSignedPercent(nb.null_return_p50)}</div>
         </div>
         <div className="p-3 bg-muted/50 rounded-lg">
-          <div className="text-xs text-muted-foreground">随机区间 (P5–P95)</div>
-          <div className="text-lg font-bold">
-            {formatSignedPercent(nb.null_return_p05)} ~ {formatSignedPercent(nb.null_return_p95)}
+          <div className="text-xs text-muted-foreground">随机区间（P5–P95）</div>
+          {/* A phone's tile is narrower than the two readings: the line breaks between them, not inside one. */}
+          <div className="flex flex-wrap gap-x-1.5 text-lg font-bold">
+            <span className="whitespace-nowrap">{formatSignedPercent(nb.null_return_p05)}</span>
+            <span className="whitespace-nowrap">~ {formatSignedPercent(nb.null_return_p95)}</span>
           </div>
         </div>
         <div className="p-3 bg-muted/50 rounded-lg">
           <div className="text-xs text-muted-foreground">百分位 / p 值</div>
-          <div className="text-lg font-bold">
-            {(nb.percentile * 100).toFixed(0)} 分位 · p={nb.p_value.toFixed(3)}
+          <div className="flex flex-wrap gap-x-1.5 text-lg font-bold">
+            <span className="whitespace-nowrap">{(nb.percentile * 100).toFixed(0)} 分位</span>
+            <span className="whitespace-nowrap">p={nb.p_value.toFixed(3)}</span>
           </div>
         </div>
       </div>

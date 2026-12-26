@@ -29,6 +29,21 @@ describe('ReactResultPage', () => {
     vi.restoreAllMocks()
   })
 
+  it('hands the run\'s symbols to the page for the tab title, and states none for an old run', async () => {
+    const onSymbols = vi.fn()
+    vi.spyOn(API, 'getReactResult').mockResolvedValue({ ...RESULT, symbols: ['600519', 'AAPL'] } as never)
+    render(<ReactResultPage threadId="react-1" onSymbols={onSymbols} />)
+    await screen.findByTitle('600519、AAPL')
+    expect(onSymbols).toHaveBeenCalledWith(['600519', 'AAPL'])
+    cleanup()
+
+    const later = vi.fn()
+    vi.spyOn(API, 'getReactResult').mockResolvedValue(RESULT as never)
+    render(<ReactResultPage threadId="react-old" onSymbols={later} />)
+    await screen.findByRole('heading', { name: '智能体研究报告' })
+    expect(later).not.toHaveBeenCalled()
+  })
+
   it('keeps an invalid old strength unavailable when opening print', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
     vi.spyOn(API, 'getReactResult').mockResolvedValue({

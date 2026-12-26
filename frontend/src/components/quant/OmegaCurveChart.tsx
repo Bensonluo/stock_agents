@@ -50,9 +50,10 @@ export function OmegaCurveChart({
   }))
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        <span className="text-xs text-muted-foreground">
+      {/* The title keeps its width and the sentence takes the rest, dropping under it on a phone. */}
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="shrink-0 text-sm font-semibold text-foreground">{title}</h3>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
           横轴为年化门槛，纵轴为该门槛下的 Omega；虚线为 1，曲线在它上方表示越过该门槛的收益大于低于它的部分
           {benchmark ? ';橙色虚线为基准' : ''}
         </span>
@@ -77,7 +78,7 @@ export function OmegaCurveChart({
             <Tooltip
               contentStyle={TOOLTIP_STYLE}
               formatter={(value: number, name: string) => [`${value.toFixed(2)}x`, name]}
-              labelFormatter={(label: string) => `${label}% a year`}
+              labelFormatter={(label: string) => `年化 ${label}%`}
             />
             <ReferenceLine y={1} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" />
             <Line

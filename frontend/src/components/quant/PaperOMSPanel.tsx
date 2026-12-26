@@ -39,6 +39,7 @@ import { DeviationsView } from '@/components/paper/DeviationsView'
 import { SectionJumps } from '@/components/layout/SectionJumps'
 import { ScrollRegion } from '@/components/ui/scroll-region'
 import { allocationMethodZh } from '@/lib/allocation-method-zh'
+import { groupDigits } from '@/lib/format'
 import { ChosenDescriptions } from './ChosenDescriptions'
 import { marketZh, recommendationZh } from '@/lib/key-vocabulary'
 
@@ -308,13 +309,14 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                 onChange={(e) => setNewAcctCash(e.target.value)}
               />
               <p id="oms-new-cash-hint" className="text-xs text-muted-foreground">
-                以所选市场的货币计，至少 10,000。
+                {groupDigits(newAcctCash) ? `即 ${groupDigits(newAcctCash)} · ` : ''}以所选市场的货币计，至少 10,000。
               </p>
             </div>
-            <Button type="submit" variant="secondary" className="w-full" disabled={busy}>
-                新建账户
-              </Button>
-            </form>
+            {/* The form's one action reads as the primary one, as the other forms' start buttons do. */}
+            <Button type="submit" className="w-full" disabled={busy}>
+              新建账户
+            </Button>
+          </form>
   )
 
   // A workspace with no account yet is a first visit: the page says what the

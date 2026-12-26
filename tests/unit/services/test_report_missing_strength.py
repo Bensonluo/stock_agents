@@ -18,7 +18,7 @@ def test_price_alone_does_not_turn_missing_analysis_into_a_hold():
         "market_data": {"AAPL": {"current_price": 10}},
     })
     assert "暂无法判断" in report["executive_summary"]
-    assert "建议: 持有" not in report["executive_summary"]
+    assert "建议：持有" not in report["executive_summary"]
 
 
 def test_summary_names_unavailable_technical_data_even_when_block_is_present():

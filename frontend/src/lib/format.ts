@@ -33,10 +33,16 @@ export function formatPercent(num: number | undefined | null, decimals = 1): str
   return `${(num * 100).toFixed(decimals)}%`
 }
 
-// 格式化成交额（按币种本地化缩写：1500000 → "150万" / "1.5M"）
+// 格式化成交额（按币种本地化缩写：1500000 → "150万" / "1.5M"；2.5e9 → "25.0亿" / "2.5B"）
 export function formatAdv(num: number | undefined | null, currency: string): string {
   if (num === undefined || num === null || isNaN(num)) return '-'
-  if (currency === 'CNY') return `${(num / 10000).toFixed(0)}万`
+  // CNY reads on the Chinese scale (万, 亿, 万亿), so a large turnover stays short enough to read.
+  if (currency === 'CNY') {
+    if (num >= 1e12) return `${(num / 1e12).toFixed(2)}万亿`
+    if (num >= 1e8) return `${(num / 1e8).toFixed(1)}亿`
+    return `${(num / 10000).toFixed(0)}万`
+  }
+  if (num >= 1e12) return `${(num / 1e12).toFixed(1)}T`
   if (num >= 1e9) return `${(num / 1e9).toFixed(1)}B`
   return `${(num / 1e6).toFixed(1)}M`
 }
@@ -78,9 +84,15 @@ export function moneySymbol(symbol: string): string {
 // 格式化市值（CNY 按亿，USD 按 B —— A 股市值以亿计是本土惯例）
 export function formatMarketCap(num: number | undefined | null, currency?: string): string {
   if (num === undefined || num === null || isNaN(num)) return '-'
-  if (currency === 'CNY') return `¥${(num / 1e8).toFixed(0)}亿`
-  if (num >= 1e12) return `$${(num / 1e12).toFixed(2)}T`
-  return `$${(num / 1e9).toFixed(2)}B`
+  // A CNY cap reads on the Chinese scale, its 亿 grouped so a five-figure one is read at a glance.
+  if (currency === 'CNY') {
+    if (num >= 1e12) return `¥${(num / 1e12).toFixed(2)}万亿`
+    return `¥${Math.round(num / 1e8).toLocaleString('en-US')}亿`
+  }
+  // An HK cap is stated in HKD, whose sign is not the dollar's.
+  const prefix = currency === 'HKD' ? 'HK$' : '$'
+  if (num >= 1e12) return `${prefix}${(num / 1e12).toFixed(2)}T`
+  return `${prefix}${(num / 1e9).toFixed(2)}B`
 }
 
 // Sparkline 线色（SVG hex，趋势同色系：emerald-500 / red-500 / slate-400）

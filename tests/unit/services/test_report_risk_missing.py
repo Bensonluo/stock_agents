@@ -10,8 +10,8 @@ def test_missing_risk_is_unavailable_in_section_and_summary(risk):
     data = {"symbols": ["TEST"], "query": "分析 TEST", "risk_assessment": risk}
     report = ReportService.build_report(data)
     assert report["sections"]["risk_analysis"]["overall_risk"] == "insufficient_data"
-    assert "整体风险水平: 暂无" in report["executive_summary"]
-    assert "整体风险水平: 中" not in report["executive_summary"]
+    assert "整体风险水平：暂无" in report["executive_summary"]
+    assert "整体风险水平：中" not in report["executive_summary"]
     entry = report["sections"]["risk_analysis"]["by_symbol"].get("TEST")
     if entry is not None:
         assert entry["risk_score"] is None and entry["risk_level"] is None
@@ -27,7 +27,7 @@ def test_explicit_medium_and_real_zero_remain_evidence():
     risk = report["sections"]["risk_analysis"]
     assert risk["overall_risk"] == "medium"
     assert risk["by_symbol"]["TEST"]["risk_score"] == 0
-    assert "整体风险水平: 中" in report["executive_summary"]
+    assert "整体风险水平：中" in report["executive_summary"]
 
 
 def test_explicit_insufficient_data_is_not_overridden_by_placeholder_score():
@@ -40,7 +40,7 @@ def test_explicit_insufficient_data_is_not_overridden_by_placeholder_score():
     risk = report["sections"]["risk_analysis"]
     assert risk["overall_risk"] == "insufficient_data"
     assert risk["by_symbol"]["TEST"]["risk_score"] is None
-    assert "整体风险水平: 暂无" in report["executive_summary"]
+    assert "整体风险水平：暂无" in report["executive_summary"]
 
 
 @pytest.mark.parametrize("overall", [None, "medium"])
@@ -56,7 +56,7 @@ def test_insufficient_score_status_overrides_placeholder_level(overall):
     assert risk["overall_risk"] == "insufficient_data"
     assert risk["by_symbol"]["TEST"]["risk_level"] == "insufficient_data"
     assert risk["by_symbol"]["TEST"]["risk_score"] is None
-    assert "整体风险水平: 暂无" in report["executive_summary"]
+    assert "整体风险水平：暂无" in report["executive_summary"]
 
 
 def test_flat_react_risk_only_uses_actual_score():
@@ -87,7 +87,7 @@ def test_explicit_summary_cannot_hide_missing_symbol_or_invalid_score(risk_by_sy
     risk = report["sections"]["risk_analysis"]
     assert risk["overall_risk"] == "insufficient_data"
     assert risk["portfolio_risk"] == portfolio
-    assert "整体风险水平: 暂无" in report["executive_summary"]
+    assert "整体风险水平：暂无" in report["executive_summary"]
 
 
 def test_complete_explicit_portfolio_risk_is_preserved():
@@ -107,4 +107,4 @@ def test_existing_explicit_medium_in_historical_sections_is_preserved():
         {"symbols": ["TEST"], "query": "分析 TEST"},
         {"risk_analysis": {"overall_risk": "medium"}},
     )
-    assert "整体风险水平: 中" in summary
+    assert "整体风险水平：中" in summary

@@ -6,6 +6,14 @@ export type MetricCard = { label: string; value: string }
 
 export type MetricCardGroup = { title: string; cards: MetricCard[] }
 
+// A reading that ends with a part a phone's tile cannot hold beside the first: the day it
+// fell on, as `+12.05% (2024-06-28)`, or a count beside a share, as `67.4% / 187`. That part
+// goes to the next line whole instead of breaking inside itself.
+function splitTrailingPart(value: string): [string, string] | null {
+  const match = /^(.*\S) (\(\d{4}-\d{2}-\d{2}\)|\/ \S+)$/u.exec(value)
+  return match ? [match[1], match[2]] : null
+}
+
 /**
  * Metric cards under titled groupings, the way a tearsheet's summary page
  * is sectioned: a reader looking for a drawdown reading finds it with the
@@ -51,7 +59,15 @@ export function MetricCardGroups({
                     {metricLabelZh(kpi.label)}
                   </div>
                   <div className="mt-1 text-xl font-bold font-mono text-foreground">
-                    {metricValueZh(kpi.value)}
+                    {(() => {
+                      const parts = splitTrailingPart(metricValueZh(kpi.value))
+                      if (!parts) return metricValueZh(kpi.value)
+                      return (
+                        <>
+                          <span className="whitespace-nowrap">{parts[0]}</span> <span className="whitespace-nowrap text-[15px] sm:text-xl">{parts[1]}</span>
+                        </>
+                      )
+                    })()}
                   </div>
                 </CardContent>
               </Card>

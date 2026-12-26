@@ -53,9 +53,9 @@ export function EquityBenchmarkChart({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        <span className="text-xs text-muted-foreground">单轴净值(基础货币)</span>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="shrink-0 text-sm font-semibold text-foreground">{title}</h3>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">单轴净值(基础货币)</span>
       </div>
       <div className="h-64 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -116,9 +116,9 @@ export function DrawdownChart({ data }: { data: Array<{ date: string; drawdown: 
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">回撤(%)</h3>
-        <span className="text-xs text-muted-foreground">从前高到谷底的跌幅</span>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="shrink-0 text-sm font-semibold text-foreground">回撤(%)</h3>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">从前高到谷底的跌幅</span>
       </div>
       <div className="h-44 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -166,9 +166,9 @@ export function SleeveWeightsChart({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">各策略的资金占比</h3>
-        <span className="text-xs text-muted-foreground">每次调仓时各策略分到的资金份额</span>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="shrink-0 text-sm font-semibold text-foreground">各策略的资金占比</h3>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">每次调仓时各策略分到的资金份额</span>
       </div>
       <div className="h-52 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -240,9 +240,9 @@ export function CorrelationMatrixTable({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        <span className="text-xs text-muted-foreground">Diverging cool (-1) / neutral (0) / warm (+1)</span>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="shrink-0 text-sm font-semibold text-foreground">{title}</h3>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">Diverging cool (-1) / neutral (0) / warm (+1)</span>
       </div>
       <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-xs">

@@ -19,7 +19,8 @@ import {
 
 /* ── ReAct Result View (Markdown Report) ──────────────────────── */
 
-export function ReactResultPage({ threadId }: { threadId: string }) {
+// onSymbols hands the run's symbols to the page, which names the tab with them.
+export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onSymbols?: (symbols: string[]) => void }) {
   const router = useRouter()
   const [result, setResult] = useState<ReactResultResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -58,6 +59,10 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
     }
     fetchResult()
   }, [threadId, revision])
+
+  useEffect(() => {
+    if (result?.symbols?.length) onSymbols?.(result.symbols)
+  }, [result?.symbols, onSymbols])
 
   if (loading) {
     return (

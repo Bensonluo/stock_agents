@@ -61,9 +61,9 @@ export function RollingBetaChart({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        <span className="text-xs text-muted-foreground">各窗口内策略收益对基准收益的 beta，虚线为 1</span>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="shrink-0 text-sm font-semibold text-foreground">{title}</h3>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">各窗口内策略收益对基准收益的 beta，虚线为 1</span>
       </div>
       <div className="h-44 w-full">
         <ResponsiveContainer width="100%" height="100%">

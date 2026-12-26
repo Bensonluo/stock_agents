@@ -581,8 +581,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                         <Progress value={rscore} className="h-2" />
                       </div>
                     )}
+                    {/* One reading a line on a phone, where two columns wrap a label off its value. */}
                     {hasMetrics && (
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                      <div className="grid grid-cols-1 gap-y-1 text-xs sm:grid-cols-2 sm:gap-x-4">
                         {r.beta != null && (
                           <div className="flex justify-between"><span className="text-slate-500">β（大盘）</span><span className="font-medium">{formatNumber(r.beta, 2)}{r.beta_ci_95_low != null && r.beta_ci_95_high != null && <span className="ml-1 font-normal text-slate-500">CI {formatNumber(r.beta_ci_95_low, 2)}–{formatNumber(r.beta_ci_95_high, 2)}</span>}</span></div>
                         )}

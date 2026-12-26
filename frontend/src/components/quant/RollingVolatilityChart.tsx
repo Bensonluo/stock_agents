@@ -45,11 +45,11 @@ export function RollingVolatilityChart({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="shrink-0 text-sm font-semibold text-foreground">
           {chartTitleWithWindow(title, window)}
         </h3>
-        <span className="text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
           年化，虚线为窗口读数的均值 {percent(mean)}
         </span>
       </div>
