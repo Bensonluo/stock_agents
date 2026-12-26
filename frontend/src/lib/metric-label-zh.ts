@@ -115,7 +115,7 @@ type Restated = string | ((match: string, ...groups: string[]) => string)
 
 const VALUES: ReadonlyArray<[RegExp, Restated]> = [
   [/^(\d+) bars \((\d+) open at the end\)$/, '$1 根(期末仍有 $2 根未修复)'],
-  [/^(\d+) needed, (\d+) run$/, '需要 $1 根,已跑 $2 根'],
+  [/^(\d+) needed, (\d+) run$/, '需要 $1 根，已跑 $2 根'],
   // `61.1% of 180` and `269 of 504 bars`.
   [/^([\d.]+%?) of (\d+)( bars)?$/, (_match, share, windows, bars = '') => `${share} / ${windows}${bars === '' ? '' : ' 根'}`],
   [/^(\d+) bars$/, '$1 根'],

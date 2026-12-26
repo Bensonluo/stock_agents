@@ -1,6 +1,6 @@
 // 报告里以键出现的说法的中文读法：趋势、建议、动作、评级、技术信号。
-// 键仍照原样走线(页面与引擎读它),这里只管给读者看的那一个词;
-// 表里没有的键原样保留,已经是中文的标签不变。
+// 键仍照原样走线(页面与引擎读它)，这里只管给读者看的那一个词;
+// 表里没有的键原样保留，已经是中文的标签不变。
 
 export const trendKeyZh = (key: unknown): string => {
   const names: Record<string, string> = {
@@ -31,7 +31,7 @@ const RECOMMENDATION: Record<string, string> = {
 export const recommendationZh = (key: unknown): string =>
   typeof key === 'string' ? (RECOMMENDATION[key.toLowerCase()] ?? key) : ''
 
-// 委员会的动作。它和评级分开一张表:同一个 reduce,动作读「减仓」,评级读「减持」。
+// 委员会的动作。它和评级分开一张表：同一个 reduce，动作读「减仓」,评级读「减持」。
 // 空动作表示未知，表里没有的键原样保留。
 export const actionZh = (key: unknown): string => {
   const names: Record<string, string> = {
@@ -50,8 +50,8 @@ export const actionZh = (key: unknown): string => {
 }
 
 // 一列可能混放几种键的取值(智能体报告的趋势、RSI、MACD 与整体评级共用一行读法):
-// 先按趋势、评级、建议、信号四张表逐字读(基本面的整体评级线上传的是一个建议键,如 hold),
-// 读不到再按字面里的 bull / bear / buy / sell 判方向,都不是就读中性。
+// 先按趋势、评级、建议、信号四张表逐字读(基本面的整体评级线上传的是一个建议键，如 hold),
+// 读不到再按字面里的 bull / bear / buy / sell 判方向，都不是就读中性。
 export const readingZh = (key: unknown): string => {
   if (typeof key !== 'string' || key === '') return '中性'
   for (const read of [trendKeyZh, ratingZh, recommendationZh, signalZh]) {
@@ -64,7 +64,7 @@ export const readingZh = (key: unknown): string => {
   return '中性'
 }
 
-// 评级里的主导标签：CN 是中文标签,US 是提供方的英文键。
+// 评级里的主导标签：CN 是中文标签，US 是提供方的英文键。
 export const dominantZh = (key: unknown): string => recommendationZh(key)
 
 export const ratingZh = (key: unknown): string => {
@@ -94,7 +94,7 @@ export const signalZh = (key: unknown): string => {
   return typeof key === 'string' ? (names[key] ?? key) : ''
 }
 
-// 趋势强弱(ADX 分档)：低于 20 时方向标签描述的是区间,不是值得相信的趋势。
+// 趋势强弱(ADX 分档)：低于 20 时方向标签描述的是区间，不是值得相信的趋势。
 export const strengthZh = (key: unknown): string => {
   const names: Record<string, string> = {
     weak: '走势偏弱',
@@ -105,8 +105,8 @@ export const strengthZh = (key: unknown): string => {
   return typeof key === 'string' ? (names[key] ?? key) : ''
 }
 
-// 行业名:数据源给的是英文(yfinance 的 Yahoo 板块名,或全球行业分类标准 GICS 的板块名),
-// 读者看到的是中文;表里没有的名字原样保留,已经是中文的不变。
+// 行业名：数据源给的是英文(yfinance 的 Yahoo 板块名，或全球行业分类标准 GICS 的板块名),
+// 读者看到的是中文；表里没有的名字原样保留，已经是中文的不变。
 export const sectorZh = (name: unknown): string => {
   const names: Record<string, string> = {
     // Yahoo 板块名
@@ -132,9 +132,9 @@ export const sectorZh = (name: unknown): string => {
   return typeof name === 'string' ? (names[name] ?? name) : ''
 }
 
-// 证据来源:引擎写的是内部名(财务指标、财务报表、历史行情),读者看到的是中文;
+// 证据来源：引擎写的是内部名(财务指标、财务报表、历史行情)，读者看到的是中文;
 // 表里没有的名字原样保留。
-// 市场名:各处写法不一(小写的 us / cn,大写的 US / HK),读者看到的是中文;
+// 市场名：各处写法不一(小写的 us / cn，大写的 US / HK)，读者看到的是中文;
 // 表里没有的名字原样保留。
 export const marketZh = (name: unknown): string => {
   const names: Record<string, string> = { us: '美股', cn: 'A 股', hk: '港股' }

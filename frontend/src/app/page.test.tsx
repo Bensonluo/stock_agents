@@ -15,8 +15,9 @@ describe('工作台', () => {
   it('shows examples for an empty workspace', async () => {
     respond({ ...sample(), empty: true })
     render(<HomePage />)
-    expect(await screen.findByText(/虚构数据/)).toBeInTheDocument()
-    expect(screen.getByText('问题一')).toBeInTheDocument()
+    expect(await screen.findByText('示例 · 说明')).toBeInTheDocument()
+    const question = screen.getByRole('link', { name: '问题一' })
+    expect(question).toHaveAttribute('href', `/research?q=${encodeURIComponent('问题一')}`)
   })
   it('shows partial coverage, five ordered todos, data problems and report links', async () => {
     respond(sample()); render(<HomePage />)
@@ -32,15 +33,26 @@ describe('工作台', () => {
     expect(await screen.findByText('暂无待复查变化。')).toBeInTheDocument()
     expect(screen.getByText('已检查 10/10')).toBeInTheDocument()
   })
+  it('links the empty research list to the research page', async () => {
+    const data = sample(); data.recent.reports = []
+    respond(data); render(<HomePage />)
+    expect(await screen.findByText('暂无近期研究。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '去个股研究' })).toHaveAttribute('href', '/research')
+  })
   it('hides personalized content in shared mode', async () => {
     const data = sample(); data.workspace = { mode: 'shared', writable: false }; respond(data); render(<HomePage />)
-    expect(await screen.findByText(/共享模式/)).toBeInTheDocument()
+    expect(await screen.findByText(/当前环境不保存个人记录/)).toBeInTheDocument()
     expect(screen.queryByText('待办 0')).not.toBeInTheDocument()
+    // The page opens on what a reader can do; what is closed is said under it.
+    const research = screen.getByRole('heading', { name: '个股研究' })
+    const notice = screen.getByText(/当前环境不保存个人记录/)
+    expect(research.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).parentElement?.textContent).toContain('开始个股研究，回看报告')
   })
   it('keeps first-screen controls in keyboard order and forwards the entered code', async () => {
     respond(sample()); render(<HomePage />)
     await screen.findByText('已检查 8/10，2 项待补查')
-    const controls = Array.from(document.querySelectorAll<HTMLElement>('main a, main input, main button'))
+    const controls = Array.from(document.querySelectorAll<HTMLElement>('a, input, button'))
     expect(controls.slice(0, 5).map(element => element.textContent)).toEqual(['待办 0', '待办 1', '待办 2', '待办 3', '待办 4'])
     expect(controls[5]).toHaveTextContent('查看全部待办')
     const input = screen.getByLabelText('股票代码')

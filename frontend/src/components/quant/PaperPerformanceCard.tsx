@@ -21,6 +21,7 @@ import { riskAdjustedCards } from './riskAdjusted'
 import { sampleWarningZh } from '@/lib/sample-warning'
 import { PeriodExtremesTable } from './PeriodExtremesTable'
 import { WinPeriodsTable } from './WinPeriodsTable'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 const BENCHMARK_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: '', label: '自动(账户默认)' },
@@ -44,7 +45,7 @@ const STATUS_ZH: Record<string, string> = {
 
 function signedClass(val: number | null | undefined): string {
   if (typeof val !== 'number' || !Number.isFinite(val)) return 'text-foreground'
-  return val >= 0 ? 'text-green-600' : 'text-red-600'
+  return val >= 0 ? 'text-green-700' : 'text-red-600'
 }
 
 function fmtSignedMoney(val: number): string {
@@ -75,7 +76,7 @@ function KpiTile({
     <div className="rounded-md border border-border p-3">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={`mt-1 text-base font-bold font-mono ${toneClass}`}>{value}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-muted-foreground font-mono">{sub}</div>}
+      {sub && <div className="mt-0.5 text-xs text-muted-foreground font-mono">{sub}</div>}
     </div>
   )
 }
@@ -153,7 +154,7 @@ export function PaperPerformanceCard({
               实盘表现与基准归因
             </CardTitle>
             <CardDescription>
-              已实现与未实现盈亏的对账、交易摩擦,以及相对基准的风险指标,读自已保存的账本历史。
+              已实现与未实现盈亏的对账、交易摩擦，以及相对基准的风险指标，读自已保存的账本历史。
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -189,9 +190,9 @@ export function PaperPerformanceCard({
         {bm && (
           <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
             <Badge variant="outline" className="font-mono">
-              基准:{bm.benchmark_ticker ?? '无'}
+              基准：{bm.benchmark_ticker ?? '无'}
             </Badge>
-            <span>来源:{BENCHMARK_SOURCE_ZH[bm.benchmark_source] ?? bm.benchmark_source}</span>
+            <span>来源：{BENCHMARK_SOURCE_ZH[bm.benchmark_source] ?? bm.benchmark_source}</span>
             {bm.status === 'ok' && (
               <span>
                 · {bm.overlap_observations} 个配对区间(每年 {bm.periods_per_year} 期)
@@ -222,8 +223,8 @@ export function PaperPerformanceCard({
             role="status"
             className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
           >
-            账本分析每张表最多读取最新的 {history.rows_limit?.toLocaleString('en-US')} 行;
-            {history.truncated_tables.join('、')} 已达到上限,更早的行可能没有计入这些合计。
+            账本分析每张表最多读取最新的 {history.rows_limit?.toLocaleString('en-US')} 行；
+            {history.truncated_tables.join('、')} 已达到上限，更早的行可能没有计入这些合计。
           </div>
         )}
 
@@ -232,7 +233,7 @@ export function PaperPerformanceCard({
             role="status"
             className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
           >
-            {bm.benchmark_ticker} 的基准行情当前不可用;组合指标、盈亏对账与个股归因仍按本地账本数据计算。
+            {bm.benchmark_ticker} 的基准行情当前不可用；组合指标、盈亏对账与个股归因仍按本地账本数据计算。
           </div>
         )}
 
@@ -277,7 +278,7 @@ export function PaperPerformanceCard({
                 sub={`回撤 ${fmtPct(pm.max_drawdown)} · 基准 ${fmtPct(bm.benchmark_max_drawdown)}`}
               />
               <KpiTile
-                label="Beta / Jensen alpha"
+                label="相对基准的 Beta"
                 value={fmtNum(bm.beta, 2)}
                 sub={`超额年化 ${fmtSignedPct(bm.alpha_annualized)} · R² ${fmtNum(bm.r_squared, 2)}`}
               />
@@ -419,17 +420,17 @@ export function PaperPerformanceCard({
                   },
                 ].map((cell) => (
                   <div key={cell.label} className="rounded-md border border-border px-2.5 py-2">
-                    <div className="text-[11px] text-muted-foreground">{cell.label}</div>
+                    <div className="text-xs text-muted-foreground">{cell.label}</div>
                     <div className={`mt-0.5 font-semibold font-mono ${cell.cls}`}>{cell.value}</div>
                   </div>
                 ))}
               </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground font-mono">
-                <span>内含摩擦: {fmtMoney(costs.total_friction)}</span>
-                <span>佣金与税费: {fmtMoney(costs.total_commission_and_tax)}</span>
-                <span>滑点: {fmtMoney(costs.total_slippage_cost)}</span>
-                <span>冲击成本: {fmtMoney(costs.total_impact_cost)}</span>
-                <span>成交金额: {fmtMoney(costs.total_traded_notional)}</span>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground font-mono">
+                <span>内含摩擦： {fmtMoney(costs.total_friction)}</span>
+                <span>佣金与税费： {fmtMoney(costs.total_commission_and_tax)}</span>
+                <span>滑点： {fmtMoney(costs.total_slippage_cost)}</span>
+                <span>冲击成本： {fmtMoney(costs.total_impact_cost)}</span>
+                <span>成交金额： {fmtMoney(costs.total_traded_notional)}</span>
               </div>
             </div>
 
@@ -437,24 +438,24 @@ export function PaperPerformanceCard({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    个股盈亏归因(共 {symAttr.total_symbols} 只,列出 {symAttr.items.length} 只
-                    {symAttr.omitted_symbols > 0 ? `,另有 ${symAttr.omitted_symbols} 只未列出` : ''})
+                    个股盈亏归因(共 {symAttr.total_symbols} 只，列出 {symAttr.items.length} 只
+                    {symAttr.omitted_symbols > 0 ? `，另有 ${symAttr.omitted_symbols} 只未列出` : ''})
                   </h4>
-                  <span className="text-[11px] text-muted-foreground">按净盈亏的绝对值排序</span>
+                  <span className="text-xs text-muted-foreground">按净盈亏的绝对值排序</span>
                 </div>
-                <div className="overflow-x-auto rounded-lg border border-border">
+                <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
                   <table className="w-full text-xs">
                     <thead className="bg-muted/50">
                       <tr>
-                        <th className="px-3 py-2 text-left font-medium">代码</th>
-                        <th className="px-2.5 py-2 text-left font-medium">状态</th>
-                        <th className="px-2.5 py-2 text-right font-medium">权重</th>
-                        <th className="px-2.5 py-2 text-right font-medium">已实现</th>
-                        <th className="px-2.5 py-2 text-right font-medium">未实现</th>
-                        <th className="px-2.5 py-2 text-right font-medium">分红</th>
-                        <th className="px-2.5 py-2 text-right font-medium">摩擦</th>
-                        <th className="px-2.5 py-2 text-right font-medium">净盈亏</th>
-                        <th className="px-2.5 py-2 text-right font-medium">贡献</th>
+                        <th scope="col" className="px-3 py-2 text-left font-medium">代码</th>
+                        <th scope="col" className="px-2.5 py-2 text-left font-medium">状态</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-medium">权重</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-medium">已实现</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-medium">未实现</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-medium">分红</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-medium">摩擦</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-medium">净盈亏</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-medium">贡献</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -491,7 +492,7 @@ export function PaperPerformanceCard({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollRegion>
               </div>
             )}
           </>

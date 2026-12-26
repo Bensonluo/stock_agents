@@ -99,7 +99,7 @@ export function runRulesLines(rules: RunRules): string[] {
   if (applied === 0) {
     return [
       '下单规则 · 未启用任何一项',
-      '未设换手死区、最小交易金额与现金缓冲,目标也未按资金适配。',
+      '未设换手死区、最小交易金额与现金缓冲，目标也未按资金适配。',
     ]
   }
   return [
@@ -108,8 +108,8 @@ export function runRulesLines(rules: RunRules): string[] {
     `最小交易金额 ${rules.minTradeNotional > 0 ? plain(rules.minTradeNotional) : '未启用'}`,
     `现金缓冲 ${rules.cashBufferPct > 0 ? `${percent(rules.cashBufferPct)}(占资金)` : '未启用'}`,
     rules.fitTargetToCapital
-      ? `资金适配:开启,单只股票至多占资金 ${percent(rules.fitMaxWeight)}`
-      : '资金适配:关闭',
+      ? `资金适配：开启，单只股票至多占资金 ${percent(rules.fitMaxWeight)}`
+      : '资金适配：关闭',
   ]
 }
 

@@ -36,7 +36,7 @@ export function RollingVolatilityChart({
   if (!rolling.length) {
     return (
       <p className="text-xs text-muted-foreground">
-        曲线不足 {window} 根 bar,不画{subject}
+        曲线不足 {window} 根 bar，不画{subject}
       </p>
     )
   }
@@ -50,7 +50,7 @@ export function RollingVolatilityChart({
           {chartTitleWithWindow(title, window)}
         </h3>
         <span className="text-xs text-muted-foreground">
-          年化,虚线为窗口读数的均值 {percent(mean)}
+          年化，虚线为窗口读数的均值 {percent(mean)}
         </span>
       </div>
       <div className="h-44 w-full">

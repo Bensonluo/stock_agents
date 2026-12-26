@@ -273,7 +273,7 @@ describe('PaperAutomationCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /运行每日循环/ }))
 
     const region = await screen.findByRole('region', { name: /上次每日循环/ })
-    expect(within(region).getByText('3 个账户:0 个估值,1 个调仓,1 个跳过,1 个失败')).toBeInTheDocument()
+    expect(within(region).getByText('3 个账户：0 个估值，1 个调仓，1 个跳过，1 个失败')).toBeInTheDocument()
     expect(mocks.runDailyCycle).toHaveBeenCalledWith({})
     expect(onChanged).toHaveBeenCalled()
   })
@@ -285,10 +285,10 @@ describe('PaperAutomationCard', () => {
     const region = await screen.findByRole('region', { name: /上次每日循环/ })
     const traded = within(region).getByText('desk-us-1').closest('tr') as HTMLElement
     expect(within(traded).getByText('截至 2026-12-03')).toBeInTheDocument()
-    expect(within(traded).getByText('成交 6 笔,1 笔被交易前风控拦下')).toBeInTheDocument()
+    expect(within(traded).getByText('成交 6 笔，1 笔被交易前风控拦下')).toBeInTheDocument()
     expect(within(traded).getByText('权益 256,000.00 · 回撤 1.16%')).toBeInTheDocument()
     expect(within(traded).getByText('风险降至目标的 88%')).toBeInTheDocument()
-    expect(within(traded).getByText('按较早收盘价估值:TSLA')).toBeInTheDocument()
+    expect(within(traded).getByText('按较早收盘价估值：TSLA')).toBeInTheDocument()
     expect(
       within(traded).getByText('已拦截 BUY 100 NVDA: max_single_weight:NVDA=0.2700>0.2500')
     ).toBeInTheDocument()
@@ -327,7 +327,7 @@ describe('PaperAutomationCard', () => {
 
     const region = await screen.findByRole('region', { name: /上次每日循环/ })
     const notes = within(region).getAllByText(
-      '为对齐刚保存的委托而建仓,不在委托的调仓计划内。'
+      '为对齐刚保存的委托而建仓，不在委托的调仓计划内。'
     )
     expect(notes).toHaveLength(1)
     expect(notes[0]?.closest('tr')).toHaveTextContent('desk-saved')
@@ -337,7 +337,7 @@ describe('PaperAutomationCard', () => {
     renderCard()
 
     expect(
-      await screen.findByText('保存委托后,下一次每日循环会让账户按它调仓;之后按委托的时间表运行。')
+      await screen.findByText('保存委托后，下一次每日循环会让账户按它调仓；之后按委托的时间表运行。')
     ).toBeInTheDocument()
   })
 
@@ -347,7 +347,7 @@ describe('PaperAutomationCard', () => {
 
     expect(
       screen.getByText(
-        '每日循环按最新收盘价为每个有委托的账户估值,并在委托的时间表上、或委托保存之后,按新算出的信号调仓。只有模拟成交,不会发出真实订单。'
+        '每日循环按最新收盘价为每个有委托的账户估值，并在委托的时间表上、或委托保存之后，按新算出的信号调仓。只有模拟成交，不会发出真实订单。'
       )
     ).toBeInTheDocument()
     expect(
@@ -366,7 +366,7 @@ describe('PaperAutomationCard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /只运行本账户/ }))
 
-    expect(await screen.findByText('1 个账户:0 个估值,1 个调仓,0 个跳过,0 个失败')).toBeInTheDocument()
+    expect(await screen.findByText('1 个账户：0 个估值，1 个调仓，0 个跳过，0 个失败')).toBeInTheDocument()
     expect(mocks.runDailyCycle).toHaveBeenCalledWith({ account_id: 'desk-us-1' })
   })
 
@@ -388,7 +388,7 @@ describe('PaperAutomationCard', () => {
     fireEvent.click(screen.getByRole('button', { name: '按最新收盘价估值' }))
 
     expect(await screen.findByText('已按 2026-12-02 估值 · 权益 256,000.00 · 回撤 1.16%')).toBeInTheDocument()
-    expect(screen.getByText('按较早收盘价估值:MSFT(2026-12-01)')).toBeInTheDocument()
+    expect(screen.getByText('按较早收盘价估值：MSFT(2026-12-01)')).toBeInTheDocument()
     expect(mocks.markToMarketLive).toHaveBeenCalledWith('desk-us-1', {})
     expect(onChanged).toHaveBeenCalled()
   })
@@ -401,7 +401,7 @@ describe('PaperAutomationCard', () => {
     renderCard()
 
     expect(
-      await screen.findByText('定时运行已关闭,每日循环只在本页手动启动时运行。')
+      await screen.findByText('定时运行已关闭，每日循环只在本页手动启动时运行。')
     ).toBeInTheDocument()
   })
 
@@ -409,7 +409,7 @@ describe('PaperAutomationCard', () => {
     mocks.getCycleStatus.mockRejectedValue(new Error('status endpoint down'))
     renderCard()
 
-    expect(await screen.findByText('定时运行状态读取失败:status endpoint down')).toBeInTheDocument()
+    expect(await screen.findByText('定时运行状态读取失败：status endpoint down')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /保存委托/ })).toBeInTheDocument()
   })
 
@@ -451,20 +451,20 @@ describe('PaperAutomationCard', () => {
     echoMandate()
     const { onChanged } = renderCard()
     await ready()
-    expect(screen.getByText('没有交易委托,每日循环不会动这个账户。')).toBeInTheDocument()
+    expect(screen.getByText('没有交易委托，每日循环不会动这个账户。')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('委托的股票池'), { target: { value: 'us_core_leaders' } })
     fireEvent.click(screen.getByRole('button', { name: /保存委托/ }))
 
     await waitFor(() => expect(mocks.setMandate).toHaveBeenCalledWith('desk-us-1', savedMandate))
     expect(onChanged).toHaveBeenCalled()
-    expect(await screen.findByText('委托生效中 · 每月调仓,3 个策略。')).toBeInTheDocument()
+    expect(await screen.findByText('委托生效中 · 每月调仓，3 个策略。')).toBeInTheDocument()
   })
 
   it('can pause a mandate while keeping its settings', async () => {
     echoMandate()
     renderCard(detailWith(savedMandate))
-    await screen.findByText('委托生效中 · 每月调仓,3 个策略。')
+    await screen.findByText('委托生效中 · 每月调仓，3 个策略。')
 
     fireEvent.click(screen.getByLabelText('启用委托'))
     fireEvent.click(screen.getByRole('button', { name: /保存委托/ }))
@@ -472,7 +472,7 @@ describe('PaperAutomationCard', () => {
     await waitFor(() =>
       expect(mocks.setMandate).toHaveBeenCalledWith('desk-us-1', { ...savedMandate, enabled: false })
     )
-    expect(await screen.findByText('委托已暂停,每日循环会跳过这个账户。')).toBeInTheDocument()
+    expect(await screen.findByText('委托已暂停，每日循环会跳过这个账户。')).toBeInTheDocument()
   })
 
   it('saves the capital fit switch with the mandate, and shows it as the server stored it', async () => {
@@ -526,7 +526,7 @@ describe('PaperAutomationCard', () => {
         expect.objectContaining({ universe: null, symbols: ['AAPL', 'MSFT'] })
       )
     )
-    expect(await screen.findByText('委托生效中 · 每月调仓,3 个策略。')).toBeInTheDocument()
+    expect(await screen.findByText('委托生效中 · 每月调仓，3 个策略。')).toBeInTheDocument()
     expect(screen.getByLabelText('委托的代码')).toHaveValue('AAPL, MSFT')
   })
 
@@ -547,13 +547,13 @@ describe('PaperAutomationCard', () => {
   it('removes a stored mandate', async () => {
     mocks.deleteMandate.mockResolvedValue({ account_id: 'desk-us-1', mandate: null, deleted: true })
     const { onChanged } = renderCard(detailWith(savedMandate))
-    await screen.findByText('委托生效中 · 每月调仓,3 个策略。')
+    await screen.findByText('委托生效中 · 每月调仓，3 个策略。')
 
     fireEvent.click(screen.getByRole('button', { name: /删除委托/ }))
 
     await waitFor(() => expect(mocks.deleteMandate).toHaveBeenCalledWith('desk-us-1'))
     expect(onChanged).toHaveBeenCalled()
-    expect(await screen.findByText('没有交易委托,每日循环不会动这个账户。')).toBeInTheDocument()
+    expect(await screen.findByText('没有交易委托，每日循环不会动这个账户。')).toBeInTheDocument()
   })
 
   it('offers only universes of the account market and allocators that need no fixed weights', async () => {
@@ -652,13 +652,13 @@ describe('PaperAutomationCard', () => {
     renderCard()
 
     expect(
-      await screen.findByText(/公司行为:NVDA 拆股 10 倍\(\+90 股\)/)
+      await screen.findByText(/公司行为：NVDA 拆股 10 倍\(\+90 股\)/)
     ).toBeInTheDocument()
     expect(screen.getByText('本次循环公司行为数据读取失败。')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '按最新收盘价估值' }))
     expect(
-      await screen.findByText(/公司行为:AAPL 每股分红 0.2500/)
+      await screen.findByText(/公司行为：AAPL 每股分红 0.2500/)
     ).toBeInTheDocument()
   })
 
@@ -727,7 +727,7 @@ describe('PaperAutomationCard', () => {
     renderCard()
 
     expect(
-      await screen.findByText('循环历史读取失败:history store offline')
+      await screen.findByText('循环历史读取失败：history store offline')
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /运行每日循环/ })).toBeEnabled()
   })

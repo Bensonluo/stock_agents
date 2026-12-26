@@ -1,4 +1,5 @@
 import { backoffLegs, isHeld, type BackoffLegView } from '@/lib/provider-backoff'
+import { dataSourceZh } from '@/lib/key-vocabulary'
 
 interface ProviderBackoffNoteProps {
   backoff?: unknown
@@ -29,7 +30,7 @@ export function ProviderBackoffNote({ backoff }: ProviderBackoffNoteProps) {
       <ul className="space-y-0.5">
         {legs.map((leg) => (
           <li key={leg.name}>
-            <span className="font-mono">{leg.name}</span>: 跳过 {count(leg.skipped, '次')}
+            <span title={leg.name}>{dataSourceZh(leg.name)}</span>：跳过 {count(leg.skipped, '次')}
             {' · '}
             {viewText(leg.view)}
           </li>
@@ -37,7 +38,7 @@ export function ProviderBackoffNote({ backoff }: ProviderBackoffNoteProps) {
       </ul>
       {skipped > 0 && (
         <div>
-          被跳过的请求没有发出:这些股票的历史行情改由后面的数据源提供,没有数据源提供行情的股票计入未加载。
+          被跳过的请求没有发出：这些股票的历史行情改由后面的数据源提供，没有数据源提供行情的股票计入未加载。
         </div>
       )}
     </div>

@@ -66,20 +66,20 @@ describe('endOfRunLines', () => {
   it('says the run ended before the target trades, when it did', () => {
     expect(endOfRunLines({ targetInvested: 0.43, bookInvested: 0.71, targetTraded: false })).toEqual([
       '期末对照 · 目标仓位 43% · 实际持仓 71%',
-      '这次运行在目标要成交的那根 bar 之前就结束了:持仓是上一次调仓建立的,之后随价格漂移。模拟盘的实时信号读的是这个目标。',
+      '这次运行在目标要成交的那根 bar 之前就结束了：持仓是上一次调仓建立的，之后随价格漂移。模拟盘的实时信号读的是这个目标。',
     ])
   })
 
   it('names drift and lots when the target was traded', () => {
     expect(endOfRunLines({ targetInvested: 0.8, bookInvested: 0.66, targetTraded: true })[1]).toBe(
-      '目标是下单规则之前运行的最后一份目标;持仓是那次调仓在最后一个收盘时的实际持有,经过了漂移,不足一手的零头没有买入。'
+      '目标是下单规则之前运行的最后一份目标；持仓是那次调仓在最后一个收盘时的实际持有，经过了漂移，不足一手的零头没有买入。'
     )
   })
 
   it('states the two totals and what tells them apart', () => {
     expect(endOfRunLines({ targetInvested: 0.9236, bookInvested: 0.8484, targetTraded: null })).toEqual([
       '期末对照 · 目标仓位 92% · 实际持仓 85%',
-      '目标是下单规则之前运行的最后一份目标;持仓是最后一个收盘时的实际持有。',
+      '目标是下单规则之前运行的最后一份目标；持仓是最后一个收盘时的实际持有。',
     ])
   })
 })

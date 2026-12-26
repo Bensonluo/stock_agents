@@ -1,9 +1,10 @@
 'use client'
 
+import { fetchOrUnreachable } from '@/lib/api-error'
 import Link from 'next/link'
 import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { symbolFromSearch } from '@/lib/research-links'
+import { symbolsFromSearch } from '@/lib/research-links'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -16,8 +17,22 @@ import {
   CheckCircle2, XCircle, AlertCircle, ChevronRight, Sparkles,
 } from 'lucide-react'
 import { API } from '@/lib/utils'
+import { request } from '@/lib/research-api'
+import {
+  DeleteRecordDialog,
+  deleteTriggerId,
+  recordName,
+  type Dependents,
+} from '@/components/history/DeleteRecordDialog'
 import { SignalQualityCard } from '@/components/history/SignalQualityCard'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { DocumentTitle } from '@/components/layout/DocumentTitle'
+import { LIST_SEPARATORS } from '@/lib/parse'
+
+// The codes of the field, as a list: a Chinese keyboard gives a full-width comma,
+// and the home page's example writes a 、 between its codes.
+const splitSymbols = (value: string): string[] =>
+  value.split(LIST_SEPARATORS).map(s => s.trim()).filter(Boolean)
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + '/api'
 
@@ -50,9 +65,9 @@ const QUICK_SYMBOLS = [
 
 const EXAMPLE_QUERIES = [
   '分析这只股票的投资价值',
-  '多方和空方各自的核心论据是什么?',
-  '当前估值处于什么区间,有哪些风险?',
-  '适合长期持有还是短线交易?',
+  '多方和空方各自的核心论据是什么？',
+  '当前估值处于什么区间，有哪些风险？',
+  '适合长期持有还是短线交易？',
 ]
 
 // `useSearchParams` reads the code a holding's link names; the page is rendered on the client for it.
@@ -69,11 +84,22 @@ function HomeWorkbench() {
   const [tab, setTab] = useState('analyze')
   const params = useSearchParams()
 
-  // A link names one stock and pre-fills it; the empty state shows the suggested questions either way.
-  const [symbols, setSymbols] = useState(() => symbolFromSearch(params) ?? 'AAPL')
-  const [query, setQuery] = useState('分析这只股票的投资价值')
+  // A link names one stock and pre-fills it; otherwise the stock is the reader's to name, since a
+  // page that opens on one code reads as a recommendation of it. The chips below name choices.
+  const [symbols, setSymbols] = useState(() => symbolsFromSearch(params) ?? '')
+  // A link may name the question to ask instead of a stock: the home page's examples do.
+  const [query, setQuery] = useState(() => params.get('q')?.trim() || '分析这只股票的投资价值')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<{
+    threadId: string
+    record: string
+    dependents: Dependents
+  } | null>(null)
+  // The record whose dependents are being read for its confirmation; its button then shows it is busy.
+  const [openingDelete, setOpeningDelete] = useState<string | null>(null)
+  // The field a validation refusal names; it is marked invalid and takes focus.
+  const [invalidField, setInvalidField] = useState<'symbols' | 'query' | null>(null)
 
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
@@ -89,7 +115,7 @@ function HomeWorkbench() {
         url = `${API_BASE}/history/search?keyword=${encodeURIComponent(keyword)}&limit=10`
       }
 
-      const res = await fetch(url)
+      const res = await fetchOrUnreachable(url)
       if (!res.ok) throw new Error('获取历史记录失败')
 
       const data: HistoryResponse = await res.json()
@@ -102,7 +128,7 @@ function HomeWorkbench() {
       setHasMore(data.has_more)
       setPage(pageNum)
     } catch (e) {
-      console.error('获取历史记录失败:', e)
+      console.error('获取历史记录失败：', e)
     } finally {
       setHistoryLoading(false)
     }
@@ -117,11 +143,13 @@ function HomeWorkbench() {
   const handleAnalyze = async () => {
     setLoading(true)
     setError(null)
+    setInvalidField(null)
 
-    const symbolList = symbols.split(',').map(s => s.trim().toUpperCase()).filter(s => s)
+    const symbolList = splitSymbols(symbols).map(s => s.toUpperCase())
 
     if (symbolList.length === 0) {
       setError('请输入至少一个股票代码')
+      setInvalidField('symbols')
       setLoading(false)
       return
     }
@@ -131,12 +159,14 @@ function HomeWorkbench() {
     // still gets 422'd).
     if (symbolList.length > 10) {
       setError('最多支持 10 个股票代码')
+      setInvalidField('symbols')
       setLoading(false)
       return
     }
 
     if (!query.trim()) {
       setError('请输入研究问题')
+      setInvalidField('query')
       setLoading(false)
       return
     }
@@ -159,17 +189,27 @@ function HomeWorkbench() {
     }
   }
 
+  // A deletion is confirmed through the same dialog the history page opens.
   const handleDelete = async (threadId: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    if (!confirm('确定要删除这条记录吗?')) return
+    if (deleting || openingDelete) return
+    setOpeningDelete(threadId)
     try {
-      await fetch(`${API_BASE}/history/${threadId}`, { method: 'DELETE' })
-      setHistory(prev => prev.filter(h => h.thread_id !== threadId))
+      const dependents = await request<Dependents>(
+        `/history/${encodeURIComponent(threadId)}/dependents`,
+      )
+      const item = history.find((entry) => entry.thread_id === threadId)
+      setDeleting({
+        threadId,
+        dependents,
+        record: (item && recordName(item)) || threadId,
+      })
     } catch (e) {
-      console.error('删除失败:', e)
+      setError(e instanceof Error ? e.message : '读取关联记录失败')
+    } finally {
+      setOpeningDelete(null)
     }
   }
-
   const viewHistory = (threadId: string) => {
     const isReact = threadId.startsWith('react-')
     if (isReact) {
@@ -184,7 +224,7 @@ function HomeWorkbench() {
       case 'completed': return <CheckCircle2 className="h-4 w-4 text-green-500" />
       case 'failed': return <XCircle className="h-4 w-4 text-red-500" />
       case 'running': return <Loader2 className="h-4 w-4 text-blue-500 animate-spin" />
-      default: return <AlertCircle className="h-4 w-4 text-gray-400" />
+      default: return <AlertCircle className="h-4 w-4 text-gray-500" />
     }
   }
 
@@ -207,12 +247,31 @@ function HomeWorkbench() {
     })
   }
 
+  // A refusal is announced by the alert; focus follows it to the field it names.
+  useEffect(() => {
+    if (invalidField) document.getElementById(invalidField)?.focus()
+  }, [invalidField])
+
   return (
     <div className="max-w-4xl mx-auto px-4 py-6">
-      <PageHeader
+      {deleting && (
+        <DeleteRecordDialog
+          threadId={deleting.threadId}
+          record={deleting.record}
+          dependents={deleting.dependents}
+          triggerId={deleteTriggerId(deleting.threadId)}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            const gone = deleting.threadId
+            setDeleting(null)
+            setHistory((prev) => prev.filter((h) => h.thread_id !== gone))
+          }}
+        />
+      )}
+      <DocumentTitle title="个股研究" /><PageHeader
         eyebrow="投研"
         title="个股研究"
-        description="输入股票代码与研究问题,智能体自主调用数据、分析、估值与风险工具,汇总成一份证据可查的研究报告。"
+        description="输入股票代码与研究问题，智能体自主调用数据、分析、估值与风险工具，汇总成一份证据可查的研究报告。"
         icon={Sparkles}
       />
 
@@ -235,10 +294,12 @@ function HomeWorkbench() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <Label htmlFor="symbols">股票代码</Label>
-                    <span className="text-xs text-muted-foreground">美股 · A股 · 港股</span>
+                    <span className="text-xs text-muted-foreground">美股 · A 股 · 港股 · 一次最多 10 个</span>
                   </div>
                   <Input
                     id="symbols"
+                    aria-invalid={invalidField === 'symbols'}
+                    aria-describedby={invalidField === 'symbols' ? 'research-error' : undefined}
                     placeholder="如 AAPL, TSLA, 600519, 00700"
                     value={symbols}
                     onChange={(e) => setSymbols(e.target.value)}
@@ -251,18 +312,18 @@ function HomeWorkbench() {
                         key={symbol}
                         type="button"
                         disabled={loading}
-                        aria-pressed={symbols.split(',').map(s => s.trim()).includes(symbol)}
+                        aria-pressed={splitSymbols(symbols).includes(symbol)}
                         onClick={() => setSymbols(prev => {
-                          const parts = prev.split(',').map(s => s.trim()).filter(Boolean)
+                          const parts = splitSymbols(prev)
                           return parts.includes(symbol) ? parts.filter(s => s !== symbol).join(', ') : [...parts, symbol].join(', ')
                         })}
                         className={`rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-50 ${
-                          symbols.split(',').map(s => s.trim()).includes(symbol)
+                          splitSymbols(symbols).includes(symbol)
                             ? 'border-blue-600 bg-blue-50 text-blue-700 font-medium'
                             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
                         }`}
                       >
-                        {symbol} <span className="text-slate-400">{label}</span>
+                        {symbol} <span className="text-slate-600">{label}</span>
                       </button>
                     ))}
                   </div>
@@ -272,6 +333,8 @@ function HomeWorkbench() {
                   <Label htmlFor="query">研究问题</Label>
                   <Textarea
                     id="query"
+                    aria-invalid={invalidField === 'query'}
+                    aria-describedby={invalidField === 'query' ? 'research-error' : undefined}
                     placeholder="描述你想了解的内容..."
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
@@ -299,7 +362,7 @@ function HomeWorkbench() {
                 </div>
 
                 {error && (
-                  <div role="alert" className="flex items-start gap-2 p-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  <div role="alert" id="research-error" className="flex items-start gap-2 p-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg">
                     <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
                     <span>{error}</span>
                   </div>
@@ -324,8 +387,8 @@ function HomeWorkbench() {
                   )}
                 </Button>
                 <p className="text-center text-xs text-muted-foreground">
-                  智能体将自主调用数据、分析、估值与风险工具,约 1-2 分钟出报告
-                  <span className="ml-2 hidden sm:inline text-slate-400">
+                  智能体将自主调用数据、分析、估值与风险工具，约 1 到 2 分钟出报告
+                  <span className="ml-2 hidden sm:inline text-slate-500">
                     · <kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[10px]">⌘/Ctrl</kbd>
                     {' + '}
                     <kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[10px]">Enter</kbd> 快速提交
@@ -425,13 +488,21 @@ function HomeWorkbench() {
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
+                            {/* Named for screen readers: the record, not the run id. */}
                             <Button
+                              id={deleteTriggerId(item.thread_id)}
                               variant="ghost"
                               size="icon"
+                              aria-label={`删除记录：${recordName(item)}`}
                               onClick={(e) => handleDelete(item.thread_id, e)}
+                              disabled={openingDelete !== null}
                               className="text-muted-foreground hover:text-red-500"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              {openingDelete === item.thread_id ? (
+                                <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Trash2 aria-hidden className="h-4 w-4" />
+                              )}
                             </Button>
                             <ChevronRight className="h-4 w-4 text-muted-foreground" />
                           </div>

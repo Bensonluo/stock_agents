@@ -39,7 +39,7 @@ describe('readSinceFirstTarget', () => {
 
     expect(reading?.benchmark_total_return).toBeNull()
     expect(reading && sinceFirstTargetLines(reading)[1]).toBe(
-      '它之前有 130 根 bar 的预热,全部为现金。从前一日收盘起读,共 355 个收益:收益 12.00% · 夏普比率 1.20 · 最大回撤 11.00%',
+      '它之前有 130 根 bar 的预热，全部为现金。从前一日收盘起读，共 355 个收益：收益 12.00% · 夏普比率 1.20 · 最大回撤 11.00%',
     )
   })
 })
@@ -48,7 +48,7 @@ describe('sinceFirstTargetLines', () => {
   it('states the date, the warm-up before it and the readings with the benchmark', () => {
     expect(sinceFirstTargetLines(readSinceFirstTarget(RESULT) as never)).toEqual([
       '从首个目标日起 · 2025-07-01',
-      '它之前有 130 根 bar 的预热,全部为现金。从前一日收盘起读,共 355 个收益:收益 12.00% · 夏普比率 1.20 · 最大回撤 11.00% · 基准 8.00% · 超额 4.00%',
+      '它之前有 130 根 bar 的预热，全部为现金。从前一日收盘起读，共 355 个收益：收益 12.00% · 夏普比率 1.20 · 最大回撤 11.00% · 基准 8.00% · 超额 4.00%',
     ])
   })
 })

@@ -1,24 +1,29 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Activity } from 'lucide-react'
+import { Activity, RotateCcw } from 'lucide-react'
 import { reviews, type Reconciliation } from '@/lib/reviews-api'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
-import { Notice } from '@/components/ui/notice'
+import { PageSkeleton } from '@/components/ui/skeleton'
 import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table'
+import { Button } from '@/components/ui/button'
+import { loadErrorZh } from '@/lib/api-error'
+import { pairsReading } from '@/lib/compact-reading'
 
 const labels: Record<string, string> = { cost: '成本', unexecuted: '未执行', unexplained: '未解释', version_switch: '版本切换', manual_intervention: '人工干预', correction: '更正' }
-const display = (value: unknown) => value == null ? '未提供' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+const display = (value: unknown) => value == null ? '未提供' : typeof value === 'object' ? pairsReading(value) : String(value)
 
 export function ExecutionReview({ accountId, version = 'visible_then', initial }: { accountId: string; version?: 'visible_then' | 'as_corrected'; initial?: Reconciliation }) {
   const [data, setData] = useState<Reconciliation | null>(initial ?? null)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (initial) { setData(initial); return }
-    reviews.reconciliation(accountId).then(setData).catch(() => setError(true))
-  }, [accountId, initial])
-  if (error) return <Notice tone="error" role="alert">加载执行复盘失败</Notice>
-  if (!data) return <p className="text-sm text-muted-foreground">正在加载执行复盘</p>
+    setError(null)
+    reviews.reconciliation(accountId).then(setData).catch((e) => setError(loadErrorZh(e, '加载执行复盘失败')))
+  }, [accountId, initial, attempt])
+  if (error && !data) return <Notice tone="error" role="alert" action={<Button type="button" variant="outline" size="sm" onClick={() => setAttempt((n) => n + 1)}><RotateCcw className="h-4 w-4 mr-1.5" aria-hidden />重试</Button>}>{error}</Notice>
+  if (!data) return <PageSkeleton cards={0} rows={5} label="正在加载执行复盘…" />
   const points = [...data.curve.reference, ...data.curve.account].filter((v): v is string => v !== null).map(Number).filter(Number.isFinite)
   const low = Math.min(...points)
   const span = Math.max(...points) - low || 1
@@ -83,3 +88,5 @@ export function ExecutionReview({ accountId, version = 'visible_then', initial }
     </section>
   </Card>
 }
+
+import { Notice } from '@/components/ui/notice'

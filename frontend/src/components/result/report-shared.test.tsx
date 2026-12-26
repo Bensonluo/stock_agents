@@ -90,7 +90,7 @@ describe('OptionImpliedBlock', () => {
 
     expect(screen.getByText('⚠ 近月高于次月——期限倒挂（近端恐慌）')).toBeInTheDocument()
     // The inverted value itself turns amber.
-    expect(screen.getByText('-1.5%')).toHaveClass('text-amber-600')
+    expect(screen.getByText('-1.5%')).toHaveClass('text-amber-700')
   })
 
   it('renders no inversion warning for positive or zero term structures', () => {
@@ -106,7 +106,7 @@ describe('OptionImpliedBlock', () => {
 
   it('styles the 恐慌 badge red and the 中性 badge slate', () => {
     const { unmount } = render(
-      // Percentiles mirror the backend thresholds: >= 0.80 恐慌, else 中性.
+      // Percentiles mirror the backend thresholds: >= 0.80 恐慌， else 中性.
       <OptionImpliedBlock block={block({ regime: '恐慌', qvix: { current: 38.21, as_of: '2026-09-29', percentile_1y: 0.93, history_days: 250 } })} />
     )
     expect(screen.getByText('恐慌')).toHaveClass('bg-red-100', 'text-red-700')
@@ -213,7 +213,7 @@ describe('OptionImpliedBlock', () => {
  * routing, and the honest-absence gate. Value rows assert each span
  * separately: RTL's default text matcher only sees an element's DIRECT
  * text nodes (nested spans are invisible to it), so a row's suffixes
- * (· N 家机构, 同比 ±x%, · 主导 …) are pinned as their own spans. */
+ * (· N 家机构， 同比 ±x%, · 主导 …) are pinned as their own spans. */
 
 const epsFixture = (overrides: Partial<ConsensusEpsForecast> = {}): ConsensusEpsForecast => ({
   year1: 2026,
@@ -300,13 +300,13 @@ describe('ConsensusBlock', () => {
     // EPS year2: mean + colored implied growth.
     expect(screen.getByText('EPS 预测（2027 年）')).toBeInTheDocument()
     expect(screen.getByText('¥2.28')).toBeInTheDocument()
-    expect(screen.getByText('同比 +6.2%')).toHaveClass('text-green-600')
+    expect(screen.getByText('同比 +6.2%')).toHaveClass('text-green-700')
 
     // Target price: mean + median + colored implied upside.
     expect(screen.getByText('目标价（12 家 · 近180天）')).toBeInTheDocument()
     expect(screen.getByText('¥12.50')).toBeInTheDocument()
     expect(screen.getByText('· 中位 ¥12.00')).toBeInTheDocument()
-    expect(screen.getByText('· +3.2%')).toHaveClass('text-green-600')
+    expect(screen.getByText('· +3.2%')).toHaveClass('text-green-700')
 
     // Ratings: nonzero labels only + dominant.
     expect(screen.getByText('机构评级')).toBeInTheDocument()
@@ -502,9 +502,9 @@ describe('TrendBlock', () => {
     expect(screen.getByText('ROE')).toBeInTheDocument()
     expect(screen.getByText('31.0%')).toBeInTheDocument()
     expect(screen.getByText('上年 28.0%')).toBeInTheDocument()
-    expect(screen.getByText('↑ +3.0%')).toHaveClass('text-green-600')
+    expect(screen.getByText('↑ +3.0%')).toHaveClass('text-green-700')
     // flat: slate arrow, no sign noise
-    expect(screen.getByText('→ ±0.0%')).toHaveClass('text-slate-400')
+    expect(screen.getByText('→ ±0.0%')).toHaveClass('text-slate-500')
     // deteriorating: red arrow
     expect(screen.getByText('毛利率')).toBeInTheDocument()
     expect(screen.getByText('↓ -6.0%')).toHaveClass('text-red-600')
@@ -519,7 +519,7 @@ describe('TrendBlock', () => {
     expect(screen.getByText('营收')).toBeInTheDocument()
     // series rendered oldest → newest with arrows, then the colored QoQ delta
     expect(screen.getByText('98.0 → 100.0 → 123.0')).toBeInTheDocument()
-    expect(screen.getByText('↑ +23.0')).toHaveClass('text-green-600')
+    expect(screen.getByText('↑ +23.0')).toHaveClass('text-green-700')
     expect(screen.getByText('净利润')).toBeInTheDocument()
     expect(screen.getByText('38.0 → 40.0 → 45.0')).toBeInTheDocument()
 

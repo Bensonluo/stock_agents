@@ -68,6 +68,6 @@ describe('RollingVolatilityChart', () => {
   it('states that the run is too short instead of drawing an empty chart', () => {
     const { container } = render(<RollingVolatilityChart points={points.slice(0, 2)} window={126} />)
     expect(drawn).toHaveLength(0)
-    expect(container.textContent).toContain('曲线不足 126 根 bar,不画滚动波动率')
+    expect(container.textContent).toContain('曲线不足 126 根 bar，不画滚动波动率')
   })
 })

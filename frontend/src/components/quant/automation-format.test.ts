@@ -271,7 +271,7 @@ describe('automation view formatters', () => {
 
   it('summarises a cycle and the scheduler in one line each', () => {
     expect(cycleSummaryLine({ total: 3, marked: 1, rebalanced: 1, skipped: 0, failed: 1 })).toBe(
-      '3 个账户:1 个估值,1 个调仓,0 个跳过,1 个失败'
+      '3 个账户：1 个估值，1 个调仓，0 个跳过，1 个失败'
     )
     expect(schedulerLine({ enabled: true, time: '16:00', next_run_at: '2026-12-04T16:00:00' })).toBe(
       '每个交易日 16:00 定时运行 · 下次运行 2026-12-04T16:00:00'
@@ -280,7 +280,7 @@ describe('automation view formatters', () => {
       '每个交易日 25:99 定时运行 · 没有有效的下次运行时间(请检查 QUANT_PAPER_DAILY_TIME)'
     )
     expect(schedulerLine({ enabled: false, time: '16:00', next_run_at: '2026-12-04T16:00:00' })).toBe(
-      '定时运行已关闭,每日循环只在本页手动启动时运行。'
+      '定时运行已关闭，每日循环只在本页手动启动时运行。'
     )
   })
 
@@ -295,10 +295,10 @@ describe('automation view formatters', () => {
   })
 
   it('states whether a mandate is active, paused, or missing', () => {
-    expect(mandateStatusLine(null)).toBe('没有交易委托,每日循环不会动这个账户。')
-    expect(mandateStatusLine(storedMandate)).toBe('委托生效中 · 每周调仓,2 个策略。')
+    expect(mandateStatusLine(null)).toBe('没有交易委托，每日循环不会动这个账户。')
+    expect(mandateStatusLine(storedMandate)).toBe('委托生效中 · 每周调仓，2 个策略。')
     expect(mandateStatusLine({ ...storedMandate, enabled: false })).toBe(
-      '委托已暂停,每日循环会跳过这个账户。'
+      '委托已暂停，每日循环会跳过这个账户。'
     )
   })
 })

@@ -13,7 +13,7 @@ describe('FoldConsistencyNote', () => {
     ]
     render(<FoldConsistencyNote folds={folds} />)
     expect(screen.getByRole('note').textContent).toBe(
-      '折一致性 · 3 折中 2 折赚钱 (66.7%);各折收益的离散度 3.06 个百分点(样本标准差)',
+      '折一致性 · 3 折中 2 折赚钱 (66.7%)；各折收益的离散度 3.06 个百分点(样本标准差)',
     )
   })
 

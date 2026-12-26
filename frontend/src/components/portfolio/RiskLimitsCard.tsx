@@ -54,7 +54,7 @@ export function RiskLimitsCard({ portfolioId }: { portfolioId: string }) {
             <NativeSelect id="limit-metric" value={metric} onChange={e => setMetric(e.target.value)}>{Object.entries(metricNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</NativeSelect>
           </div>
           {metric === 'sector_weight' && <div className="space-y-1.5"><Label htmlFor="limit-scope">行业</Label><Input id="limit-scope" value={scope} onChange={e => setScope(e.target.value)} /></div>}
-          <div className="space-y-1.5"><Label htmlFor="limit-threshold">上限（小数）</Label><Input id="limit-threshold" value={threshold} onChange={e => setThreshold(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="limit-threshold">上限（小数）</Label><Input id="limit-threshold" inputMode="decimal" value={threshold} onChange={e => setThreshold(e.target.value)} /></div>
           <Button type="button" onClick={() => act(() => risk.create({portfolio_id: portfolioId, metric, scope: metric === 'sector_weight' ? scope : null, threshold, expected_version: 0}))}>添加上限</Button>
           <Button type="button" variant="outline" onClick={() => act(async () => setReadings((await risk.evaluate(portfolioId)).items))}>检查上限</Button>
         </form>
@@ -63,7 +63,7 @@ export function RiskLimitsCard({ portfolioId }: { portfolioId: string }) {
           <p className="text-sm font-medium text-slate-900">{metricNames[item.metric]} {item.scope} · 上限 {percent(item.threshold)} · 当前 {reading ? percent(reading.value) : '未检查'} {reading?.breached ? '· 越界' : ''}</p>
           {reading && <p className="text-xs text-muted-foreground">价格时间：{reading.priced_as_of || '未知'} · 缺少新价格：{reading.stale_prices.join('、') || '无'}</p>}
           <div className="flex flex-wrap items-end gap-2">
-            <div className="space-y-1"><Label htmlFor={`limit-adjust-${item.id}`} className="text-xs text-muted-foreground">调整上限</Label><Input id={`limit-adjust-${item.id}`} className="h-9 w-32" value={threshold} onChange={e => setThreshold(e.target.value)} /></div>
+            <div className="space-y-1"><Label htmlFor={`limit-adjust-${item.id}`} className="text-xs text-muted-foreground">调整上限</Label><Input id={`limit-adjust-${item.id}`} inputMode="decimal" className="h-9 w-32" value={threshold} onChange={e => setThreshold(e.target.value)} /></div>
             <Button type="button" size="sm" onClick={() => act(() => risk.update(item.id, threshold, item.version))}>保存</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => act(() => risk.removeLimit(item.id, item.version))}>删除</Button>
           </div>

@@ -1,11 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { fetchOrUnreachable } from '@/lib/api-error'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 import { weightReasonZh } from '@/lib/weight-reason-zh'
 import { useWorkspace, WorkspaceNotice } from '@/components/tracking/Workspace'
@@ -23,8 +23,11 @@ import { RiskAssessment } from './RiskAssessment'
 import { CatalystTimeline } from './CatalystTimeline'
 import type { SymbolCatalysts } from './types'
 import { ReportSkeleton } from './ReportSkeleton'
+import { ReportLoadFailure } from './ReportLoadFailure'
+import { SignedScoreBar } from './SignedScoreBar'
 import { ConsensusBlock, TrendBlock, scoreOf, signalStrengthOf, signalStrengthText } from './report-shared'
 import { BackToTop } from '@/components/layout/BackToTop'
+import { SectionJumps } from '@/components/layout/SectionJumps'
 import {
   ArrowLeft, CheckCircle2, AlertCircle, TrendingUp, TrendingDown,
   Minus, Activity, Target, Shield, BarChart3, Newspaper, Database,
@@ -138,7 +141,12 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
   const [result, setResult] = useState<AnalysisResult | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Whether asking again can change the answer: a failed read can, a record
+  // that is missing or that failed when it ran cannot.
+  const [retryable, setRetryable] = useState(false)
+  const [revision, setRevision] = useState(0)
   const [expandedSection, setExpandedSection] = useState<string | null>(null)
+  const mainRef = useRef<HTMLDivElement>(null)
   const workspaceState = useWorkspace(Boolean(result))
   const [watchSymbol, setWatchSymbol] = useState<string | null>(null)
   // Set when the result came from the SQLite history archive rather than
@@ -150,20 +158,22 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
       setLoading(false)
       return
     }
+    setLoading(true)
 
     const fetchResult = async () => {
       try {
-        const res = await fetch(`${API_BASE}/analysis/result/${threadId}`)
+        const res = await fetchOrUnreachable(`${API_BASE}/analysis/result/${threadId}`)
         if (res.status === 404) {
           // The in-memory workflow cache is lost on restart; the history
           // archive stores the same result shape. Fall back before giving up.
-          const hres = await fetch(`${API_BASE}/history/${threadId}`)
+          const hres = await fetchOrUnreachable(`${API_BASE}/history/${threadId}`)
           if (hres.ok) {
             const hdata = await hres.json()
             const archived = hdata?.result
             if (archived && typeof archived === 'object' && Object.keys(archived).length > 0) {
               if (archived.error) {
                 setError(`该次分析运行失败（历史记录）— ${archived.error}`)
+                setRetryable(false)
               } else {
                 setResult(archived as AnalysisResult)
                 setHistoryDate(hdata.created_at ?? null)
@@ -172,6 +182,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
             }
           }
           setError('未找到分析结果')
+          setRetryable(false)
           return
         }
         if (!res.ok) {
@@ -181,15 +192,15 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
         setResult(data)
         setError(null)
       } catch (e) {
-        console.error('Failed to fetch result:', e)
         setError(e instanceof Error ? e.message : '未知错误')
+        setRetryable(true)
       } finally {
         setLoading(false)
       }
     }
 
     fetchResult()
-  }, [threadId])
+  }, [threadId, revision])
 
   const nestedDecisions = decisionMap(result?.decision?.decisions)
   const topDecisions = decisionMap(recordOf(result).decisions)
@@ -213,11 +224,11 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
   }
   const getActionInfo = (action: string) => {
     const a = typeof action === 'string' ? action.trim().toLowerCase() : ''
-    if (a === 'add') return { text: '加仓', color: 'text-green-600', bg: 'bg-green-50 border-green-200', icon: TrendingUp }
+    if (a === 'add') return { text: '加仓', color: 'text-green-700', bg: 'bg-green-50 border-green-200', icon: TrendingUp }
     if (a === 'reduce') return { text: '减仓', color: 'text-red-600', bg: 'bg-red-50 border-red-200', icon: TrendingDown }
     if (actionKind(a) === 'buy') return {
       text: '买入',
-      color: 'text-green-600',
+      color: 'text-green-700',
       bg: 'bg-green-50 border-green-200',
       icon: TrendingUp
     }
@@ -229,7 +240,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
     }
     return {
       text: a === 'hold' ? '持有' : '暂无法判断',
-      color: a === 'hold' ? 'text-amber-600' : 'text-slate-500',
+      color: a === 'hold' ? 'text-amber-700' : 'text-slate-500',
       bg: a === 'hold' ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200',
       icon: Minus
     }
@@ -237,9 +248,9 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
 
   // 获取得分颜色
   const getScoreColor = (score: number | undefined) => {
-    if (score === undefined) return 'text-gray-400'
-    if (score >= 50) return 'text-green-600'
-    if (score >= 0) return 'text-amber-600'
+    if (score === undefined) return 'text-gray-500'
+    if (score >= 50) return 'text-green-700'
+    if (score >= 0) return 'text-amber-700'
     return 'text-red-600'
   }
 
@@ -247,49 +258,25 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
-        <main className="max-w-6xl mx-auto px-4 py-6">
+        <div className="max-w-6xl mx-auto px-4 py-6">
           <Card>
             <CardContent className="p-6 md:p-8">
               <ReportSkeleton />
             </CardContent>
           </Card>
-        </main>
+        </div>
       </div>
     )
   }
 
   // 错误状态
   if (error) {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white p-6">
-        <div className="max-w-md mx-auto">
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="p-6 text-center">
-              <AlertCircle className="h-12 w-12 text-red-400 mx-auto mb-4" />
-              <h2 className="text-lg font-semibold text-red-700 mb-2">加载失败</h2>
-              <p className="text-red-600 mb-4">{error}</p>
-              <Button onClick={() => router.push('/')}>开始新分析</Button>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    )
+    return <ReportLoadFailure message={error} onRetry={retryable ? () => setRevision(value => value + 1) : undefined} />
   }
 
   // 无结果
   if (!result) {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white p-6">
-        <div className="max-w-md mx-auto">
-          <Card>
-            <CardContent className="p-8 text-center">
-              <p className="text-slate-500">未指定分析结果</p>
-              <Button className="mt-4" onClick={() => router.push('/')}>开始新分析</Button>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    )
+    return <ReportLoadFailure message="未指定分析结果" />
   }
 
   const missingDecision = (d: NonNullable<typeof decision>) =>
@@ -324,6 +311,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
           <div className="flex items-center gap-4 min-w-0">
             <Button variant="ghost" size="icon" className="no-print" onClick={() => router.push('/')}>
               <ArrowLeft className="h-5 w-5" />
+              <span className="sr-only">返回工作台</span>
             </Button>
             <div>
               <h1 className="text-2xl font-bold text-slate-900">分析报告</h1>
@@ -367,7 +355,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               .map(([name, secs]) => (
                 <span
                   key={name}
-                  className="rounded-full bg-slate-100 px-2 py-0.5 font-mono"
+                  className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-slate-600"
                   title={`${name} 阶段耗时`}
                 >
                   {name} {secs.toFixed(1)}s
@@ -376,7 +364,8 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
           </div>
         )}
 
-      <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+      <div ref={mainRef} className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        <SectionJumps scopeRef={mainRef} />
         <WorkspaceNotice {...workspaceState} />
         {watchSymbol && <WatchThesisDialog symbol={watchSymbol} threadId={threadId} onClose={() => setWatchSymbol(null)} />}
         {!decision && result.symbols?.map(symbol => <button key={symbol} disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(symbol)}>关注这条判断 · {symbol}</button>)}
@@ -396,8 +385,8 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                 <div className="text-sm font-semibold text-slate-700">组合概览</div>
                 <div className="flex items-center gap-4 text-sm font-medium">
-                  <span className="text-green-600">{visibleDecisions.filter((d) => actionKind(d.action) === 'buy').length} 买入或加仓</span>
-                  <span className="text-amber-600">{visibleDecisions.filter((d) => actionKind(d.action) === 'hold').length} 持有</span>
+                  <span className="text-green-700">{visibleDecisions.filter((d) => actionKind(d.action) === 'buy').length} 买入或加仓</span>
+                  <span className="text-amber-700">{visibleDecisions.filter((d) => actionKind(d.action) === 'hold').length} 持有</span>
                   <span className="text-red-600">{visibleDecisions.filter((d) => actionKind(d.action) === 'sell').length} 卖出或减仓</span>
                   {insufficientCount > 0 && <span>{insufficientCount} 暂无法判断</span>}
                   {riskLimitedCount > 0 && <span>{riskLimitedCount} 风险限制</span>}
@@ -435,7 +424,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                   })}
                 </div>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-500">
                 下方核心建议卡为首标的的明细；每个标的的完整分解见「决策综合」叙事。
               </p>
             </CardContent>
@@ -484,41 +473,32 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                   {decision.component_scores.technical !== undefined && <div className="bg-white rounded-lg p-4 border">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-sm text-slate-500">技术面</span>
-                      <BarChart3 className="h-4 w-4 text-slate-400" />
+                      <BarChart3 className="h-4 w-4 text-slate-500" />
                     </div>
                     <p className={cn("text-2xl font-bold", getScoreColor(decision.component_scores.technical))}>
                       {formatNumber(decision.component_scores.technical, 0)}
                     </p>
-                    <Progress
-                      value={Math.abs(decision.component_scores.technical)}
-                      className="mt-2 h-1"
-                    />
+                    <SignedScoreBar score={decision.component_scores.technical} className="mt-2" />
                   </div>}
                   {decision.component_scores.fundamental !== undefined && <div className="bg-white rounded-lg p-4 border">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-sm text-slate-500">基本面</span>
-                      <PieChart className="h-4 w-4 text-slate-400" />
+                      <PieChart className="h-4 w-4 text-slate-500" />
                     </div>
                     <p className={cn("text-2xl font-bold", getScoreColor(decision.component_scores.fundamental))}>
                       {formatNumber(decision.component_scores.fundamental, 0)}
                     </p>
-                    <Progress
-                      value={Math.abs(decision.component_scores.fundamental)}
-                      className="mt-2 h-1"
-                    />
+                    <SignedScoreBar score={decision.component_scores.fundamental} className="mt-2" />
                   </div>}
                   {decision.component_scores.sentiment !== undefined && <div className="bg-white rounded-lg p-4 border">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-sm text-slate-500">市场情绪</span>
-                      <Newspaper className="h-4 w-4 text-slate-400" />
+                      <Newspaper className="h-4 w-4 text-slate-500" />
                     </div>
                     <p className={cn("text-2xl font-bold", getScoreColor(decision.component_scores.sentiment))}>
                       {formatNumber(decision.component_scores.sentiment, 0)}
                     </p>
-                    <Progress
-                      value={Math.abs(decision.component_scores.sentiment)}
-                      className="mt-2 h-1"
-                    />
+                    <SignedScoreBar score={decision.component_scores.sentiment} className="mt-2" />
                   </div>}
                 </div>
               )}
@@ -538,7 +518,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                     ) : (
                       weights.reason && (
                         <span
-                          className="text-xs text-slate-400 max-w-md truncate"
+                          className="text-xs text-slate-500 max-w-md line-clamp-2 md:truncate"
                           title={weights.reason ?? undefined}
                         >
                           {weightReasonZh(weights) ?? weights.reason}
@@ -569,10 +549,10 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                             </span>
                           </div>
                           {weights.mode === 'adaptive' && stat?.qualified && (
-                            <p className="text-[11px] text-slate-400 mt-0.5">
-                              IC {stat.ic_mean?.toFixed(2) ?? '—'} · {stat.runs} runs
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              IC {stat.ic_mean?.toFixed(2) ?? '—'} · {stat.runs} 次
                               {delta !== 0 && (
-                                <span className={delta > 0 ? 'text-green-600' : 'text-red-500'}>
+                                <span className={delta > 0 ? 'text-green-700' : 'text-red-500'}>
                                   {' '}
                                   {delta > 0 ? '↑' : '↓'}
                                   {formatPercent(Math.abs(delta), 0)}
@@ -584,7 +564,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       )
                     })}
                   </div>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-500">
                     复合分 = 各维度分 × 权重 + 风险修饰 10%；权重由历史 IC 证据门控（维度证据不足 12 次
                     时保持固定 45/30/15）。
                   </p>
@@ -596,7 +576,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                 <div className="mt-6 flex items-center gap-8 p-4 bg-white rounded-lg border">
                   {decision.price_targets.current != null && (
                     <div className="flex items-center gap-2">
-                      <DollarSign className="h-5 w-5 text-slate-400" />
+                      <DollarSign className="h-5 w-5 text-slate-500" />
                       <div>
                         <p className="text-xs text-slate-500">当前价格</p>
                         <p className="text-lg font-semibold">{formatCurrency(decision.price_targets.current, currencyForSymbol(decision.symbol))}</p>
@@ -608,7 +588,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                       <Target className="h-5 w-5 text-green-500" />
                       <div>
                         <p className="text-xs text-slate-500">目标价</p>
-                        <p className="text-lg font-semibold text-green-600">{formatCurrency(decision.price_targets.target, currencyForSymbol(decision.symbol))}</p>
+                        <p className="text-lg font-semibold text-green-700">{formatCurrency(decision.price_targets.target, currencyForSymbol(decision.symbol))}</p>
                       </div>
                     </div>
                   )}
@@ -641,7 +621,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
           <div className="lg:col-span-2 space-y-4">
             {/* 市场概览 */}
             {result.report?.sections?.overview && (
-              <Card>
+              <Card data-section-title="市场概览">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
                     <Activity className="h-4 w-4" />
@@ -662,7 +642,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
 
             {/* 技术分析 */}
             {result.technical_analysis && (
-              <Card>
+              <Card data-section-title="技术分析">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
                     <BarChart3 className="h-4 w-4" />
@@ -682,7 +662,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
 
             {/* 基本面分析 */}
             {result.fundamental_analysis && (
-              <Card>
+              <Card data-section-title="基本面分析">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
                     <PieChart className="h-4 w-4" />
@@ -713,7 +693,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
 
             {/* 情绪分析 */}
             {result.sentiment_analysis && (
-              <Card>
+              <Card data-section-title="市场情绪">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
                     <Newspaper className="h-4 w-4" />
@@ -734,7 +714,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
 
             {/* 风险评估 */}
             {result.risk_assessment && (
-              <Card>
+              <Card data-section-title="风险评估">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
                     <Shield className="h-4 w-4" />
@@ -773,7 +753,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                           isCompleted ? "bg-green-100" : "bg-red-100"
                         )}>
                           {isCompleted ? (
-                            <CheckCircle2 className="h-4 w-4 text-green-600" />
+                            <CheckCircle2 className="h-4 w-4 text-green-700" />
                           ) : (
                             <AlertCircle className="h-4 w-4 text-red-600" />
                           )}
@@ -784,7 +764,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
                           </p>
                           <p className={cn(
                             "text-xs",
-                            isCompleted ? "text-green-600" : "text-red-600"
+                            isCompleted ? "text-green-700" : "text-red-600"
                           )}>
                             {isCompleted ? '已完成' : '未完成'}
                           </p>
@@ -807,7 +787,7 @@ export function PipelineResultPage({ threadId }: { threadId: string | null }) {
             </div>
           </div>
         </div>
-      </main>
+      </div>
       <BackToTop />
     </div>
   )

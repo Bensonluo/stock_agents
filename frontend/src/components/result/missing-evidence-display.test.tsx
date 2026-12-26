@@ -32,6 +32,15 @@ describe('missing evidence', () => {
     expect(screen.getByText('低风险')).toBeInTheDocument()
     rerender(<RiskAssessment data={{ overall_risk_level: 'medium' }} />)
     expect(screen.getByText('中等风险')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '中等风险 50 / 100' }).firstElementChild?.className).toContain('bg-amber-500')
+  })
+
+  it('colours the risk bar by level instead of the brand blue', () => {
+    const { rerender } = render(<RiskAssessment data={{ overall_risk_level: 'high' }} />)
+    const fill = () => screen.getByRole('img').firstElementChild?.className ?? ''
+    expect(fill()).toContain('bg-red-500')
+    rerender(<RiskAssessment data={{ overall_risk_level: 'low' }} />)
+    expect(fill()).toContain('bg-green-500')
   })
 
   it('shows missing quote change as unavailable and retains a real zero', () => {

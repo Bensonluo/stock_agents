@@ -148,10 +148,10 @@ describe('LotFitNote', () => {
       '整手取舍 · 每手 100 股 · 299 个目标股票里 188 个不足一手'
     )
     expect(lotNote().textContent).toContain(
-      '它们的目标权重占资金 15.60%(18 次有目标的调仓平均),留在了现金里:不足一手的目标不买入。'
+      '它们的目标权重占资金 15.60%(18 次有目标的调仓平均)，留在了现金里：不足一手的目标不买入。'
     )
     expect(lotNote().textContent).toContain(
-      '资金大约 14,072,915 时,整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此;这次运行从 250,000 起步)。'
+      '资金大约 14,072,915 时，整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此；这次运行从 250,000 起步)。'
     )
   })
 
@@ -180,7 +180,7 @@ describe('CashTargetNote', () => {
 
     expect(cashNote().textContent).toContain('目标全为现金的调仓 · 6 / 24 次')
     expect(cashNote().textContent).toContain(
-      '这几次调仓没有股票带目标权重,所以什么都没买。第一次带持仓目标的调仓在 2025-07-01 执行。'
+      '这几次调仓没有股票带目标权重，所以什么都没买。第一次带持仓目标的调仓在 2025-07-01 执行。'
     )
   })
 
@@ -199,7 +199,7 @@ describe('CashTargetNote', () => {
 
     expect(cashNote().textContent).toContain('目标全为现金的调仓 · 24 / 24 次')
     expect(cashNote().textContent).toContain(
-      '没有哪次调仓有股票带目标权重,所以什么都没买。'
+      '没有哪次调仓有股票带目标权重，所以什么都没买。'
     )
   })
 })
@@ -235,7 +235,7 @@ describe('MinimumTradeNote', () => {
 
     expect(minimumNote().textContent).toContain('最小交易金额 500 · 299 个目标股票里 4 个低于它')
     expect(minimumNote().textContent).toContain(
-      '它们的目标权重占资金 0.62%(18 次有目标的调仓平均),在该股票未持有时留在现金里:低于最小交易金额的仓位不开仓。'
+      '它们的目标权重占资金 0.62%(18 次有目标的调仓平均)，在该股票未持有时留在现金里：低于最小交易金额的仓位不开仓。'
     )
   })
 })
@@ -274,14 +274,14 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     // The form holds its default of 1,000,000; the run recorded that it started from 250,000.
-    expect(screen.getByLabelText('初始资金')).toHaveProperty('value', '1000000')
+    expect(screen.getByLabelText(/^初始资金/)).toHaveProperty('value', '1000000')
 
     run()
     await screen.findByRole('note', { name: '整手取舍' })
 
     expect(lotNote().textContent).toContain('这次运行从 250,000 起步')
     // Edited after the run, the form does not reach the note on the run already made.
-    fireEvent.change(screen.getByLabelText('初始资金'), { target: { value: '5000000' } })
+    fireEvent.change(screen.getByLabelText(/^初始资金/), { target: { value: '5000000' } })
     expect(lotNote().textContent).toContain('这次运行从 250,000 起步')
   })
 
@@ -307,9 +307,9 @@ describe('panel wiring', () => {
     // The backend holds a backtest to a 1 % deadband unless a request names one, so the
     // form starts there and sends it in so many words. At 0 the other two leave the
     // backtest on the run it had before the form asked for them.
-    expect(screen.getByLabelText('换手死区 (0.01 = 1%)')).toHaveProperty('value', '0.01')
+    expect(screen.getByLabelText('换手死区')).toHaveProperty('value', '0.01')
     expect(screen.getByLabelText('最小交易金额')).toHaveProperty('value', '0')
-    expect(screen.getByLabelText('现金缓冲 (0.01 = 1%)')).toHaveProperty('value', '0')
+    expect(screen.getByLabelText('现金缓冲')).toHaveProperty('value', '0')
 
     run()
     await waitFor(() => expect(runBacktest).toHaveBeenCalledTimes(1))
@@ -317,9 +317,9 @@ describe('panel wiring', () => {
       expect.objectContaining({ turnover_deadband: 0.01, min_trade_notional: 0, cash_buffer_pct: 0 })
     )
 
-    fireEvent.change(screen.getByLabelText('换手死区 (0.01 = 1%)'), { target: { value: '0.005' } })
+    fireEvent.change(screen.getByLabelText('换手死区'), { target: { value: '0.005' } })
     fireEvent.change(screen.getByLabelText('最小交易金额'), { target: { value: '500' } })
-    fireEvent.change(screen.getByLabelText('现金缓冲 (0.01 = 1%)'), { target: { value: '0.01' } })
+    fireEvent.change(screen.getByLabelText('现金缓冲'), { target: { value: '0.01' } })
     run()
     await waitFor(() => expect(runBacktest).toHaveBeenCalledTimes(2))
     // The rules a paper account trades under.
@@ -333,9 +333,9 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     const blank: Array<[string, RegExp]> = [
-      ['换手死区 (0.01 = 1%)', /换手死区需在 0 到 0\.25 之间。/],
+      ['换手死区', /换手死区需在 0 到 0\.25 之间。/],
       ['最小交易金额', /最小交易金额需不小于 0。/],
-      ['现金缓冲 (0.01 = 1%)', /现金缓冲需不小于 0 且小于 1。/],
+      ['现金缓冲', /现金缓冲需不小于 0 且小于 1。/],
     ]
     for (const [label, alert] of blank) {
       fireEvent.change(screen.getByLabelText(label), { target: { value: '' } })
@@ -352,9 +352,9 @@ describe('panel wiring', () => {
     render(<MultiStrategyPanel catalog={CATALOG} />)
 
     const outside: Array<[string, string, RegExp]> = [
-      ['换手死区 (0.01 = 1%)', '0.3', /换手死区需在 0 到 0\.25 之间。/],
+      ['换手死区', '0.3', /换手死区需在 0 到 0\.25 之间。/],
       ['最小交易金额', '-1', /最小交易金额需不小于 0。/],
-      ['现金缓冲 (0.01 = 1%)', '1', /现金缓冲需不小于 0 且小于 1。/],
+      ['现金缓冲', '1', /现金缓冲需不小于 0 且小于 1。/],
     ]
     for (const [label, value, alert] of outside) {
       // The field's own bounds are taken off, so the form's check is what refuses it.
@@ -366,5 +366,45 @@ describe('panel wiring', () => {
       fireEvent.change(field, { target: { value: '0' } })
     }
     expect(runBacktest).not.toHaveBeenCalled()
+  })
+
+  it('names a rule field by its name and states the decimal reading under it', () => {
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+    const deadband = screen.getByLabelText('换手死区')
+    expect(deadband.closest('div')?.textContent).toContain('0.01 即 1%。')
+    expect(screen.getByLabelText('现金缓冲').closest('div')?.textContent).toContain('0.01 即 1%。')
+  })
+
+  it('reads the starting capital in groups of three as the field holds it', () => {
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+    expect(screen.getByText('即 1,000,000')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/^初始资金/), { target: { value: '2500000' } })
+    expect(screen.getByText('即 2,500,000')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/^初始资金/), { target: { value: '' } })
+    expect(screen.queryByText(/^即 /)).not.toBeInTheDocument()
+  })
+})
+
+describe('the result area before a first run', () => {
+  const start = () => fireEvent.click(screen.getByRole('button', { name: /开始组合回测/ }))
+
+  it('says what a run will give, and gives way to the result and to a failure', async () => {
+    vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue({ ...BACKTEST_RESPONSE, lot_fit: LOT_FIT })
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+
+    expect(screen.getByTestId('run-preview').textContent).toContain('各策略的资金占比')
+
+    start()
+    await screen.findByRole('note', { name: '整手取舍' })
+    expect(screen.queryByTestId('run-preview')).toBeNull()
+  })
+
+  it('gives way to a refusal too', async () => {
+    vi.spyOn(QUANT_API, 'runBacktest').mockRejectedValue(new Error('boom'))
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+
+    expect(screen.getByTestId('run-preview')).toBeInTheDocument()
+    start()
+    await waitFor(() => expect(screen.queryByTestId('run-preview')).toBeNull())
   })
 })

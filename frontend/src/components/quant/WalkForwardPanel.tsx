@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Loader2, Repeat } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ElapsedNote } from '@/components/ui/elapsed-note'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -56,7 +57,9 @@ import { FoldConsistencyNote } from './FoldConsistencyNote'
 import { readWalkForwardEfficiency, wfeLabel } from '../../lib/walk-forward-efficiency'
 import { PboNote } from './PboNote'
 import { sr0HurdleLabel } from '@/lib/walkforward-readout'
+import { RunPreview } from './RunPreview'
 import { UniverseSelect } from './UniverseSelect'
+import { universeMarket } from './universe-options'
 import { withOosBenchmark, withOosInitialEquity } from '@/lib/oos-benchmark-curve'
 import { RollingBetaChart } from './RollingBetaChart'
 import { RollingSharpeChart } from './RollingSharpeChart'
@@ -74,6 +77,8 @@ import {
 } from './sharpeConfidence'
 import { EquityBenchmarkChart } from './QuantCharts'
 import { fmtNum, fmtPct } from './format'
+import { ScrollRegion } from '@/components/ui/scroll-region'
+import { groupDigits, marketCashUnitZh } from '@/lib/format'
 
 // Mirror the backend WalkForwardRequest field bounds so the browser blocks doomed
 // requests before they leave (train 30..2000, test 10..500, purge/embargo 0..60).
@@ -184,7 +189,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
     ...catalog.strategies.map((s) => ({ id: s.id, label: s.name_zh ?? s.name })),
     { id: 'multi_risk_parity', label: '多策略(风险平价)' },
     { id: 'multi_hrp', label: '多策略(HRP)' },
-    { id: 'multi_fundamental_risk_parity', label: '多策略 + 基本面(CN PIT,风险平价)' },
+    { id: 'multi_fundamental_risk_parity', label: '多策略 + 基本面(CN PIT，风险平价)' },
   ]
 
   const [universe, setUniverse] = useState(universeIds[0] || 'us_core_leaders')
@@ -238,7 +243,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
     const named = expandCandidates(candidates, buffers)
     if (named.length > MAX_WALKFORWARD_CANDIDATES) {
       setError(
-        `At most ${MAX_WALKFORWARD_CANDIDATES} candidates may be tried in one walk-forward; this run names ${named.length}.`,
+        `一次滚动前推检验最多尝试 ${MAX_WALKFORWARD_CANDIDATES} 个候选；这次共 ${named.length} 个。`,
       )
       return
     }
@@ -323,7 +328,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
             滚动前推检验
           </CardTitle>
           <CardDescription>
-            把历史切成几段:在每段的训练区间里挑策略,再到紧随其后的样本外区间验证,训练与测试之间留出隔离与禁运窗口;多个候选一起比较时,用 Deflated Sharpe Ratio 校正多重检验的偏差。
+            把历史切成几段：在每段的训练区间里挑策略，再到紧随其后的样本外区间验证，训练与测试之间留出隔离与禁运窗口；多个候选一起比较时，用 Deflated Sharpe Ratio 校正多重检验的偏差。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -375,7 +380,9 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="wf-initial-cash">初始资金</Label>
+                <Label htmlFor="wf-initial-cash">
+                  初始资金（{marketCashUnitZh(universeMarket(catalog, universe) ?? '')}）
+                </Label>
                 <Input
                   id="wf-initial-cash"
                   type="number"
@@ -384,6 +391,9 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={initialCash}
                   onChange={(e) => setInitialCash(e.target.value)}
                 />
+                {groupDigits(initialCash) && (
+                  <p className="text-xs text-muted-foreground">即 {groupDigits(initialCash)}</p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="wf-impact">冲击系数</Label>
@@ -396,12 +406,15 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={impactCoeff}
                   onChange={(e) => setImpactCoeff(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">
+                  0 到 5，越大成交价越不利；0 即不计冲击成本。
+                </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="wf-deadband">换手死区 (0.01 = 1%)</Label>
+                <Label htmlFor="wf-deadband">换手死区</Label>
                 <Input
                   id="wf-deadband"
                   type="number"
@@ -411,17 +424,21 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={turnoverDeadband}
                   onChange={(e) => setTurnoverDeadband(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">填小数，0.01 即 1%。</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="wf-min-trade">最小交易金额</Label>
                 <Input id="wf-min-trade" type="number" min={0} step={100} value={minTrade} onChange={(e) => setMinTrade(e.target.value)} />
+                <p className="text-xs text-muted-foreground">按资金同一种货币计，0 即不设；低于它的订单不下，平仓除外。</p>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-cash-buffer">现金缓冲 (0.01 = 1%)</Label>
-                <Input id="wf-cash-buffer" type="number" min={0} max={0.99} step={0.001} value={cashBuffer} onChange={(e) => setCashBuffer(e.target.value)} />
+                <Label htmlFor="wf-cash-buffer">现金缓冲</Label>
+                <Input id="wf-cash-buffer" type="number" min={0} max={0.99} step={0.001} value={cashBuffer} onChange={(e) => setCashBuffer(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">填小数，0.01 即 1%。</p>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="wf-fit-cap">资金适配上限 (0.25 = 25%)</Label>
+                <Label htmlFor="wf-fit-cap">资金适配上限</Label>
                 <Input
                   id="wf-fit-cap"
                   type="number"
@@ -431,11 +448,12 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={fitCap}
                   onChange={(e) => setFitCap(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">填小数，0.25 即单只股票至多占资金的 25%。</p>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="wf-buffer-trials">试用的选股缓冲 (如 0.25, 0.5)</Label>
+              <Label htmlFor="wf-buffer-trials">试用的选股缓冲</Label>
               <Input
                 id="wf-buffer-trials"
                 type="text"
@@ -444,7 +462,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 onChange={(e) => setBufferTrials(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                每个取值给每个选中的候选各加一次试验,记作 {`候选@buffer=<取值>`}:横截面策略已持有的股票,只要仍排在前 k×(1+缓冲) 名内就不换出。
+                填小数，用逗号分开，如 0.25, 0.5。每个取值给每个选中的候选各加一次试验。缓冲让横截面策略少换手：已持有的股票只要仍排在前 k×(1+缓冲) 名内就不换出。
               </p>
             </div>
 
@@ -459,7 +477,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 估计回测过拟合概率(PBO)
               </label>
               <p className="text-xs text-muted-foreground">
-                每一折都把所有候选拿到样本外跑一遍,而不只是该折选中的那个,所以更慢;读数以每折一个数据块为基础。
+                每一折都把所有候选拿到样本外跑一遍，而不只是该折选中的那个，所以更慢；读数以每折一个数据块为基础。
               </p>
             </div>
 
@@ -531,9 +549,14 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               开始滚动前推检验
             </Button>
-          </form>
+                    <ElapsedNote active={loading} />
+        </form>
         </CardContent>
       </Card>
+
+      <RunPreview show={!result && !loading && !error}>
+        每一折选中的候选与样本外收益、拼接起来的样本外资金曲线、各折是否一致，以及扣除多次尝试之后的夏普比率读数。
+      </RunPreview>
 
       {result && (
         <>
@@ -608,7 +631,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 title: '搜索之后',
                 cards: [
                   {
-                    label: 'Deflated Sharpe (DSR)',
+                    label: 'DSR Probability',
                     value: typeof dsrProb === 'number' ? fmtPct(dsrProb, 1) : '—',
                   },
                   {
@@ -708,17 +731,17 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
 
               <FoldConsistencyNote folds={result.folds} />
 
-              <div className="overflow-x-auto rounded-lg border border-border">
+              <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
                 <table aria-label="样本外各折" className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">折</th>
-                      <th className="px-2.5 py-2 text-left font-medium">训练窗口</th>
-                      <th className="px-2.5 py-2 text-left font-medium">测试窗口</th>
-                      <th className="px-2.5 py-2 text-left font-medium">入选策略</th>
-                      <th className="px-2.5 py-2 text-right font-medium">训练夏普比率</th>
-                      <th className="px-2.5 py-2 text-right font-medium">样本外夏普比率</th>
-                      <th className="px-2.5 py-2 text-right font-medium">样本外收益</th>
+                      <th scope="col" className="px-3 py-2 text-left font-medium">折</th>
+                      <th scope="col" className="px-2.5 py-2 text-left font-medium">训练窗口</th>
+                      <th scope="col" className="px-2.5 py-2 text-left font-medium">测试窗口</th>
+                      <th scope="col" className="px-2.5 py-2 text-left font-medium">入选策略</th>
+                      <th scope="col" className="px-2.5 py-2 text-right font-medium">训练夏普比率</th>
+                      <th scope="col" className="px-2.5 py-2 text-right font-medium">样本外夏普比率</th>
+                      <th scope="col" className="px-2.5 py-2 text-right font-medium">样本外收益</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -752,7 +775,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollRegion>
             </CardContent>
           </Card>
         </>

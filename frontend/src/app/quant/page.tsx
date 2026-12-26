@@ -8,14 +8,15 @@ import { WalkForwardPanel } from '@/components/quant/WalkForwardPanel'
 import { CatalogGate } from '@/components/quant/CatalogGate'
 import { PageHeader } from '@/components/layout/PageHeader'
 import Link from 'next/link'
+import { DocumentTitle } from '@/components/layout/DocumentTitle'
 
 export default function QuantWorkbenchPage() {
   return (
     <div className="container max-w-6xl px-4 py-6 space-y-6">
-      <PageHeader
+      <DocumentTitle title="选股策略" /><PageHeader
         eyebrow="投研"
         title="选股策略"
-        description="一套选股方法管不管用:先看因子能否区分涨跌,再做组合回测,最后用滚动前推检验看它在没见过的行情里是否站得住。仅供研究与模拟,不构成投资建议。"
+        description="一套选股方法管不管用：先看因子能否区分涨跌，再做组合回测，最后用滚动前推检验看它在没见过的行情里是否站得住。仅供研究与模拟，不构成投资建议。"
         icon={SlidersHorizontal}
       />
 
@@ -55,7 +56,7 @@ export default function QuantWorkbenchPage() {
         <Link href="/paper" className="text-blue-600 hover:underline">
           模拟盘
         </Link>{' '}
-        按日跟跑,看它实际会持有什么。
+        按日跟跑，看它实际会持有什么。
       </p>
     </div>
   )

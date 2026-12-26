@@ -1,14 +1,28 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReviewDetail } from './ReviewDetail'
 import { ReviewsIndex } from './ReviewsIndex'
 import { reviews } from '@/lib/reviews-api'
 
+const ws = vi.hoisted(() => ({ writable: true }))
+vi.mock('@/lib/research-api', () => ({ research: { workspace: vi.fn(async () => ({ mode: 'shared', writable: ws.writable, workspace_id: null })) } }))
 vi.mock('@/lib/reviews-api', () => ({ reviews: { detail: vi.fn(), timeline: vi.fn(), monthly: vi.fn(), preferences: vi.fn(), save: vi.fn(), clear: vi.fn() } }))
 const base = { status: 'available', reason: null, benchmark: null, window: null, data_quality: 'ok', sample_count: 1 }
 
 describe('review pages', () => {
+  it('states an example inside each timeline text field, under its label', async () => {
+    vi.mocked(reviews.preferences).mockResolvedValue({ preferences: null, version: 0 })
+    vi.mocked(reviews.timeline).mockResolvedValue({ items: [], next_cursor: null })
+    vi.mocked(reviews.monthly).mockResolvedValue({ items: [] })
+    render(<ReviewsIndex />)
+    await waitFor(() => expect(reviews.timeline).toHaveBeenCalled())
+
+    expect(screen.getByLabelText('股票')).toHaveAttribute('placeholder', '如 AAPL、600519')
+    expect(screen.getByLabelText('方案')).toHaveAttribute('placeholder', '方案编号')
+    expect(screen.getByLabelText('理由')).toHaveAttribute('placeholder', '理由编号')
+  })
+
   beforeEach(() => { vi.resetAllMocks(); window.history.replaceState(null, '', '/') })
   it('shows three independent readings and switches historical versions', async () => {
     vi.mocked(reviews.detail).mockResolvedValue({ check_id: 'c', symbol: 'ABC', readings: { visible_then: { ...base, outcome: 'not_met', value: '0.284', rule_version: 1 }, as_corrected: { ...base, outcome: 'met', value: '0.305', rule_version: 2 } }, dimensions: { direction: { ...base, correct: true }, relative: { ...base, excess_return: '-0.04' }, strategy: { ...base, status: 'not_applicable', reason: 'plan_not_linked' }, execution: { ...base, status: 'not_applicable', reason: 'account_not_linked' } } })
@@ -72,12 +86,38 @@ describe('review pages', () => {
     render(<ReviewsIndex />)
     await waitFor(() => expect(reviews.preferences).toHaveBeenCalled())
     fireEvent.change(screen.getByLabelText('股票'), { target: { value: 'ABC' } })
-    expect(window.location.search).toContain('symbol=ABC')
-    fireEvent.change(screen.getByLabelText('指标（逗号分隔）'), { target: { value: '毛利率' } })
+    // The typed filter reaches the address once the typing pauses.
+    await waitFor(() => expect(window.location.search).toContain('symbol=ABC'))
+    fireEvent.change(screen.getByLabelText('指标（逗号或顿号分隔）'), { target: { value: '毛利率' } })
+    expect(screen.getByText('将保存为 1 项：毛利率')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('指标（逗号或顿号分隔）'), { target: { value: '毛利率，ROE、负债率' } })
+    expect(screen.getByText('将保存为 3 项：毛利率 · ROE · 负债率')).toBeInTheDocument()
     fireEvent.click(screen.getByText('保存偏好'))
-    await waitFor(() => expect(reviews.save).toHaveBeenCalledWith({ horizons: [], metrics: ['毛利率'], topics: [] }, 0))
+    await waitFor(() => expect(reviews.save).toHaveBeenCalledWith({ horizons: [], metrics: ['毛利率', 'ROE', '负债率'], topics: [] }, 0))
+    expect(await screen.findByRole('status')).toHaveTextContent('偏好已保存')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(screen.getByText('清除偏好'))
+    expect(window.confirm).toHaveBeenCalledWith('清除已保存的 1 项研究偏好？清除后需要重新填写。')
     await waitFor(() => expect(reviews.clear).toHaveBeenCalledWith(1))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('已清除偏好'))
+    expect(window.confirm).toHaveBeenCalledTimes(1)
+    vi.mocked(window.confirm).mockRestore()
+  })
+  it('keeps saved preferences when the reader declines the clearing', async () => {
+    vi.mocked(reviews.timeline).mockResolvedValue({ items: [], next_cursor: null })
+    vi.mocked(reviews.monthly).mockResolvedValue({ items: [] })
+    vi.mocked(reviews.preferences).mockResolvedValue({
+      preferences: { horizons: ['1 个季度'], metrics: ['毛利率', 'ROE'], topics: [] },
+      version: 1,
+    })
+    vi.mocked(reviews.clear).mockClear()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<ReviewsIndex />)
+    await waitFor(() => expect(reviews.preferences).toHaveBeenCalled())
+    fireEvent.click(screen.getByText('清除偏好'))
+    expect(reviews.clear).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('指标（逗号或顿号分隔）')).toHaveProperty('value', '毛利率, ROE')
+    confirm.mockRestore()
   })
   it('distinguishes loading, failed and empty timeline and monthly results', async () => {
     let rejectTimeline!: (error: Error) => void
@@ -86,6 +126,7 @@ describe('review pages', () => {
     vi.mocked(reviews.timeline).mockReturnValueOnce(new Promise((_, reject) => { rejectTimeline = reject }))
       .mockResolvedValue({ items: [], next_cursor: null })
     vi.mocked(reviews.monthly).mockReturnValueOnce(new Promise((_, reject) => { rejectMonthly = reject }))
+      .mockResolvedValue({ items: [] })
     render(<ReviewsIndex />)
     await waitFor(() => expect(reviews.timeline).toHaveBeenCalled())
     expect(screen.getByText('正在加载时间线…')).toBeTruthy()
@@ -98,7 +139,59 @@ describe('review pages', () => {
     expect(screen.queryByText('这个月还没有摘要条目。')).toBeNull()
     fireEvent.change(screen.getByLabelText('股票'), { target: { value: 'ABC' } })
     expect(await screen.findByText('没有符合条件的变化记录。')).toBeTruthy()
+    expect(screen.getByText('当前的条件把记录都筛掉了。')).toBeTruthy()
     expect(screen.getByText('加载月度摘要失败')).toBeTruthy()
+  })
+  it('states an empty timeline in a read-only workspace as a shelf nothing can reach', async () => {
+    ws.writable = false
+    try {
+      vi.mocked(reviews.timeline).mockResolvedValue({ items: [], next_cursor: null })
+      vi.mocked(reviews.monthly).mockResolvedValue({ items: [] })
+      vi.mocked(reviews.preferences).mockResolvedValue({ preferences: null, version: 0 })
+      render(<ReviewsIndex />)
+      expect(await screen.findByText('当前环境不保存个人记录，这里不会出现变化记录。')).toBeTruthy()
+      expect(screen.queryByText('还没有变化记录。')).toBeNull()
+    } finally { ws.writable = true }
+  })
+  it('asks the timeline once for a typed filter, after the typing pauses', async () => {
+    vi.mocked(reviews.timeline).mockResolvedValue({ items: [], next_cursor: null })
+    vi.mocked(reviews.monthly).mockResolvedValue({ items: [] })
+    vi.mocked(reviews.preferences).mockResolvedValue({ preferences: null, version: 0 })
+    render(<ReviewsIndex />)
+    await waitFor(() => expect(reviews.timeline).toHaveBeenCalledTimes(1))
+    const box = screen.getByLabelText('方案')
+    for (const value of ['p', 'pl', 'pla', 'plan']) fireEvent.change(box, { target: { value } })
+    expect(reviews.timeline).toHaveBeenCalledTimes(1)
+    expect(box).toHaveValue('plan')
+    expect(await screen.findByText('当前的条件把记录都筛掉了。')).toBeTruthy()
+    expect(reviews.timeline).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(reviews.timeline).mock.calls[1][0]?.get('plan_id')).toBe('plan')
+  })
+  it('retries a failed timeline and monthly summary with the same filters', async () => {
+    vi.mocked(reviews.preferences).mockResolvedValue({ preferences: null, version: 0 })
+    vi.mocked(reviews.timeline).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [], next_cursor: null })
+    vi.mocked(reviews.monthly).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [] })
+    render(<ReviewsIndex />)
+    expect(await screen.findByText('加载时间线失败')).toBeTruthy()
+    expect(screen.getByText('加载月度摘要失败')).toBeTruthy()
+    expect(reviews.timeline).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(screen.getByText('加载时间线失败').closest('[role=alert]') as HTMLElement).getByRole('button', { name: '重试' }))
+    expect(await screen.findByText('还没有变化记录。')).toBeTruthy()
+    expect(screen.getByText('这个月还没有摘要条目。')).toBeTruthy()
+    expect(reviews.timeline).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('加载月度摘要失败')).toBeNull()
+  })
+  it('retries failed preferences without losing the filters in the address', async () => {
+    vi.mocked(reviews.preferences).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ preferences: { horizons: ['下季度'], metrics: [], topics: [] }, version: 1 })
+    vi.mocked(reviews.timeline).mockResolvedValue({ items: [], next_cursor: null })
+    vi.mocked(reviews.monthly).mockResolvedValue({ items: [] })
+    window.history.replaceState(null, '', '/reviews?symbol=ABC')
+    render(<ReviewsIndex />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('重试')
+    fireEvent.click(within(alert).getByRole('button', { name: '重试' }))
+    expect(await screen.findByDisplayValue('下季度')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
   it('ignores older responses after filters or month change', async () => {
     let resolveTimeline!: (value: Awaited<ReturnType<typeof reviews.timeline>>) => void
@@ -111,7 +204,8 @@ describe('review pages', () => {
     render(<ReviewsIndex />)
     await waitFor(() => expect(reviews.timeline).toHaveBeenCalled())
     fireEvent.change(screen.getByLabelText('股票'), { target: { value: 'NEW' } })
-    fireEvent.change(screen.getByLabelText('月份'), { target: { value: '2026-01' } })
+    // The monthly summary's month list; the two range dates read their month under their own group.
+    fireEvent.change(within(screen.getByRole('group', { name: '月份' })).getByLabelText('月'), { target: { value: '01' } })
     expect(await screen.findByText(/新结果/)).toBeTruthy()
     expect(await screen.findByText(/新月份/)).toBeTruthy()
     await act(async () => {
@@ -122,3 +216,34 @@ describe('review pages', () => {
     expect(screen.getByText(/新月份/)).toBeTruthy()
   })
 })
+
+  it('reads the timeline dates in the page’s words and sends the range it states', async () => {
+    vi.mocked(reviews.timeline).mockResolvedValue({ items: [], next_cursor: null } as never)
+    vi.mocked(reviews.monthly).mockResolvedValue({ items: [] } as never)
+    vi.mocked(reviews.preferences).mockResolvedValue({ preferences: null, version: 0 } as never)
+    render(<ReviewsIndex />)
+    const from = within(await screen.findByRole('group', { name: '起始日期' }))
+    expect(from.getByLabelText('年')).toHaveValue('')
+    fireEvent.change(from.getByLabelText('年'), { target: { value: '2026' } })
+    fireEvent.change(from.getByLabelText('月'), { target: { value: '10' } })
+    fireEvent.change(from.getByLabelText('日'), { target: { value: '08' } })
+    await waitFor(() => expect(vi.mocked(reviews.timeline).mock.lastCall?.[0].get('from')).toBe('2026-10-08'))
+  })
+
+
+describe('a read-only workspace', () => {
+  it('keeps the saved preferences readable and takes the form away', async () => {
+    ws.writable = false
+    try {
+      vi.mocked(reviews.preferences).mockResolvedValue({ version: 3, preferences: { horizons: ['一年'], metrics: ['毛利率'], topics: [] } })
+      const view = render(<ReviewsIndex />)
+      expect(await screen.findByText('当前环境不保存个人记录：复盘偏好不能保存，已有的研究报告不受影响。')).toBeInTheDocument()
+      expect(await screen.findByText('一年')).toBeInTheDocument()
+      expect(screen.getByText('未填写')).toBeInTheDocument()
+      expect(screen.queryByLabelText(/研究期限/)).toBeNull()
+      expect(screen.queryByText('保存偏好')).toBeNull()
+      view.unmount()
+    } finally { ws.writable = true }
+  })
+})
+

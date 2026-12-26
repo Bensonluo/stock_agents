@@ -123,7 +123,7 @@ export interface ConsensusTargetPrice {
   count: number // ≥ MIN_TARGET_OBSERVATIONS(3) 才有本块
   mean: number
   median: number
-  // = CONSENSUS_RATING_WINDOW_DAYS (180)；yfinance 快照没有评级窗口语义,不带这一项
+  // = CONSENSUS_RATING_WINDOW_DAYS (180)；yfinance 快照没有评级窗口语义，不带这一项
   window_days?: number
   implied_upside?: number // mean/price − 1，仅现价 > 0 时发射
 }
@@ -200,8 +200,8 @@ export interface EarningsSurprise {
 export interface SymbolCatalysts {
   events?: CatalystEvent[] // 日期升序、仅未来事件
   earnings_surprise?: EarningsSurprise[] // 近四季，可能为空
-  // 迭代 255 的标注层计算叶:quarters 自名分母(只数带数值偏差的季度),
-  // beats 只数正向,mean 带符号。缺省 = 后端无数值行,不渲染。
+  // 迭代 255 的标注层计算叶：quarters 自名分母(只数带数值偏差的季度),
+  // beats 只数正向，mean 带符号。缺省 = 后端无数值行，不渲染。
   surprise_summary?: {
     quarters: number
     beats: number

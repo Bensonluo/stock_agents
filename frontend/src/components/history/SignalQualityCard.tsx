@@ -267,7 +267,7 @@ export function SignalQualityCard() {
                     className="flex items-center justify-between text-xs py-1 border-b border-border/40 last:border-0"
                   >
                     <span className="text-muted-foreground">
-                      {DIMENSION_LABELS[dimension] ?? dimension} · {summary.runs} run
+                      {DIMENSION_LABELS[dimension] ?? dimension} · {summary.runs} 次
                     </span>
                     <span className="flex items-center gap-3">
                       <span className="text-muted-foreground">IC {formatStat(summary.ic_mean)}</span>
@@ -282,7 +282,7 @@ export function SignalQualityCard() {
                     </span>
                   </div>
                 ))}
-                <p className="text-[11px] text-muted-foreground/70 pt-1">
+                <p className="text-xs text-muted-foreground/70 pt-1">
                   复合分权重（基本面 45 / 技术面 30 / 情绪面 15）的实证对账——哪个维度真的在排序收益。
                 </p>
               </div>
@@ -318,7 +318,7 @@ export function SignalQualityCard() {
                     )
                   })}
                 </div>
-                <p className="text-[11px] text-muted-foreground/70 pt-1">
+                <p className="text-xs text-muted-foreground/70 pt-1">
                   排序能力随持有期拉长的衰减——IC 在哪个窗口达到峰值，信号的天然持有期就在哪。
                 </p>
               </div>
@@ -326,7 +326,7 @@ export function SignalQualityCard() {
           </>
         ) : ic ? (
           <div className="space-y-2 py-2">
-            <p className="text-sm text-amber-600 dark:text-amber-400">
+            <p className="text-sm text-amber-700 dark:text-amber-400">
               历史尚不足以计算截面 IC
             </p>
             <p className="text-xs text-muted-foreground">
@@ -419,14 +419,14 @@ export function SignalQualityCard() {
                 : ''}{' '}
               · 平盘对双向均判错 · hold 不参与
             </div>
-            <p className="text-[11px] text-muted-foreground/70">
+            <p className="text-xs text-muted-foreground/70">
               此汇总混合执行路径与公式版本，并使用任务创建日期取价。
               规则信号强度是启发式分数，不能视为经过校准的胜率。
             </p>
           </div>
         ) : calib ? (
           <div className="space-y-2 border-t pt-3">
-            <p className="text-sm text-amber-600 dark:text-amber-400">
+            <p className="text-sm text-amber-700 dark:text-amber-400">
               历史尚不足以评估信号强度
             </p>
             <p className="text-xs text-muted-foreground">
@@ -454,7 +454,7 @@ export function SignalQualityCard() {
                 return (
                   <div key={name} className="px-2 py-1 rounded-md bg-muted/50 text-xs">
                     <span className="text-muted-foreground">
-                      {REGIME_BIN_LABELS[name] ?? name} · {bin.runs} run
+                      {REGIME_BIN_LABELS[name] ?? name} · {bin.runs} 次
                     </span>{' '}
                     {typeof bin.ic_mean === 'number' ? (
                       <span className={bin.status === 'ok' ? `font-semibold ${cls}` : ''}>
@@ -570,11 +570,11 @@ export function SignalQualityCard() {
               {topk.runs_narrow > 0 ? ` · ${topk.runs_narrow} 个截面过窄（不足 k+1 标的）` : ''}
               {topk.runs_duplicate > 0 ? ` · ${topk.runs_duplicate} 条重复已剔除` : ''}
             </div>
-            <p className="text-[11px] text-muted-foreground/70">{topk.caveat}</p>
+            <p className="text-xs text-muted-foreground/70">{topk.caveat}</p>
           </div>
         ) : topk ? (
           <div className="space-y-1 border-t pt-3">
-            <p className="text-sm text-amber-600 dark:text-amber-400">历史尚不足以核算照做收益</p>
+            <p className="text-sm text-amber-700 dark:text-amber-400">历史尚不足以核算照做收益</p>
             <p className="text-xs text-muted-foreground">
               需要 ≥{topk.top_k + 1} 个有分标的、前向窗口已成熟的 run 累计至少 2 个。当前{' '}
               {topk.records_examined} 条记录：{topk.runs_evaluated} 条已评估、
@@ -584,7 +584,7 @@ export function SignalQualityCard() {
           </div>
         ) : null}
         {ic && (
-          <p className="text-[11px] text-muted-foreground/70 border-t pt-2">{ic.caveat}</p>
+          <p className="text-xs text-muted-foreground/70 border-t pt-2">{ic.caveat}</p>
         )}
       </CardContent>
     </Card>

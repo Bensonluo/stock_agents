@@ -23,7 +23,7 @@ export function BenchmarkSection({ benchmark }: BenchmarkSectionProps) {
   if (reading.unavailable) {
     return (
       <p className="text-sm text-muted-foreground">
-        基准 {reading.symbol} 没有取到行情,本次回测未与基准对照
+        基准 {reading.symbol} 没有取到行情，本次回测未与基准对照
       </p>
     )
   }

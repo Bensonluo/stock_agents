@@ -89,6 +89,6 @@ export function multipleTestingVerdict(reading: MultipleTestingReading): string 
   const scale =
     counted === 0
       ? ''
-      : ` 读到 t 值的 ${counted} 项里,${magnitude(reading.conventionalT)} 项的绝对值不低于 ${reading.conventionalT.toFixed(1)}(单项检验的惯例),${magnitude(reading.hlzT)} 项不低于 ${reading.hlzT.toFixed(1)}(Harvey、Liu 与 Zhu (2016) 为新因子给出的门槛)。`
-  return `${reading.cleared} / ${reading.tests} 项检验在族错误率下成立${threshold}。${unread}${scale} 计数只覆盖这次运行的 ${reading.factors} 个因子与周期,不含之前运行里试过的因子。`
+      : ` 读到 t 值的 ${counted} 项里，${magnitude(reading.conventionalT)} 项的绝对值不低于 ${reading.conventionalT.toFixed(1)}(单项检验的惯例),${magnitude(reading.hlzT)} 项不低于 ${reading.hlzT.toFixed(1)}(Harvey、Liu 与 Zhu (2016) 为新因子给出的门槛)。`
+  return `${reading.cleared} / ${reading.tests} 项检验在族错误率下成立${threshold}。${unread}${scale} 计数只覆盖这次运行的 ${reading.factors} 个因子与周期，不含之前运行里试过的因子。`
 }

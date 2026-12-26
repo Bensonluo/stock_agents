@@ -10,9 +10,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Notice } from '@/components/ui/notice'
+import { PageSkeleton } from '@/components/ui/skeleton'
 import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { BindingPreview } from './BindingPreview'
+import { marketZh } from '@/lib/key-vocabulary'
+import { RecordRows } from './RecordRows'
+import { pairsReading } from '@/lib/compact-reading'
 
 const labels: Record<string, string> = {
   universe: '股票池', symbols: '股票代码', strategies: '策略', allocation_method: '资金分配',
@@ -20,8 +24,6 @@ const labels: Record<string, string> = {
   turnover_deadband: '换手死区', min_trade_notional: '最小交易金额', cash_buffer_pct: '现金缓冲',
   fit_target_to_capital: '资金适配', period: '历史窗口', initial_cash: '初始资金',
 }
-const display = (value: unknown) => value == null ? '未提供' : typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-const readable = 'whitespace-pre-wrap break-words overflow-x-auto max-w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700'
 
 export function PlanDetail({ id }: { id: string }) {
   const [plan, setPlan] = useState<Plan | null>(null)
@@ -36,7 +38,7 @@ export function PlanDetail({ id }: { id: string }) {
   const [copyId, setCopyId] = useState('')
   useEffect(() => { plansApi.get(id).then((value) => { setPlan(value); setSelected(value.current_version); setParams(JSON.stringify(value.versions.at(-1)?.params, null, 2)) }).catch((err: Error) => setError(err.message)) }, [id])
   async function action(run: () => Promise<void>) { setBusy(true); setError(''); try { await run() } catch (err) { setError(err instanceof Error ? err.message : '操作失败') } finally { setBusy(false) } }
-  if (!plan) return error ? <Notice tone="error" role="alert">{error}</Notice> : <p className="text-sm text-muted-foreground">加载中</p>
+  if (!plan) return error ? <Notice tone="error" role="alert">{error}</Notice> : <PageSkeleton cards={2} rows={3} />
   const version: PlanVersion | undefined = plan.versions.find((item) => item.version === selected)
   return <div className="space-y-5">
     <header className="flex flex-wrap items-start justify-between gap-4">
@@ -62,7 +64,9 @@ export function PlanDetail({ id }: { id: string }) {
         <BindingPreview key={version.id} planId={id} version={version.version} />
       </CardHeader>
       <CardContent className="space-y-4 p-5 pt-0">
-        <p className="text-sm text-slate-600">来源类型：{version.source?.kind ?? '未知'} · 市场：{version.source?.market ?? '未知'}</p>
+        <p className="text-sm text-slate-600">来源类型：{version.source?.kind ?? '未知'} · 市场：{marketZh(version.source?.market) ?? '未知'}</p>
+        {/* The experiment archive is what the isolated experiment form asks for, so its number is stated here. */}
+        {version.experiment_id && <p className="text-xs text-muted-foreground">本版实验编号：<span className="font-mono text-slate-700 break-all">{version.experiment_id}</span> · 策略实验的「已有实验编号」填它</p>}
         {version.source?.kind === 'walk_forward' && <Notice tone="warning">此固定方案使用组合回测的分配和风险规则，可能不同于前推候选；拼接曲线不是本方案业绩。</Notice>}
         <p className="text-xs text-muted-foreground">{(version.experiment ?? version.source)?.view_only ? '仅能查看结果，输入未归档。' : '输入归档情况见实验。'}</p>
         <div className="space-y-2">
@@ -70,22 +74,22 @@ export function PlanDetail({ id }: { id: string }) {
           <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {Object.entries(version.params).map(([field, value]) => <div key={field} className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
               <dt className="text-xs text-muted-foreground">{labels[field] ?? field}</dt>
-              <dd className="text-sm text-slate-800 break-words whitespace-pre-wrap">{display(value)}</dd>
+              <dd className="text-sm text-slate-800 break-words whitespace-pre-wrap">{typeof value === 'string' ? value : pairsReading(value)}</dd>
             </div>)}
           </dl>
         </div>
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-slate-900">成分与日期</h3>
-          <p className="text-sm text-slate-700 break-words">{display((version.experiment ?? version.source)?.constituents)} · 截至 {(version.experiment ?? version.source)?.constituents_as_of ?? '未知'}</p>
-          <pre className={readable}>{display((version.experiment ?? version.source)?.membership)}</pre>
+          <p className="text-sm text-slate-700 break-words">{pairsReading((version.experiment ?? version.source)?.constituents)} · 截至 {(version.experiment ?? version.source)?.constituents_as_of ?? '未知'}</p>
+          <RecordRows value={(version.experiment ?? version.source)?.membership} />
         </div>
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-slate-900">限制</h3>
-          <pre className={readable}>{display((version.experiment ?? version.source)?.limitations)}</pre>
+          <RecordRows value={(version.experiment ?? version.source)?.limitations} />
         </div>
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-slate-900">本版业绩</h3>
-          <pre className={readable}>{version.performance == null ? '本版尚无回测结果' : display(version.performance)}</pre>
+          <RecordRows value={version.performance} empty="本版尚无回测结果" metrics />
         </div>
         {version.factor_mapping && <p className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-sm text-blue-900 break-words">{version.factor_mapping.reason === 'factor_not_registered' ? '因子未注册，不能运行此规则。' : `按单因子横截面选股运行 · ${version.factor_mapping.name_zh ?? version.factor_mapping.factor} · 方向 ${version.factor_mapping.direction === 'assumed_higher' ? '假定数值越高越优' : '数值越高越优'}`}</p>}
         {!version.factor_mapping?.reason && version.experiment_id === null && version.version === plan.current_version && <div className="flex justify-end"><Button disabled={busy} type="button" onClick={() => action(async () => { await plansApi.run(version, key); setPlan(await plansApi.get(id)); setKey(newKey()) })}><Play className="mr-1.5 h-4 w-4" />运行本版草稿</Button></div>}
@@ -134,7 +138,7 @@ export function PlanDetail({ id }: { id: string }) {
         {differences && <Table minWidth="min-w-[560px]">
           <THead><TR><TH>字段</TH><TH>V{other}</TH><TH>V{selected}</TH></TR></THead>
           <TBody>
-            {Object.entries(differences).map(([field, values]) => <TR key={field}><TD>{labels[field] ?? field}</TD><TD className="whitespace-pre-wrap break-words">{display(values.before)}</TD><TD className="whitespace-pre-wrap break-words">{display(values.after)}</TD></TR>)}
+            {Object.entries(differences).map(([field, values]) => <TR key={field}><TD>{labels[field] ?? field}</TD><TD className="whitespace-pre-wrap break-words">{typeof values.before === 'string' ? values.before : pairsReading(values.before)}</TD><TD className="whitespace-pre-wrap break-words">{typeof values.after === 'string' ? values.after : pairsReading(values.after)}</TD></TR>)}
           </TBody>
         </Table>}
       </CardContent>

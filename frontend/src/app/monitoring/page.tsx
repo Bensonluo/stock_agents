@@ -6,6 +6,7 @@ import { ReactMonitor } from '@/components/monitoring/ReactMonitor'
 import { PipelineMonitor } from '@/components/monitoring/PipelineMonitor'
 import { NoWorkflowSelected } from '@/components/monitoring/NoWorkflowSelected'
 import { Loader2 } from 'lucide-react'
+import { DocumentTitle } from '@/components/layout/DocumentTitle'
 
 function MonitoringPage() {
   const searchParams = useSearchParams()
@@ -25,6 +26,8 @@ function MonitoringPage() {
 
 export default function MonitoringPageWrapper() {
   return (
+    <>
+    <DocumentTitle title="研究监控" />
     <Suspense fallback={
       <div className="max-w-5xl mx-auto p-6 flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-blue-500" />
@@ -32,5 +35,6 @@ export default function MonitoringPageWrapper() {
     }>
       <MonitoringPage />
     </Suspense>
+    </>
   )
 }

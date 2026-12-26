@@ -26,12 +26,12 @@ export function SectorNeutralizationNote({ summary }: SectorNeutralizationNotePr
       </div>
       <div>
         {allPooled
-          ? `每只活跃股票所在行业都不到 ${minSize} 只,所以这次运行只按一个共用参照组做中性化(只做了市场中性)。`
-          : `${total} 只股票里有 ${pooledCount} 只所在行业不到 ${minSize} 只,它们共用一个参照组,而不是各自按所在行业中性化。`}
+          ? `每只活跃股票所在行业都不到 ${minSize} 只，所以这次运行只按一个共用参照组做中性化(只做了市场中性)。`
+          : `${total} 只股票里有 ${pooledCount} 只所在行业不到 ${minSize} 只，它们共用一个参照组，而不是各自按所在行业中性化。`}
       </div>
       {listed.length > 0 && (
         <div className="font-mono">
-          并入并组:{listed.join(', ')}
+          并入并组：{listed.join(', ')}
           {extraCount > 0 ? `(另有 ${extraCount} 只)` : ''}
         </div>
       )}

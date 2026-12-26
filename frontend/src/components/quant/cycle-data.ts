@@ -4,6 +4,7 @@
 
 import { readBarAudit, type BarAuditExample } from '@/lib/bar-audit'
 import { backoffLegs } from '@/lib/provider-backoff'
+import { dataSourceZh } from '@/lib/key-vocabulary'
 import { unpricedTailLine } from '@/lib/unpriced-tail'
 import { readSectorMissingReason } from '@/lib/quant-universe-types'
 import { membershipInSignalMeta } from './universe-options'
@@ -63,7 +64,7 @@ function notLoadedLines(dataMeta: Record<string, unknown>): string[] {
     return `${item.symbol}(${item.reason})`
   })
   if (examples.length > 0) {
-    lines.push(`未加载:${examples.join('、')}${moreSuffix(failed, examples.length)}`)
+    lines.push(`未加载：${examples.join('、')}${moreSuffix(failed, examples.length)}`)
   }
   return lines
 }
@@ -79,10 +80,10 @@ function backoffLine(backoff: unknown): string {
   const namedLegs = legs.slice(0, MAX_NAMED)
   const skipped = legs.reduce((sum, leg) => sum + leg.skipped, 0)
   const more = legs.length - namedLegs.length
-  const list = namedLegs.map((leg) => `${leg.name} ${leg.skipped}`).join(', ')
+  const list = namedLegs.map((leg) => `${dataSourceZh(leg.name)} ${leg.skipped}`).join('，')
   return (
-    `数据源退避:本次加载跳过 ${count(skipped, '次')} (${list}` +
-    `${more > 0 ? `;另有 ${more} 条` : ''}); ` +
+    `数据源退避：本次加载跳过 ${count(skipped, '次')}（${list}` +
+    `${more > 0 ? `；另有 ${more} 条` : ''}）；` +
     '这些股票的历史行情改由后面的数据源提供。'
   )
 }
@@ -103,8 +104,8 @@ function auditLine(dataMeta: Record<string, unknown>): string {
   const named = audit.examples.slice(0, MAX_NAMED).map(auditExampleText)
   const list = named.length > 0 ? ` (${named.join('、')}${moreSuffix(audit.beyondLimit, named.length)})` : ''
   return (
-    `超出板块涨跌停价的行情:${count(audit.beyondLimit, '根')},涉及 ${count(audit.symbols, '只')}${list}; ` +
-    '审计只做陈述,未做修改。'
+    `超出板块涨跌停价的行情：${count(audit.beyondLimit, '根')}，涉及 ${count(audit.symbols, '只')}${list}; ` +
+    '审计只做陈述，未做修改。'
   )
 }
 
@@ -117,7 +118,7 @@ function fundamentalsLine(dataMeta: Record<string, unknown>): string {
   if (!isCount(loaded) || !isCount(failed)) return ''
   if (loaded === 0) {
     return (
-      '本账户的股票池没有匹配到 A 股财报; 只用基本面的策略保持空仓,不退回价格信号。'
+      '本账户的股票池没有匹配到 A 股财报； 只用基本面的策略保持空仓，不退回价格信号。'
     )
   }
   const total = loaded + failed
@@ -127,8 +128,8 @@ function fundamentalsLine(dataMeta: Record<string, unknown>): string {
   const parts = [`财报 ${loaded} / ${count(total, '只')}`]
   if (isCount(caps)) parts.push(`市值 ${caps} / ${count(total, '只')}`)
   const without = named(raw.failed_examples, (item) => (typeof item === 'string' ? item : null))
-  if (without.length > 0) parts.push(`缺失:${without.join('、')}${moreSuffix(failed, without.length)}`)
-  return `A 股基本面:${parts.join(' · ')}`
+  if (without.length > 0) parts.push(`缺失：${without.join('、')}${moreSuffix(failed, without.length)}`)
+  return `A 股基本面：${parts.join(' · ')}`
 }
 
 /**

@@ -53,10 +53,10 @@ export function ScrollRegion({
       {more !== 'none' && (
         <p className="text-xs text-muted-foreground print:hidden" aria-hidden>
           {more === 'left'
-            ? '已到最右,向右滑动可回到前面的列'
+            ? '已到最右，向右滑动可回到前面的列'
             : more === 'both'
-              ? '左右都还有列,可滑动查看'
-              : '右边还有列,可向左滑动查看'}
+              ? '左右都还有列，可滑动查看'
+              : '右边还有列，可向左滑动查看'}
         </p>
       )}
     </div>

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { expect, it, vi } from 'vitest'
 import { WatchThesisDialog } from './WatchThesisDialog'
 import { request, research } from '@/lib/research-api'
@@ -28,4 +29,27 @@ it('saves the user-confirmed direction, horizon and benchmark', async () => {
   fireEvent.change(screen.getByLabelText('基准代码（可选）'), { target: { value: 'IDX' } })
   fireEvent.click(screen.getByText('确认关注'))
   await waitFor(() => expect(request).toHaveBeenCalledWith('/research/watch-items', expect.objectContaining({ direction: 'up', horizon_bars: 30, benchmark: 'IDX' })))
+})
+
+it('takes focus when it opens, closes on Escape and hands focus back', async () => {
+  vi.mocked(research.prefill).mockResolvedValue({ statement: 'reason', counter_evidence: [], conditions: [], source: { thread_id: 'r', action: 'buy', observed_at: null, formula_version: null } })
+  function Report() {
+    const [open, setOpen] = useState(false)
+    return <>{open && <WatchThesisDialog symbol="ABC" threadId="r" onClose={() => setOpen(false)} />}<button type="button" onClick={() => setOpen(true)}>关注这条判断</button></>
+  }
+  render(<Report />)
+  const opener = screen.getByText('关注这条判断', { selector: 'button' })
+  opener.focus()
+  fireEvent.click(opener)
+  const dialog = await screen.findByRole('dialog')
+  expect(document.activeElement).toBe(dialog.firstElementChild)
+  // Tab turns back from the last control to the first instead of leaving the dialog.
+  screen.getByText('关闭', { selector: 'button' }).focus()
+  fireEvent.keyDown(dialog, { key: 'Tab' })
+  expect(document.activeElement).toBe(screen.getByLabelText('候选理由'))
+  fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+  expect(document.activeElement).toBe(screen.getByText('关闭', { selector: 'button' }))
+  fireEvent.keyDown(dialog, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).toBe(opener)
 })

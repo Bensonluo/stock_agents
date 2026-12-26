@@ -1,5 +1,6 @@
 'use client'
 
+import { fetchOrUnreachable } from '@/lib/api-error'
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -35,14 +36,15 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
   const router = useRouter()
   const [workflow, setWorkflow] = useState<WorkflowState | null>(null)
   const [logs, setLogs] = useState<LogEntry[]>([])
-  const { health: dataSourceHealth, fetchHealth: fetchDataSourceHealth } = useDataSourceHealth()
+  const { health: dataSourceHealth, failure: dataSourceFailure, fetchHealth: fetchDataSourceHealth } =
+    useDataSourceHealth()
   const [error, setError] = useState<string | null>(null)
   const [polling, setPolling] = useState(true)
 
   const fetchWorkflow = useCallback(async () => {
     if (!threadId) return
     try {
-      const res = await fetch(`${API_BASE}/monitor/workflow/${threadId}`)
+      const res = await fetchOrUnreachable(`${API_BASE}/monitor/workflow/${threadId}`)
       if (!res.ok) {
         if (res.status === 404) { setError('未找到工作流'); return }
         throw new Error(`HTTP ${res.status}`)
@@ -59,7 +61,7 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
   const fetchLogs = useCallback(async () => {
     if (!threadId) return
     try {
-      const res = await fetch(`${API_BASE}/monitor/workflow/${threadId}/logs?limit=100`)
+      const res = await fetchOrUnreachable(`${API_BASE}/monitor/workflow/${threadId}/logs?limit=100`)
       if (res.ok) { const data = await res.json(); setLogs(data.logs || []) }
     } catch { /* ignore */ }
   }, [threadId])
@@ -81,8 +83,8 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
     switch (status) {
       case 'completed': return <CheckCircle2 className="h-5 w-5 text-green-500" />
       case 'running': return <Loader2 className="h-5 w-5 text-blue-500 animate-spin" />
-      case 'failed': return <XCircle className="h-5 w-5 text-red-500" />
-      default: return <Clock className="h-5 w-5 text-gray-400" />
+      case 'failed': return <XCircle className="h-5 w-5 text-red-600" />
+      default: return <Clock className="h-5 w-5 text-gray-500" />
     }
   }
 
@@ -101,6 +103,7 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
         <div className="flex items-center gap-4">
           <Button variant="ghost" size="icon" onClick={() => router.push('/')}>
             <ArrowLeft className="h-5 w-5" />
+            <span className="sr-only">返回工作台</span>
           </Button>
           <div>
             <h1 className="text-2xl font-bold">工作流监控</h1>
@@ -117,7 +120,7 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
 
       {error && (
         <Card className="border-red-500">
-          <CardContent className="p-4 text-red-500">错误：{error}</CardContent>
+          <CardContent className="p-4 text-red-600">错误：{error}</CardContent>
         </Card>
       )}
 
@@ -148,7 +151,7 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
             )}
             {workflow.phase === 'analysis_barrier' && (
               <div className="mt-3">
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-xs text-amber-600">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700">
                   <Clock className="h-3 w-3" />
                   并行分析汇合中
                 </span>
@@ -172,8 +175,8 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
                       : <agent.icon className={cn(
                           'h-5 w-5',
                           status === 'completed' && 'text-green-500',
-                          status === 'failed' && 'text-red-500',
-                          status === 'pending' && 'text-gray-400'
+                          status === 'failed' && 'text-red-600',
+                          status === 'pending' && 'text-gray-500'
                         )} />
                     }
                   </div>
@@ -183,14 +186,18 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
                   </div>
                   {getStatusIcon(status)}
                 </div>
-                {state?.error && <p className="mt-2 text-xs text-red-500 truncate">{state.error}</p>}
+                {state?.error && <p className="mt-2 text-xs text-red-600 truncate">{state.error}</p>}
               </CardContent>
             </Card>
           )
         })}
       </div>
 
-      <DataSourceHealthPanel health={dataSourceHealth} />
+      <DataSourceHealthPanel
+        health={dataSourceHealth}
+        failure={dataSourceHealth ? null : dataSourceFailure}
+        onRetry={fetchDataSourceHealth}
+      />
 
       <AgentHealthPanel />
 
@@ -209,7 +216,7 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
               logs.map((log, i) => (
                 <div key={i} className={cn(
                   'py-1 border-b border-border/30 last:border-0',
-                  log.level === 'error' && 'text-red-500',
+                  log.level === 'error' && 'text-red-600',
                   log.level === 'warning' && 'text-yellow-500'
                 )}>
                   <span className="text-muted-foreground">

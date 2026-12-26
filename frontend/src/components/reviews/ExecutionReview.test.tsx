@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ExecutionReview } from './ExecutionReview'
 import { reviews, type Reconciliation } from '@/lib/reviews-api'
@@ -30,4 +30,13 @@ it('states why the reference is unavailable', async () => {
   vi.mocked(reviews.reconciliation).mockResolvedValue({ ...sample, reference: { status: 'reference_unavailable', reason: 'binding_not_found' } })
   render(<ExecutionReview accountId="a" />)
   expect(await screen.findByText(/参考回测不可用：binding_not_found/)).toBeTruthy()
+})
+it('reads a record in words and states a failed read with a way to retry', async () => {
+  const filled = { ...sample, items: [{ date: '2026-01-02', kind: 'unexplained', amount: '20', orders: [{ symbol: 'AAPL', side: 'buy' }], fills: [], reason: 'unknown' }] }
+  vi.mocked(reviews.reconciliation).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(filled)
+  render(<ExecutionReview accountId="a" />)
+  const alert = await screen.findByRole('alert')
+  fireEvent.click(within(alert).getByRole('button', { name: /重试/ }))
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  expect(screen.getByText('订单：1. 代码：AAPL；方向：买入')).toBeTruthy()
 })

@@ -39,7 +39,7 @@ export function RollingBetaChart({
   if (readings.every((entry) => entry.data.length === 0)) {
     return (
       <p className="text-xs text-muted-foreground">
-        与基准共享的 bar 不足 {windows[0].window} 根,不画{subject}
+        与基准共享的 bar 不足 {windows[0].window} 根，不画{subject}
       </p>
     )
   }
@@ -63,7 +63,7 @@ export function RollingBetaChart({
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        <span className="text-xs text-muted-foreground">各窗口内策略收益对基准收益的 beta,虚线为 1</span>
+        <span className="text-xs text-muted-foreground">各窗口内策略收益对基准收益的 beta，虚线为 1</span>
       </div>
       <div className="h-44 w-full">
         <ResponsiveContainer width="100%" height="100%">

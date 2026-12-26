@@ -2,7 +2,7 @@
 // Extracted verbatim from the backtest forms and the monitoring page
 // (iteration 126) so the statistical verdict semantics can be
 // regression-tested — these decide when a result is labeled 显著、帮倒忙 or
-// 与噪音不可区分, and a flipped tier mislabels statistical evidence.
+// 与噪音不可区分， and a flipped tier mislabels statistical evidence.
 // Colors follow the shared convention: emerald = confirmed edge, red =
 // confirmed harm, amber = honestly inconclusive.
 
@@ -82,7 +82,7 @@ export function providerStatusZh(stats: { ok: number; fallback: number; fail: nu
 // is the honest basis for the verdict (same preference as the aggregate
 // view and the regime bins).
 
-// NW 优先的判读 t:Newey-West 为数字就用它,缺席回退原始 t,都缺 → null。
+// NW 优先的判读 t:Newey-West 为数字就用它，缺席回退原始 t，都缺 → null。
 export function preferredTStat(
   tNw: number | null | undefined,
   tRaw: number | null | undefined
@@ -94,7 +94,7 @@ export function preferredTStat(
 
 export type TStatTier = 'signal' | 'anti' | 'inconclusive'
 
-// |t| ≥ 2 三档;缺席(样本短/离散度不可估)≡ 无法判读,绝不当作 t=0。
+// |t| ≥ 2 三档；缺席(样本短/离散度不可估)≡ 无法判读，绝不当作 t=0。
 export function tStatTier(t: number | null | undefined): TStatTier {
   if (typeof t !== 'number') return 'inconclusive'
   if (t >= 2) return 'signal'

@@ -10,10 +10,10 @@ import type { Consensus, OptionImplied, Trend, TrendQoQMetric, TrendYoYMetric } 
 /* ReactReport 的共享格式化器与 SectionCard —— 从组件内提取的纯函数
  * （不闭包组件状态；filterEntries 因闭包 activeSymbol 留在组件内）。 */
 
-/* 建议买入区的诚实区间渲染:wire 上 entry 是 {lower, upper} 对象
- * (257 起 s1–r1 两键;旧 wire 曾带 ideal 标量)。formatCurrency 直吃对象
+/* 建议买入区的诚实区间渲染：wire 上 entry 是 {lower, upper} 对象
+ * (257 起 s1–r1 两键；旧 wire 曾带 ideal 标量)。formatCurrency 直吃对象
  * 会因 isNaN 恒返回 '-',整行变成每份报告都渲染的死行。标量 → 单值
- * (旧 wire 兼容);缺任一边 → '-'。 */
+ * (旧 wire 兼容)；缺任一边 → '-'。 */
 export const formatEntryBand = (entry: unknown, currency?: string): string => {
   if (typeof entry === 'number') return formatCurrency(entry, currency)
   if (entry && typeof entry === 'object') {
@@ -36,9 +36,9 @@ export const actionStyle = (a: string) => {
 
 export const trendColor = (t: string): string => {
   const s = String(t || '').toLowerCase()
-  if (s.includes('bull') || s.includes('buy')) return 'text-green-600'
+  if (s.includes('bull') || s.includes('buy')) return 'text-green-700'
   if (s.includes('bear') || s.includes('sell')) return 'text-red-600'
-  return 'text-amber-600'
+  return 'text-amber-700'
 }
 
 export const riskZh = (r: string): string => {
@@ -82,7 +82,8 @@ export const signalStrengthText = (value: unknown, decimals: number): string => 
 }
 
 export const SectionCard = ({ icon: Icon, title, children }: { icon: any; title: string; children: ReactNode }) => (
-  <Card>
+  // The title states the section to the page's section jumps.
+  <Card data-section-title={title}>
     <CardHeader className="pb-3">
       <CardTitle className="text-base flex items-center gap-2">
         <Icon className="h-4 w-4 text-slate-500" />
@@ -138,9 +139,9 @@ export const OptionImpliedBlock = ({ block }: { block: OptionImplied }) => {
           <span className="font-medium">
             {formatNumber(qvix.current, 2)}
             {qvix.percentile_1y != null && (
-              <span className="ml-1 font-normal text-slate-400">· 1年分位 {formatPercent(qvix.percentile_1y, 0)}</span>
+              <span className="ml-1 font-normal text-slate-500">· 1年分位 {formatPercent(qvix.percentile_1y, 0)}</span>
             )}
-            {qvix.as_of && <span className="ml-1 font-normal text-slate-400">截至 {qvix.as_of}</span>}
+            {qvix.as_of && <span className="ml-1 font-normal text-slate-500">截至 {qvix.as_of}</span>}
           </span>
         </div>
       )}
@@ -150,7 +151,7 @@ export const OptionImpliedBlock = ({ block }: { block: OptionImplied }) => {
           <span className="font-medium">
             {formatPercent(iv.atm_iv_near)}（近月）
             {iv.atm_iv_next != null && (
-              <span className="ml-1 font-normal text-slate-400">次月 {formatPercent(iv.atm_iv_next)}</span>
+              <span className="ml-1 font-normal text-slate-500">次月 {formatPercent(iv.atm_iv_next)}</span>
             )}
           </span>
         </div>
@@ -158,12 +159,12 @@ export const OptionImpliedBlock = ({ block }: { block: OptionImplied }) => {
       {iv?.term_structure != null && (
         <div className="flex justify-between">
           <span className="text-slate-500">期限结构（近月−次月）</span>
-          <span className={cn('font-medium', inverted ? 'text-amber-600' : 'text-slate-600')}>
+          <span className={cn('font-medium', inverted ? 'text-amber-700' : 'text-slate-600')}>
             {formatSignedPercent(iv.term_structure)}
           </span>
         </div>
       )}
-      {inverted && <p className="text-amber-600">⚠ 近月高于次月——期限倒挂（近端恐慌）</p>}
+      {inverted && <p className="text-amber-700">⚠ 近月高于次月——期限倒挂（近端恐慌）</p>}
       {iv?.skew_25d != null && (
         <div className="flex justify-between">
           <span className="text-slate-500">25Δ 偏度（正 = 下行保护贵）</span>
@@ -176,7 +177,7 @@ export const OptionImpliedBlock = ({ block }: { block: OptionImplied }) => {
           <span className="font-medium">{formatNumber(pcr.market_pcr, 2)}</span>
         </div>
       )}
-      <p className="text-slate-400">{iv?.n_filtered ? `${iv.n_filtered} 份筛选后合约 · ` : ''}纯标注，不影响评分</p>
+      <p className="text-slate-500">{iv?.n_filtered ? `${iv.n_filtered} 份筛选后合约 · ` : ''}纯标注，不影响评分</p>
     </div>
   )
 }
@@ -220,10 +221,10 @@ export const ConsensusBlock = ({ symbol, consensus: c }: { symbol: string; conse
           <span className="font-medium">
             {formatCurrency(eps.eps_mean, currency)}
             {eps.org_count != null && (
-              <span className="ml-1 font-normal text-slate-400">{`· ${eps.org_count} 家机构`}</span>
+              <span className="ml-1 font-normal text-slate-500">{`· ${eps.org_count} 家机构`}</span>
             )}
             {eps.industry_avg != null && (
-              <span className="ml-1 font-normal text-slate-400">{`· 行业 ${formatCurrency(eps.industry_avg, currency)}`}</span>
+              <span className="ml-1 font-normal text-slate-500">{`· 行业 ${formatCurrency(eps.industry_avg, currency)}`}</span>
             )}
           </span>
         </div>
@@ -234,7 +235,7 @@ export const ConsensusBlock = ({ symbol, consensus: c }: { symbol: string; conse
           <span className="font-medium">
             {formatCurrency(eps.eps_mean_year2, currency)}
             {eps.implied_growth != null && (
-              <span className={cn('ml-1 font-normal', eps.implied_growth >= 0 ? 'text-green-600' : 'text-red-600')}>
+              <span className={cn('ml-1 font-normal', eps.implied_growth >= 0 ? 'text-green-700' : 'text-red-600')}>
                 {`同比 ${formatSignedPercent(eps.implied_growth)}`}
               </span>
             )}
@@ -246,9 +247,9 @@ export const ConsensusBlock = ({ symbol, consensus: c }: { symbol: string; conse
           <span className="text-slate-500">{tp.window_days != null ? `目标价（${tp.count} 家 · 近${tp.window_days}天）` : `目标价（${tp.count} 家）`}</span>
           <span className="font-medium">
             {formatCurrency(tp.mean, currency)}
-            <span className="ml-1 font-normal text-slate-400">{`· 中位 ${formatCurrency(tp.median, currency)}`}</span>
+            <span className="ml-1 font-normal text-slate-500">{`· 中位 ${formatCurrency(tp.median, currency)}`}</span>
             {tp.implied_upside != null && (
-              <span className={cn('ml-1 font-normal', tp.implied_upside >= 0 ? 'text-green-600' : 'text-red-600')}>
+              <span className={cn('ml-1 font-normal', tp.implied_upside >= 0 ? 'text-green-700' : 'text-red-600')}>
                 {`· ${formatSignedPercent(tp.implied_upside)}`}
               </span>
             )}
@@ -263,11 +264,11 @@ export const ConsensusBlock = ({ symbol, consensus: c }: { symbol: string; conse
               .filter((l) => (ratings.counts[l] ?? 0) > 0)
               .map((l) => `${l} ${ratings.counts[l] ?? 0}`)
               .join(' · ')}
-            <span className="ml-1 font-normal text-slate-400">{`· 主导 ${dominantZh(ratings.dominant)}`}</span>
+            <span className="ml-1 font-normal text-slate-500">{`· 主导 ${dominantZh(ratings.dominant)}`}</span>
           </span>
         </div>
       )}
-      <p className="text-slate-400">
+      <p className="text-slate-500">
         {ratings ? `${ratings.total} 条评级 · ` : ''}纯标注，不影响评分
       </p>
     </div>
@@ -296,9 +297,9 @@ const TREND_QOQ_LABELS: Record<string, string> = {
 // direction → 颜色/箭头/文案（同比环比共用；flat 用 ± 而非 +，
 // 「零变化」不是「正变化」）
 export const trendDirectionStyle = (direction: string): { color: string; arrow: string } => {
-  if (direction === 'improving') return { color: 'text-green-600', arrow: '↑' }
+  if (direction === 'improving') return { color: 'text-green-700', arrow: '↑' }
   if (direction === 'deteriorating') return { color: 'text-red-600', arrow: '↓' }
-  return { color: 'text-slate-400', arrow: '→' }
+  return { color: 'text-slate-500', arrow: '→' }
 }
 
 // 整块渲染门：至少一个指标在场（降级 run 整键缺席，由调用方守卫兜底）
@@ -328,7 +329,7 @@ export const TrendBlock = ({ trend }: { symbol: string; trend: Trend }) => {
               <span className="text-slate-500">{TREND_YOY_LABELS[key] ?? key}</span>
               <span className="font-medium">
                 {formatPercent(m.value)}
-                <span className="ml-1 font-normal text-slate-400">{`上年 ${formatPercent(m.year_ago)}`}</span>
+                <span className="ml-1 font-normal text-slate-500">{`上年 ${formatPercent(m.year_ago)}`}</span>
                 <span className={cn('ml-1 font-normal', style.color)}>
                   {metric.direction === 'flat'
                     ? `${style.arrow} ±${formatPercent(Math.abs(m.delta))}`
@@ -351,7 +352,7 @@ export const TrendBlock = ({ trend }: { symbol: string; trend: Trend }) => {
           </div>
         )
       })}
-      <p className="text-slate-400">{footer}</p>
+      <p className="text-slate-500">{footer}</p>
     </div>
   )
 }

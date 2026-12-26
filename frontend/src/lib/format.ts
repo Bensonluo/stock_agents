@@ -18,7 +18,7 @@ export function formatNumber(num: number | undefined, decimals = 2): string {
 }
 
 // 报表原值按中文量级读（4.21e10 → "421.0亿"；不足一万的保留一位小数）。
-// 趋势块不带币种,所以只给量级词,不加货币符号。
+// 趋势块不带币种，所以只给量级词，不加货币符号。
 export function formatAmountScale(num: number): string {
   const abs = Math.abs(num)
   if (abs < 1e4) return num.toFixed(1)
@@ -60,6 +60,13 @@ export function currencyForSymbol(symbol: string): string {
 export function cashUnitZh(symbol: string): string {
   const unit: Record<string, string> = { CNY: '人民币', HKD: '港元', USD: '美元' }
   return unit[currencyForSymbol(symbol)] ?? '美元'
+}
+
+// A walk-forward names its market rather than a stock; the market states the money it counts in.
+const MARKET_UNIT_ZH: Record<string, string> = { us: '美元', cn: '人民币' }
+
+export function marketCashUnitZh(market: string): string {
+  return MARKET_UNIT_ZH[market.toLowerCase()] ?? '美元'
 }
 
 // The sign that stands before an amount in the stock's own price unit.

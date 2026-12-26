@@ -7,23 +7,24 @@ import { Button } from '@/components/ui/button'
 import { cn, API } from '@/lib/utils'
 import { relativeTime } from '@/lib/format'
 import { useAgentResilience } from './useAgentResilience'
-import { Shield } from 'lucide-react'
+import { RotateCcw, Shield } from 'lucide-react'
+import { Notice } from '@/components/ui/notice'
 
 const BREAKER_STATE: Record<string, { label: string; cls: string }> = {
-  CLOSED: { label: '关闭', cls: 'bg-green-500/10 border-green-500/30 text-green-600' },
-  OPEN: { label: '打开', cls: 'bg-red-500/10 border-red-500/30 text-red-500' },
-  HALF_OPEN: { label: '半开', cls: 'bg-amber-500/10 border-amber-500/30 text-amber-600' },
+  CLOSED: { label: '关闭', cls: 'bg-green-500/10 border-green-500/30 text-green-700' },
+  OPEN: { label: '打开', cls: 'bg-red-500/10 border-red-500/30 text-red-600' },
+  HALF_OPEN: { label: '半开', cls: 'bg-amber-500/10 border-amber-500/30 text-amber-700' },
 }
 
 const ALERT_SEVERITY_CLS: Record<string, string> = {
-  critical: 'text-red-500',
-  high: 'text-red-500',
-  medium: 'text-amber-600 dark:text-amber-400',
+  critical: 'text-red-600',
+  high: 'text-red-600',
+  medium: 'text-amber-700 dark:text-amber-400',
   low: 'text-muted-foreground',
 }
 
 export function AgentHealthPanel() {
-  const { snapshot, fetchSnapshot } = useAgentResilience()
+  const { snapshot, failure, fetchSnapshot } = useAgentResilience()
   const [resetting, setResetting] = useState<string | null>(null)
 
   useEffect(() => {
@@ -41,6 +42,34 @@ export function AgentHealthPanel() {
     setResetting(null)
   }
 
+  if (!snapshot && failure) {
+    return (
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm flex items-center gap-2">
+            <Shield className="h-4 w-4" />
+            智能体运行健康
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Notice
+            tone="error"
+            role="alert"
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={() => void fetchSnapshot()}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                重试
+              </Button>
+            }
+          >
+            {failure}
+          </Notice>
+          <p className="pt-2 text-xs text-muted-foreground">进程内计数，重启后清零</p>
+        </CardContent>
+      </Card>
+    )
+  }
+
   if (!snapshot) {
     return (
       <Card>
@@ -51,8 +80,8 @@ export function AgentHealthPanel() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-center py-4 text-sm text-muted-foreground">暂无数据</p>
-          <p className="pt-2 text-[10px] text-muted-foreground">进程内计数，重启后清零</p>
+          <p className="text-center py-4 text-sm text-muted-foreground">正在读取…</p>
+          <p className="pt-2 text-xs text-muted-foreground">进程内计数，重启后清零</p>
         </CardContent>
       </Card>
     )
@@ -81,6 +110,13 @@ export function AgentHealthPanel() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {health.total_executions === 0 && Object.keys(health.agents_health ?? {}).length === 0 ? (
+          // No agent has run in this process yet: four dashes read as readings of nothing.
+          <p className="text-sm text-muted-foreground">
+            这个进程启动后还没有智能体运行过。开始一次个股研究后，这里会列出各智能体的执行次数、健康分和重试。
+          </p>
+        ) : (
+        <>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
           <div className="p-2 rounded-lg bg-muted/50">
             <div className="text-muted-foreground">总执行</div>
@@ -89,12 +125,14 @@ export function AgentHealthPanel() {
           <div className="p-2 rounded-lg bg-muted/50">
             <div className="text-muted-foreground">成功率</div>
             <div className="text-base font-bold">
-              {(health.overall_success_rate * 100).toFixed(1)}%
+              {health.total_executions > 0 ? `${(health.overall_success_rate * 100).toFixed(1)}%` : '—'}
             </div>
           </div>
           <div className="p-2 rounded-lg bg-muted/50">
             <div className="text-muted-foreground">平均健康分</div>
-            <div className="text-base font-bold">{health.avg_health_score.toFixed(0)}</div>
+            <div className="text-base font-bold">
+              {health.total_executions > 0 ? health.avg_health_score.toFixed(0) : '—'}
+            </div>
           </div>
           <div className="p-2 rounded-lg bg-muted/50">
             <div className="text-muted-foreground">重试</div>
@@ -121,7 +159,7 @@ export function AgentHealthPanel() {
                 <span
                   className={cn(
                     'shrink-0',
-                    unhealthySet.has(name) ? 'text-red-500 font-semibold' : 'text-muted-foreground'
+                    unhealthySet.has(name) ? 'text-red-600 font-semibold' : 'text-muted-foreground'
                   )}
                 >
                   健康分 {score.toFixed(0)}
@@ -186,7 +224,7 @@ export function AgentHealthPanel() {
             {timingOut.map(([op, t]) => (
               <div key={op} className="flex items-center justify-between text-xs py-1">
                 <span className="font-mono truncate">{op}</span>
-                <span className="text-amber-600 dark:text-amber-400 shrink-0">
+                <span className="text-amber-700 dark:text-amber-400 shrink-0">
                   超时 {t.timeout_calls} 次 · 超时率 {(t.timeout_rate * 100).toFixed(0)}%
                 </span>
               </div>
@@ -214,7 +252,9 @@ export function AgentHealthPanel() {
           </div>
         )}
 
-        <p className="pt-2 text-[10px] text-muted-foreground">进程内计数，重启后清零</p>
+        <p className="pt-2 text-xs text-muted-foreground">进程内计数，重启后清零</p>
+        </>
+        )}
       </CardContent>
     </Card>
   )

@@ -44,6 +44,14 @@ export function universeOptions(catalog: QuantCatalog): UniverseOption[] {
   ]
 }
 
+/**
+ * The market of a selected universe, as the catalog states it; `null` for an id it does not name.
+ * A form names the money it counts in by it.
+ */
+export function universeMarket(catalog: QuantCatalog, id: string): string | null {
+  return universeOptions(catalog).find((option) => option.id === id)?.market ?? null
+}
+
 /** The options under their headings. Only a kind that has entries gets one. */
 export function universeGroups(options: UniverseOption[]): UniverseOptionGroup[] {
   const kinds: ReadonlyArray<UniverseOption['kind']> = ['preset', 'index']

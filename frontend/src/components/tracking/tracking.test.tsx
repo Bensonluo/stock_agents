@@ -41,9 +41,16 @@ describe('tracking journeys with synthetic responses', () => {
     const fetcher = vi.fn().mockResolvedValue(response({ mode: 'shared', writable: false, workspace_id: null }))
     vi.stubGlobal('fetch', fetcher)
     render(<WatchlistView />)
-    expect(await screen.findByText(/个人写入在共享环境关闭/)).toBeInTheDocument()
+    expect(await screen.findByText(/当前环境不保存个人记录/)).toBeInTheDocument()
     expect(screen.queryByText('创建档案')).not.toBeInTheDocument()
     expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('explains a read-only watchlist and points to the reports that exist', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ mode: 'shared', writable: false, workspace_id: null })))
+    render(<WatchlistView />)
+    expect(await screen.findByText('还没有跟踪。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看历史记录' })).toHaveAttribute('href', '/history')
   })
   it('creates a blank archive and confines a wide list to a scroll region', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(response(workspace)).mockResolvedValueOnce(response({ items: [] })).mockResolvedValueOnce(response({})).mockResolvedValueOnce(response({ items: [{ id: 'w1', symbol: '600000', market: 'CN', status: 'active' }] }))
@@ -59,13 +66,24 @@ describe('tracking journeys with synthetic responses', () => {
   it('distinguishes a loading or failed watchlist request from an empty list', async () => {
     let fail!: (error: Error) => void
     const pending = new Promise((_, reject) => { fail = reject })
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response(workspace)).mockReturnValueOnce(pending))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response(workspace)).mockReturnValueOnce(pending).mockResolvedValueOnce(response({ items: [] })))
     render(<WatchlistView />)
     expect(await screen.findByText('正在加载跟踪记录…')).toBeInTheDocument()
     expect(screen.queryByText(/暂无跟踪记录/)).not.toBeInTheDocument()
     fail(new Error('network error'))
     expect(await screen.findByRole('alert')).toHaveTextContent('无法读取关注列表')
     expect(screen.queryByText(/暂无跟踪记录/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+  it('retries an unreadable workspace and then reads the list', async () => {
+    const fetcher = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(response(workspace)).mockResolvedValueOnce(response({ items: [] }))
+    vi.stubGlobal('fetch', fetcher)
+    render(<WatchlistView />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法读取工作区状态')
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3))
   })
   it('shows evidence and requires a reason before completing a review', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(response(workspace)).mockResolvedValueOnce(response(detail))

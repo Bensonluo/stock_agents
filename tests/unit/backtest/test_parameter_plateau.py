@@ -76,6 +76,7 @@ class TestAggregate:
 
         assert [w["plateau_share"] for w in windows] == [0.0, 1.0]
         assert aggregate["plateau_mean"] == 0.5
+        assert aggregate["plateau_band"] == 0.2
 
     def test_a_single_configuration_reads_no_mean(self) -> None:
         windows = [self._window(_results({(1, 10): 1.0}), {"a": 1, "b": 10})]

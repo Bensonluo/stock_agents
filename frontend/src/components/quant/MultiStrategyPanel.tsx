@@ -5,6 +5,7 @@ import { BarChart3, Loader2, Play } from 'lucide-react'
 import { SavePlan } from '@/components/plans/SavePlan'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ElapsedNote } from '@/components/ui/elapsed-note'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { allocationMethodZh } from '@/lib/allocation-method-zh'
 import { sleeveNamer } from '@/lib/sleeve-names'
@@ -75,7 +76,9 @@ import {
 } from '@/lib/selection-buffer'
 import { ResearchLinks } from './ResearchLinks'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
+import { RunPreview } from './RunPreview'
 import { UniverseSelect } from './UniverseSelect'
+import { universeMarket } from './universe-options'
 import {
   CorrelationMatrixTable,
   DrawdownChart,
@@ -83,6 +86,9 @@ import {
   SleeveWeightsChart,
 } from './QuantCharts'
 import { fmtNum, fmtPct, parseSymbols } from './format'
+import { ScrollRegion } from '@/components/ui/scroll-region'
+import { ChosenDescriptions } from './ChosenDescriptions'
+import { groupDigits, marketCashUnitZh } from '@/lib/format'
 
 // The backtest form's number fields as text, as the form holds them.
 interface NumberFields {
@@ -244,12 +250,11 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
             组合回测
           </CardTitle>
           <CardDescription>
-            在一个股票池上把几个策略组合起来跑:收盘出信号、下一根开盘成交,计入整手、T+1 与涨跌停限制和冲击成本,并拆出每个策略的贡献。
+            在一个股票池上把几个策略组合起来跑：收盘出信号、下一根开盘成交，计入整手、T+1 与涨跌停限制和冲击成本，并拆出每个策略的贡献。
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleRun} className="space-y-4">
-            <label><input type="checkbox" checked={exportInputs} onChange={(event) => setExportInputs(event.target.checked)} />保存本次输入，供方案复算</label>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <UniverseSelect
                 id="ms-universe"
@@ -316,7 +321,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 </select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-cash">初始资金</Label>
+                <Label htmlFor="ms-cash">初始资金（{marketCashUnitZh(universeMarket(catalog, universe) ?? '')}）</Label>
                 <Input
                   id="ms-cash"
                   type="number"
@@ -325,6 +330,9 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={initialCash}
                   onChange={(e) => setInitialCash(e.target.value)}
                 />
+                {groupDigits(initialCash) && (
+                  <p className="text-xs text-muted-foreground">即 {groupDigits(initialCash)}</p>
+                )}
               </div>
             </div>
 
@@ -353,12 +361,15 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={impactCoeff}
                   onChange={(e) => setImpactCoeff(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">
+                  0 到 5，越大成交价越不利；0 即不计冲击成本。
+                </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="ms-deadband">换手死区 (0.01 = 1%)</Label>
+                <Label htmlFor="ms-deadband">换手死区</Label>
                 <Input
                   id="ms-deadband"
                   type="number"
@@ -368,6 +379,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={turnoverDeadband}
                   onChange={(e) => setTurnoverDeadband(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">填小数，0.01 即 1%。</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="ms-min-trade">最小交易金额</Label>
@@ -379,9 +391,10 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={minTrade}
                   onChange={(e) => setMinTrade(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">按资金同一种货币计，0 即不设；低于它的订单不下，平仓除外。</p>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-cash-buffer">现金缓冲 (0.01 = 1%)</Label>
+                <Label htmlFor="ms-cash-buffer">现金缓冲</Label>
                 <Input
                   id="ms-cash-buffer"
                   type="number"
@@ -391,11 +404,12 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   value={cashBuffer}
                   onChange={(e) => setCashBuffer(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">填小数，0.01 即 1%。</p>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="ms-selection-buffer">选股缓冲 (0.1 = 10%)</Label>
+              <Label htmlFor="ms-selection-buffer">选股缓冲</Label>
               <Input
                 id="ms-selection-buffer"
                 type="number"
@@ -405,6 +419,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 value={selectionBuffer}
                 onChange={(e) => setSelectionBuffer(e.target.value)}
               />
+              <p className="text-xs text-muted-foreground">填小数，0.1 即 10%。</p>
             </div>
 
             <FitTargetCheckbox
@@ -425,7 +440,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 同时对比其他调仓频率
               </label>
               <p className="text-xs text-muted-foreground">
-                按另外三个调仓频率各跑一次同一组合,把各自的夏普比率并排给出。耗时更长,每日调仓最慢。
+                按另外三个调仓频率各跑一次同一组合，把各自的夏普比率并排给出。耗时更长，每日调仓最慢。
               </p>
             </div>
 
@@ -466,6 +481,13 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   )
                 })}
               </div>
+              {/* The description each button states on hover is written here too, for a phone. */}
+              <ChosenDescriptions
+                label="已选策略的说明"
+                items={catalog.strategies
+                  .filter((s) => selectedStrategies.includes(s.id))
+                  .map((s) => ({ key: s.id, name: s.name_zh ?? s.name, description: s.description_zh ?? s.description }))}
+              />
             </div>
 
             {error && (
@@ -474,13 +496,25 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
             )}
 
-            <Button type="submit" disabled={loading}>
-              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
-              开始组合回测
-            </Button>
-          </form>
+            {/* An option of the run sits by the button that starts it, not above the form. */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button type="submit" disabled={loading}>
+                {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+                开始组合回测
+              </Button>
+              <label htmlFor="ms-export-inputs" className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                <input id="ms-export-inputs" type="checkbox" checked={exportInputs} onChange={(event) => setExportInputs(event.target.checked)} />
+                保存本次输入，供方案复算
+              </label>
+            </div>
+                    <ElapsedNote active={loading} />
+        </form>
         </CardContent>
       </Card>
+
+      <RunPreview show={!result && !loading && !error}>
+        组合净值与基准、收益和风险的指标卡、最深回撤区间与各策略在下跌中的贡献、各策略的资金占比，以及期末持仓。
+      </RunPreview>
 
       {result && (
         <>
@@ -631,16 +665,16 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                   <CardTitle className="text-base">各策略的贡献</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="overflow-x-auto rounded-lg border border-border">
+                  <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/50">
                         <tr>
-                          <th className="px-3 py-2 text-left font-medium">策略</th>
-                          <th className="px-2.5 py-2 text-right font-medium">平均权重</th>
-                          <th className="px-2.5 py-2 text-right font-medium">年化收益</th>
-                          <th className="px-2.5 py-2 text-right font-medium">年化波动</th>
-                          <th className="px-2.5 py-2 text-right font-medium">夏普比率</th>
-                          <th className="px-2.5 py-2 text-right font-medium">贡献</th>
+                          <th scope="col" className="px-3 py-2 text-left font-medium">策略</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">平均权重</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">年化收益</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">年化波动</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">夏普比率</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">贡献</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -658,7 +692,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </ScrollRegion>
                   <SleeveSignalNote sleeves={result.sleeve_attribution.sleeves} nameOf={nameOf} />
                   <CorrelationMatrixTable
                     matrix={result.sleeve_attribution.correlation_matrix}
@@ -733,7 +767,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                     </span>
                   </div>
                   <div>
-                    代码版本: <span className="text-foreground">{String(result.manifest.code_commit || '—')}</span>
+                    代码版本： <span className="text-foreground">{String(result.manifest.code_commit || '—')}</span>
                   </div>
                 </div>
               </CardContent>

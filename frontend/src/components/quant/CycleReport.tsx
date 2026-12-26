@@ -16,14 +16,15 @@ import { paperLotFitLine, paperMinimumTradeLine, readPaperLotFit } from '@/lib/l
 import { cycleSummaryLine, describeCycleReason, describeCycleStatus } from './automation-format'
 import { cycleDataLines } from './cycle-data'
 import { fmtMoney, fmtPct } from './format'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 export function describeCorporateAction(action: AppliedCorporateActionSummary): string {
   if (action.action_type === 'split') {
     const shareSign = action.share_delta >= 0 ? '+' : ''
     const cil = action.cash_delta > 0 ? `, +${fmtMoney(action.cash_delta)} 零股现金` : ''
-    return `公司行为:${action.symbol} 拆股 ${action.value} 倍(${shareSign}${action.share_delta} 股${cil})`
+    return `公司行为：${action.symbol} 拆股 ${action.value} 倍(${shareSign}${action.share_delta} 股${cil})`
   }
-  return `公司行为:${action.symbol} 每股分红 ${action.value.toFixed(4)}(+${fmtMoney(action.cash_delta)} 现金)`
+  return `公司行为：${action.symbol} 每股分红 ${action.value.toFixed(4)}(+${fmtMoney(action.cash_delta)} 现金)`
 }
 
 // A report with many accounts is cut rather than scrolled through; the summary line
@@ -52,7 +53,7 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   if (reason !== '') notes.push(reason)
   if (report.as_of !== null) notes.push(`截至 ${report.as_of}`)
   if (report.fills > 0 || report.rejected > 0) {
-    notes.push(`成交 ${report.fills} 笔,${report.rejected} 笔被交易前风控拦下`)
+    notes.push(`成交 ${report.fills} 笔，${report.rejected} 笔被交易前风控拦下`)
   }
   // The fit ran before the lot reading was taken, so its line comes first.
   const capitalFit = paperCapitalFitLine(readPaperCapitalFit(report.capital_fit))
@@ -70,7 +71,7 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
   const heldBackListed = paperBlockedOrdersListedLine(heldBack)
   if (heldBackListed !== '') notes.push(heldBackListed)
   if (report.rebalance_trigger === 'mandate_saved') {
-    notes.push('为对齐刚保存的委托而建仓,不在委托的调仓计划内。')
+    notes.push('为对齐刚保存的委托而建仓，不在委托的调仓计划内。')
   }
   if (report.nav !== null) {
     notes.push(`权益 ${fmtMoney(report.nav.equity)} · 回撤 ${fmtPct(report.nav.drawdown)}`)
@@ -80,15 +81,15 @@ function reportNotes(report: PaperCycleAccountReport): string[] {
     notes.push(`风险降至目标的 ${fmtPct(scale, 0)}`)
   }
   if (report.stale_symbols.length > 0) {
-    notes.push(`按较早收盘价估值:${report.stale_symbols.join(', ')}`)
+    notes.push(`按较早收盘价估值：${report.stale_symbols.join(', ')}`)
   }
   if (report.missing_symbols.length > 0) {
     notes.push(
-      `没有收盘价,沿用上次存下的价格:${report.missing_symbols.join(', ')}`
+      `没有收盘价，沿用上次存下的价格：${report.missing_symbols.join(', ')}`
     )
   }
   if (report.blocked_symbols.length > 0) {
-    notes.push(`没有成交价,本次未交易:${report.blocked_symbols.join(', ')}`)
+    notes.push(`没有成交价，本次未交易：${report.blocked_symbols.join(', ')}`)
   }
   for (const action of report.corporate_actions ?? []) {
     notes.push(describeCorporateAction(action))
@@ -129,13 +130,13 @@ export function CycleReport({
         <div className="font-mono text-destructive break-words">{result.error}</div>
       )}
       {rows.length > 0 && (
-        <div className="overflow-x-auto">
+        <ScrollRegion className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-muted/50">
               <tr>
-                <th className="px-3 py-2 text-left font-medium">账户</th>
-                <th className="px-2.5 py-2 text-left font-medium">状态</th>
-                <th className="px-2.5 py-2 text-left font-medium">明细</th>
+                <th scope="col" className="px-3 py-2 text-left font-medium">账户</th>
+                <th scope="col" className="px-2.5 py-2 text-left font-medium">状态</th>
+                <th scope="col" className="px-2.5 py-2 text-left font-medium">明细</th>
               </tr>
             </thead>
             <tbody>
@@ -165,7 +166,7 @@ export function CycleReport({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
       {hidden > 0 && (
         <div className="text-muted-foreground">

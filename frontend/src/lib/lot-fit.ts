@@ -297,7 +297,7 @@ export function minimumTradeLines(summary: LotFitSummary): string[] {
 export function paperLotFitLines(fit: PaperLotFit | null): string[] {
   if (fit === null) return []
   if (fit.target_names === 0) {
-    return ['目标全为现金', '没有股票带目标权重,所以什么都没买。']
+    return ['目标全为现金', '没有股票带目标权重，所以什么都没买。']
   }
   if (!paperLotsHeldNamesBack(fit)) return []
   const lines = [
@@ -318,10 +318,10 @@ export function paperLotFitLines(fit: PaperLotFit | null): string[] {
 export function paperLotFitLine(fit: PaperLotFit | null): string {
   if (fit === null) return ''
   if (fit.target_names === 0) {
-    return '没有股票带目标权重,所以这次调仓什么都没买。'
+    return '没有股票带目标权重，所以这次调仓什么都没买。'
   }
   if (!paperLotsHeldNamesBack(fit)) return ''
-  return `整手取舍让 ${fit.target_names} 个目标股票里的 ${fit.below_lot_names} 个没有进入持仓;${percent(fit.below_lot_weight)} 的资金留在了现金里。`
+  return `整手取舍让 ${fit.target_names} 个目标股票里的 ${fit.below_lot_names} 个没有进入持仓；${percent(fit.below_lot_weight)} 的资金留在了现金里。`
 }
 
 /**
@@ -342,7 +342,7 @@ export function paperMinimumTradeLines(fit: PaperLotFit | null): string[] {
 export function paperMinimumTradeLine(fit: PaperLotFit | null): string {
   const minimum = statedMinimum(fit)
   if (minimum === null || fit === null) return ''
-  return `最小交易金额 ${plain(minimum.min_trade_notional)} 让 ${fit.target_names} 个目标股票里的 ${minimum.below_min_names} 个在未持有时没有开仓;${percent(minimum.below_min_weight)} 的资金留在了现金里。`
+  return `最小交易金额 ${plain(minimum.min_trade_notional)} 让 ${fit.target_names} 个目标股票里的 ${minimum.below_min_names} 个在未持有时没有开仓；${percent(minimum.below_min_weight)} 的资金留在了现金里。`
 }
 
 /** What a paper rebalance's reading states about the minimum trade amount, once it states enough to be shown. */
@@ -373,15 +373,15 @@ export function cashTargetLines(summary: LotFitSummary): string[] {
   const warmup = summary.warmup_rebalances ?? 0
   const warming =
     warmup >= idle
-      ? '每次都是所有策略还在预热:策略要等历史长度够用才会给出目标。'
+      ? '每次都是所有策略还在预热：策略要等历史长度够用才会给出目标。'
       : warmup > 0
-        ? `其中 ${warmup} 次是所有策略还在预热:策略要等历史长度够用才会给出目标。`
+        ? `其中 ${warmup} 次是所有策略还在预热：策略要等历史长度够用才会给出目标。`
         : ''
   return [
     `目标全为现金的调仓 · ${idle} / ${summary.rebalances} 次`,
     first === null
-      ? '没有哪次调仓有股票带目标权重,所以什么都没买。'
-      : `这几次调仓没有股票带目标权重,所以什么都没买。${warming}第一次带持仓目标的调仓在 ${first} 执行。`,
+      ? '没有哪次调仓有股票带目标权重，所以什么都没买。'
+      : `这几次调仓没有股票带目标权重，所以什么都没买。${warming}第一次带持仓目标的调仓在 ${first} 执行。`,
   ]
 }
 
@@ -426,16 +426,16 @@ function minimumTitle(minimum: number, names: number, below: number): string {
 
 /** The target weight that stayed in cash, and the share of equity it makes. */
 function heldWeightLine(weight: number, scope: string): string {
-  return `它们的目标权重占资金 ${percent(weight)}${scope},留在了现金里:不足一手的目标不买入。`
+  return `它们的目标权重占资金 ${percent(weight)}${scope}，留在了现金里：不足一手的目标不买入。`
 }
 
 /** The target weight the minimum trade amount kept out, where it stayed in cash, and why. */
 function belowMinimumLine(weight: number, scope: string): string {
-  return `它们的目标权重占资金 ${percent(weight)}${scope},在该股票未持有时留在现金里:低于最小交易金额的仓位不开仓。`
+  return `它们的目标权重占资金 ${percent(weight)}${scope}，在该股票未持有时留在现金里：低于最小交易金额的仓位不开仓。`
 }
 
 /** The equity at which lots would have kept a small share of the target weight out. */
 function capitalLine(capital: number, share: number, scope: string[]): string {
-  const tail = scope.length === 0 ? '' : `(${scope.join(';')})`
-  return `资金大约 ${whole(capital)} 时,整手取舍只会让不到 ${Math.round((1 - share) * 100)}% 的目标权重落空${tail}。`
+  const tail = scope.length === 0 ? '' : `(${scope.join('；')})`
+  return `资金大约 ${whole(capital)} 时，整手取舍只会让不到 ${Math.round((1 - share) * 100)}% 的目标权重落空${tail}。`
 }

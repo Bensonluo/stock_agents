@@ -76,6 +76,7 @@ def run_backtest(
     benchmark_data: pd.DataFrame | None = None,
     null_iterations: int = 0,
     null_seed: int = 42,
+    history: pd.DataFrame | None = None,
     **params: Any,
 ) -> BacktestResult:
     """Run one deterministic backtest over OHLCV data.
@@ -92,7 +93,11 @@ def run_backtest(
             off because every combo would pay the Monte Carlo cost).
         null_seed: Seed for the null draws; fixed default keeps the benchmark
             reproducible.
-        **params: Strategy parameters; unknown names are rejected.
+        history: Bars before ``data`` that only warm the indicators up, so a window cut out of a
+        longer frame still reads an average that reaches back past its first bar. They are
+        never traded; a position the signal holds on the last of them is carried into the
+        first bar of ``data``.
+    **params: Strategy parameters; unknown names are rejected.
     """
     if strategy not in STRATEGIES:
         raise ValueError(f"Unknown strategy: {strategy}")
@@ -105,9 +110,17 @@ def run_backtest(
     cost_model = cost_model or CostModel()
     data = _sanitize(data)
     merged = {**DEFAULT_PARAMS[strategy], **params}
-    target = _target_position(data, strategy, merged)
+    carried_in = 0.0
+    if history is not None and not history.empty:
+        frame = _sanitize(pd.concat([history, data]))
+        signal = _target_position(frame, strategy, merged)
+        target = signal.reindex(data.index)
+        last_held = signal.reindex(history.index).dropna().iloc[-1] if len(history.index) else None
+        carried_in = float(last_held) if last_held is not None and pd.notna(last_held) else 0.0
+    else:
+        target = _target_position(data, strategy, merged)
 
-    equity, trades, total_cost = _simulate(data, target, cost_model, initial_cash)
+    equity, trades, total_cost = _simulate(data, target, cost_model, initial_cash, carried_in)
     benchmark_equity = None
     if benchmark_data is not None and not benchmark_data.empty:
         benchmark_equity, _, _ = _simulate(
@@ -322,11 +335,15 @@ def _simulate(
     target: pd.Series,
     cost_model: CostModel,
     initial_cash: float,
+    carried_in: float = 0.0,
 ) -> tuple[pd.Series, list[dict[str, Any]], float]:
     opens = data["Open"]
     closes = data["Close"]
-    # Position held DURING bar t comes from the signal of bar t-1.
+    # Position held DURING bar t comes from the signal of bar t-1; the first bar's is the one
+    # the signal held on the last bar before the frame, when a history warmed the indicators.
     held = target.shift(1).fillna(0.0).tolist()
+    if held:
+        held[0] = carried_in
 
     cash = float(initial_cash)
     shares = 0.0

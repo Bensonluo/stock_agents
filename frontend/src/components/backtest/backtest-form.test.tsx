@@ -32,9 +32,40 @@ vi.mock('@/lib/utils', async (importOriginal) => {
 
 import { BacktestForm } from './BacktestForm'
 
+describe('BacktestForm opening state', () => {
+  it('opens with no stock picked and a range ending today', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 26))
+    try {
+      render(<BacktestForm />)
+      expect(await screen.findByLabelText('股票代码')).toHaveValue('')
+      const end = within(screen.getByRole('group', { name: '结束日期' }))
+      expect(end.getByLabelText('年')).toHaveValue('2026')
+      expect(end.getByLabelText('月')).toHaveValue('12')
+      expect(end.getByLabelText('日')).toHaveValue('26')
+      const start = within(screen.getByRole('group', { name: '开始日期' }))
+      expect(start.getByLabelText('年')).toHaveValue('2025')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('BacktestForm field hints', () => {
+  it('states the unit and the range under each period field', async () => {
+    render(<BacktestForm />)
+
+    const short = await screen.findByLabelText('短周期')
+    const long = screen.getByLabelText('长周期')
+    expect(document.getElementById(short.getAttribute('aria-describedby') ?? '')).toHaveTextContent('K 线平均（5–100）')
+    expect(document.getElementById(long.getAttribute('aria-describedby') ?? '')).toHaveTextContent('K 线平均（10–200）')
+  })
+})
+
 describe('BacktestForm input validation (iterations 136-137)', () => {
   it('blocks submit when initial cash is cleared — field-named error, no API call', async () => {
     render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
 
     const cash = await screen.findByLabelText(/初始资金/)
     fireEvent.change(cash, { target: { value: '' } })
@@ -55,24 +86,32 @@ describe('BacktestForm input validation (iterations 136-137)', () => {
     expect(runBacktest).not.toHaveBeenCalled()
   })
 
-  it('blocks submit when a date is cleared — named error, no API call', async () => {
+  it('reads each date as year, month and day lists that always hold a whole date', async () => {
     render(<BacktestForm />)
 
-    const start = await screen.findByLabelText(/开始日期/)
-    fireEvent.change(start, { target: { value: '' } })
-    fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
-
-    expect(await screen.findByText(/开始日期 无效/)).toBeInTheDocument()
-    expect(runBacktest).not.toHaveBeenCalled()
+    const start = within(await screen.findByRole('group', { name: '开始日期' }))
+    for (const select of [start.getByLabelText('年'), start.getByLabelText('月'), start.getByLabelText('日')]) {
+      expect(select).toHaveProperty('value', expect.stringMatching(/^\d+$/))
+      expect(within(select).queryByRole('option', { name: '—' })).not.toBeInTheDocument()
+    }
+    // The end date is as necessary as the start, and a historical range offers no year ahead.
+    const end = within(screen.getByRole('group', { name: '结束日期' }))
+    for (const select of [end.getByLabelText('年'), end.getByLabelText('月'), end.getByLabelText('日')]) {
+      expect(within(select).queryByRole('option', { name: '—' })).not.toBeInTheDocument()
+    }
+    expect(within(end.getByLabelText('年')).queryByRole('option', { name: `${new Date().getFullYear() + 1} 年` })).not.toBeInTheDocument()
   })
 
   it('blocks submit when the range is reversed — cross-field error, no API call', async () => {
     render(<BacktestForm />)
 
-    // Defaults are start 2023-01-01 / end 2024-01-01; moving start past end
+    // The form opens on a range ending today; moving the end before the start
     // mirrors the backend's end <= start rejection before the wire.
-    const start = await screen.findByLabelText(/开始日期/)
-    fireEvent.change(start, { target: { value: '2024-06-15' } })
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    const end = within(await screen.findByRole('group', { name: '结束日期' }))
+    fireEvent.change(end.getByLabelText('年'), { target: { value: '2020' } })
+    fireEvent.change(end.getByLabelText('月'), { target: { value: '01' } })
+    fireEvent.change(end.getByLabelText('日'), { target: { value: '01' } })
     fireEvent.click(screen.getByRole('button', { name: /开始回测/ }))
 
     expect(await screen.findByText(/日期区间无效——结束日期必须晚于开始日期/)).toBeInTheDocument()
@@ -81,6 +120,7 @@ describe('BacktestForm input validation (iterations 136-137)', () => {
 
   it('blocks submit when sma_short >= sma_long — strategy constraint, no API call', async () => {
     render(<BacktestForm />)
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
 
     // Default strategy is sma_crossover (short 20 / long 50); flipping the
     // short period past the long one mirrors the backend's sma_short >=
@@ -94,6 +134,26 @@ describe('BacktestForm input validation (iterations 136-137)', () => {
   })
 })
 
+
+describe('BacktestForm range presets', () => {
+  it('fills both dates with a span ending today', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 26))
+    try {
+      render(<BacktestForm />)
+      fireEvent.click(await screen.findByRole('button', { name: '近 3 年' }))
+      const start = within(screen.getByRole('group', { name: '开始日期' }))
+      const end = within(screen.getByRole('group', { name: '结束日期' }))
+      expect(start.getByLabelText('年')).toHaveValue('2023')
+      expect(start.getByLabelText('月')).toHaveValue('12')
+      expect(start.getByLabelText('日')).toHaveValue('26')
+      expect(end.getByLabelText('年')).toHaveValue('2026')
+      expect(end.getByLabelText('日')).toHaveValue('26')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('BacktestForm result', () => {
   const result = {
@@ -321,9 +381,9 @@ describe('BacktestForm result', () => {
     expect(section.textContent).toContain('上行捕获—')
     expect(runBacktest.mock.lastCall?.[0].benchmark_symbol).toBe('^GSPC')
     // A benchmark path this short has no whole window of beta to read.
-    expect(screen.getByText('与基准共享的 bar 不足 126 根,不画滚动 beta')).toBeInTheDocument()
-    expect(screen.getByText('曲线不足 126 根 bar,不画滚动夏普比率').tagName).toBe('P')
-    expect(screen.getByText('曲线不足 126 根 bar,不画滚动波动率').tagName).toBe('P')
+    expect(screen.getByText('与基准共享的 bar 不足 126 根，不画滚动 beta')).toBeInTheDocument()
+    expect(screen.getByText('曲线不足 126 根 bar，不画滚动夏普比率').tagName).toBe('P')
+    expect(screen.getByText('曲线不足 126 根 bar，不画滚动波动率').tagName).toBe('P')
   })
 
   it('draws the rolling Sharpe and the rolling volatility of a long run beside its benchmark', async () => {
@@ -416,6 +476,15 @@ describe('BacktestForm result', () => {
     expect(screen.queryByText(/滚动 beta/)).toBeNull()
   })
 
+  it('signs the money of an A-share run in its own unit, not in dollars', async () => {
+    runBacktest.mockResolvedValue({ ...result, symbol: '600519' })
+    render(<BacktestForm defaultSymbol="600519" />)
+    fireEvent.click(await screen.findByRole('button', { name: /开始回测/ }))
+
+    expect(await screen.findByText('¥10,000')).toBeInTheDocument()
+    expect(screen.queryByText('$10,000')).not.toBeInTheDocument()
+  })
+
   it('says so when the named benchmark has no data', async () => {
     runBacktest.mockResolvedValue({ ...result, benchmark: { symbol: 'SPY', unavailable: true } })
     render(<BacktestForm />)
@@ -471,5 +540,7 @@ describe('BacktestForm opened from a link', () => {
   it('starts on the stock the link named', () => {
     render(<BacktestForm defaultSymbol="600000" />)
     expect(screen.getByLabelText('股票代码')).toHaveValue('600000')
+    // The money is counted in the stock's own unit, so the label follows the code.
+    expect(screen.getByLabelText('初始资金（人民币）')).toBeInTheDocument()
   })
 })

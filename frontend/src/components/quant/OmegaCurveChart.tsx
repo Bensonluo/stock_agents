@@ -53,7 +53,7 @@ export function OmegaCurveChart({
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         <span className="text-xs text-muted-foreground">
-          横轴为年化门槛,纵轴为该门槛下的 Omega;虚线为 1,曲线在它上方表示越过该门槛的收益大于低于它的部分
+          横轴为年化门槛，纵轴为该门槛下的 Omega；虚线为 1，曲线在它上方表示越过该门槛的收益大于低于它的部分
           {benchmark ? ';橙色虚线为基准' : ''}
         </span>
       </div>

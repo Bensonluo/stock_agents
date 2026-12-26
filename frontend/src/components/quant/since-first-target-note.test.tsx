@@ -24,7 +24,7 @@ describe('SinceFirstTargetNote', () => {
 
     const note = screen.getByRole('note', { name: '从首个目标日起' })
     expect(note).toHaveTextContent('从首个目标日起 · 2025-07-01')
-    expect(note).toHaveTextContent('它之前有 130 根 bar 的预热,全部为现金。')
+    expect(note).toHaveTextContent('它之前有 130 根 bar 的预热，全部为现金。')
     expect(note).toHaveTextContent('收益 12.00% · 夏普比率 1.20 · 最大回撤 11.00%')
   })
 

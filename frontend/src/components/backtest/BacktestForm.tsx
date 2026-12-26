@@ -2,8 +2,12 @@
 
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
+import { ElapsedNote } from '@/components/ui/elapsed-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { DatePicker } from '@/components/ui/date-picker'
+import { DateRangePresets } from './DateRangePresets'
+import { recentRange } from '@/lib/date-range'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Select,
@@ -14,8 +18,9 @@ import {
 } from '@/components/ui/select'
 import { Loader2, Play } from 'lucide-react'
 import { backtestStrategyLabel } from '@/lib/strategy-label'
+import { backtestErrorZh } from '@/lib/api-error'
 import { API, type BacktestRequest, type BacktestResponse, type StrategiesResponse } from '@/lib/utils'
-import { formatSignedPercent } from '@/lib/format'
+import { cashUnitZh, formatSignedPercent, moneySymbol } from '@/lib/format'
 import {
   requireDateField,
   requireDateOrder,
@@ -58,13 +63,16 @@ function rollingPoints(result: { equity: Array<{ date: string; value: number }>;
   }))
 }
 
-// `defaultSymbol` is the code a link named; a form opened on its own starts on the sample stock.
+// `defaultSymbol` is the code a link named; a form opened on its own starts with none picked, the
+// way the research form does, since the reader brings the stock.
 export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {}) {
   const [strategies, setStrategies] = useState<StrategiesResponse | null>(null)
-  const [symbol, setSymbol] = useState(defaultSymbol ?? 'AAPL')
+  const [symbol, setSymbol] = useState(defaultSymbol ?? '')
   const [strategy, setStrategy] = useState('sma_crossover')
-  const [startDate, setStartDate] = useState('2023-01-01')
-  const [endDate, setEndDate] = useState('2024-01-01')
+  // The form opens on the last year ending today, so a run on the defaults reads the latest bars.
+  const [range] = useState(() => recentRange(1))
+  const [startDate, setStartDate] = useState(range.start)
+  const [endDate, setEndDate] = useState(range.end)
   const [initialCash, setInitialCash] = useState('10000')
   const [benchmarkSymbol, setBenchmarkSymbol] = useState('')
   const [smaShort, setSmaShort] = useState('20')
@@ -131,7 +139,7 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
       const response = await API.runBacktest(request)
       setResult(response)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '回测失败')
+      setError(err instanceof Error ? backtestErrorZh(err.message) : '回测失败')
     } finally {
       setLoading(false)
     }
@@ -159,7 +167,7 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
                   value={symbol}
                   onChange={(e) => setSymbol(e.target.value.toUpperCase())}
                   disabled={loading}
-                  placeholder="AAPL"
+                  placeholder="如 AAPL、600519"
                 />
               </div>
 
@@ -179,30 +187,38 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
                 </Select>
               </div>
 
+              <div className="flex items-end md:col-span-2">
+                <DateRangePresets disabled={loading} onPick={(start, end) => { setStartDate(start); setEndDate(end) }} />
+              </div>
+
               <div className="space-y-2">
-                <Label htmlFor="start_date">开始日期</Label>
-                <Input
-                  id="start_date"
-                  type="date"
+                <Label>开始日期</Label>
+                <DatePicker
+                  aria-label="开始日期"
+                  required
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  onChange={setStartDate}
+                  yearsBefore={15}
+                  yearsAfter={0}
                   disabled={loading}
                 />
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="end_date">结束日期</Label>
-                <Input
-                  id="end_date"
-                  type="date"
+                <Label>结束日期</Label>
+                <DatePicker
+                  aria-label="结束日期"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
+                  onChange={setEndDate}
+                  required
+                  yearsBefore={15}
+                  yearsAfter={0}
                   disabled={loading}
                 />
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="initial_cash">初始资金（美元）</Label>
+                <Label htmlFor="initial_cash">初始资金（{cashUnitZh(symbol)}）</Label>
                 <Input
                   id="initial_cash"
                   type="number"
@@ -232,24 +248,28 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
                     <Input
                       id="sma_short"
                       type="number"
+                      aria-describedby="sma_short-hint"
                       value={smaShort}
                       onChange={(e) => setSmaShort(e.target.value)}
                       disabled={loading}
                       min="5"
                       max="100"
                     />
+<p id="sma_short-hint" className="text-xs text-muted-foreground">短均线用多少根 K 线平均（5–100）</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="sma_long">长周期</Label>
                     <Input
                       id="sma_long"
                       type="number"
+                      aria-describedby="sma_long-hint"
                       value={smaLong}
                       onChange={(e) => setSmaLong(e.target.value)}
                       disabled={loading}
                       min="10"
                       max="200"
                     />
+<p id="sma_long-hint" className="text-xs text-muted-foreground">长均线用多少根 K 线平均（10–200）</p>
                   </div>
                 </>
               )}
@@ -258,15 +278,18 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
                 <>
                   <div className="space-y-2">
                     <Label htmlFor="rsi_period">RSI 周期</Label>
-                    <Input id="rsi_period" type="number" value={rsiPeriod} onChange={(e) => setRsiPeriod(e.target.value)} disabled={loading} min="5" max="50" />
+                    <Input id="rsi_period" type="number" aria-describedby="rsi_period-hint" value={rsiPeriod} onChange={(e) => setRsiPeriod(e.target.value)} disabled={loading} min="5" max="50" />
+<p id="rsi_period-hint" className="text-xs text-muted-foreground">RSI 用多少根 K 线计算（5–50）</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="rsi_overbought">超买阈值</Label>
-                    <Input id="rsi_overbought" type="number" value={rsiOverbought} onChange={(e) => setRsiOverbought(e.target.value)} disabled={loading} min="50" max="100" />
+                    <Input id="rsi_overbought" type="number" aria-describedby="rsi_overbought-hint" value={rsiOverbought} onChange={(e) => setRsiOverbought(e.target.value)} disabled={loading} min="50" max="100" />
+<p id="rsi_overbought-hint" className="text-xs text-muted-foreground">RSI 高于此值视为超买（50–100）</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="rsi_oversold">超卖阈值</Label>
-                    <Input id="rsi_oversold" type="number" value={rsiOversold} onChange={(e) => setRsiOversold(e.target.value)} disabled={loading} min="0" max="50" />
+                    <Input id="rsi_oversold" type="number" aria-describedby="rsi_oversold-hint" value={rsiOversold} onChange={(e) => setRsiOversold(e.target.value)} disabled={loading} min="0" max="50" />
+<p id="rsi_oversold-hint" className="text-xs text-muted-foreground">RSI 低于此值视为超卖（0–50）</p>
                   </div>
                 </>
               )}
@@ -275,15 +298,18 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
                 <>
                   <div className="space-y-2">
                     <Label htmlFor="fast_period">快线 EMA</Label>
-                    <Input id="fast_period" type="number" value={fastPeriod} onChange={(e) => setFastPeriod(e.target.value)} disabled={loading} min="2" max="100" />
+                    <Input id="fast_period" type="number" aria-describedby="fast_period-hint" value={fastPeriod} onChange={(e) => setFastPeriod(e.target.value)} disabled={loading} min="2" max="100" />
+<p id="fast_period-hint" className="text-xs text-muted-foreground">快线用多少根 K 线平均（2–100）</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="slow_period">慢线 EMA</Label>
-                    <Input id="slow_period" type="number" value={slowPeriod} onChange={(e) => setSlowPeriod(e.target.value)} disabled={loading} min="3" max="200" />
+                    <Input id="slow_period" type="number" aria-describedby="slow_period-hint" value={slowPeriod} onChange={(e) => setSlowPeriod(e.target.value)} disabled={loading} min="3" max="200" />
+<p id="slow_period-hint" className="text-xs text-muted-foreground">慢线用多少根 K 线平均（3–200）</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="signal_period">信号线 EMA</Label>
-                    <Input id="signal_period" type="number" value={signalPeriod} onChange={(e) => setSignalPeriod(e.target.value)} disabled={loading} min="2" max="100" />
+                    <Input id="signal_period" type="number" aria-describedby="signal_period-hint" value={signalPeriod} onChange={(e) => setSignalPeriod(e.target.value)} disabled={loading} min="2" max="100" />
+<p id="signal_period-hint" className="text-xs text-muted-foreground">信号线用多少根 K 线平均（2–100）</p>
                   </div>
                 </>
               )}
@@ -318,7 +344,8 @@ export function BacktestForm({ defaultSymbol }: { defaultSymbol?: string } = {})
                 </>
               )}
             </Button>
-          </form>
+                    <ElapsedNote active={loading} />
+        </form>
         </CardContent>
       </Card>
 
@@ -333,6 +360,7 @@ interface BacktestResultProps {
 
 function BacktestResult({ result }: BacktestResultProps) {
   const isProfitable = result.total_return >= 0
+  const money = moneySymbol(result.symbol)
 
   return (
     <div className="space-y-4">
@@ -352,6 +380,7 @@ function BacktestResult({ result }: BacktestResultProps) {
             initialCash={result.initial_cash}
             benchmarkSymbol={benchmarkSymbolOf(result.benchmark)}
             benchmark={result.benchmark_equity}
+            symbol={result.symbol}
           />
 
           {result.benchmark_equity && (
@@ -374,18 +403,18 @@ function BacktestResult({ result }: BacktestResultProps) {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="p-4 bg-muted/50 rounded-lg">
               <div className="text-sm text-muted-foreground">初始资金</div>
-              <div className="text-xl font-bold">${result.initial_cash.toLocaleString()}</div>
+              <div className="text-xl font-bold">{money}{result.initial_cash.toLocaleString()}</div>
             </div>
             <div className="p-4 bg-muted/50 rounded-lg">
               <div className="text-sm text-muted-foreground">期末总值</div>
               <div className={`text-xl font-bold ${isProfitable ? 'text-green-500' : 'text-red-500'}`}>
-                ${result.final_value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {money}{result.final_value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
             </div>
             <div className="p-4 bg-muted/50 rounded-lg">
               <div className="text-sm text-muted-foreground">总收益</div>
               <div className={`text-xl font-bold ${isProfitable ? 'text-green-500' : 'text-red-500'}`}>
-                {isProfitable ? '+' : ''}${result.total_return.toFixed(2)}
+                {isProfitable ? '+' : ''}{money}{result.total_return.toFixed(2)}
               </div>
             </div>
             <div className="p-4 bg-muted/50 rounded-lg">
@@ -440,7 +469,7 @@ function BacktestResult({ result }: BacktestResultProps) {
 
           <BenchmarkSection benchmark={result.benchmark} />
 
-          <TradeStatsTable stats={result.trade_stats} />
+          <TradeStatsTable stats={result.trade_stats} symbol={result.symbol} />
 
           <TradeListTable trades={result.trades} />
 

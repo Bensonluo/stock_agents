@@ -130,7 +130,7 @@ describe('RunRulesNote', () => {
     expect(rulesNote().textContent).toContain('下单规则 · 4 项里启用了 4 项')
     expect(rulesNote().textContent).toContain('最小交易金额 500')
     expect(rulesNote().textContent).toContain('现金缓冲 1.00%(占资金)')
-    expect(rulesNote().textContent).toContain('资金适配:开启,单只股票至多占资金 25.00%')
+    expect(rulesNote().textContent).toContain('资金适配：开启，单只股票至多占资金 25.00%')
   })
 })
 
@@ -144,9 +144,9 @@ describe('panel wiring', () => {
     const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    const deadband = screen.getByLabelText('换手死区 (0.01 = 1%)')
+    const deadband = screen.getByLabelText('换手死区')
     const minTrade = screen.getByLabelText('最小交易金额')
-    const cashBuffer = screen.getByLabelText('现金缓冲 (0.01 = 1%)')
+    const cashBuffer = screen.getByLabelText('现金缓冲')
     const fitSwitch = shownFitSwitch()
     // A walk-forward that names no deadband gets the run it had, so the form starts at 0.
     expect(deadband).toHaveProperty('value', '0')
@@ -184,7 +184,7 @@ describe('panel wiring', () => {
   it('WalkForwardPanel states the bound the backend puts on the deadband', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    const deadband = screen.getByLabelText('换手死区 (0.01 = 1%)')
+    const deadband = screen.getByLabelText('换手死区')
     expect(deadband).toHaveProperty('min', '0')
     expect(deadband).toHaveProperty('max', '0.25')
     expect(deadband).toHaveProperty('step', '0.001')
@@ -195,13 +195,13 @@ describe('panel wiring', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
     const refused: Array<[string, string, RegExp]> = [
-      ['换手死区 (0.01 = 1%)', '', /换手死区需在 0 到 0\.25 之间。/],
-      ['换手死区 (0.01 = 1%)', '-0.01', /换手死区需在 0 到 0\.25 之间。/],
-      ['换手死区 (0.01 = 1%)', '0.3', /换手死区需在 0 到 0\.25 之间。/],
+      ['换手死区', '', /换手死区需在 0 到 0\.25 之间。/],
+      ['换手死区', '-0.01', /换手死区需在 0 到 0\.25 之间。/],
+      ['换手死区', '0.3', /换手死区需在 0 到 0\.25 之间。/],
       ['最小交易金额', '', /最小交易金额需不小于 0。/],
       ['最小交易金额', '-1', /最小交易金额需不小于 0。/],
-      ['现金缓冲 (0.01 = 1%)', '', /现金缓冲需不小于 0 且小于 1。/],
-      ['现金缓冲 (0.01 = 1%)', '1', /现金缓冲需不小于 0 且小于 1。/],
+      ['现金缓冲', '', /现金缓冲需不小于 0 且小于 1。/],
+      ['现金缓冲', '1', /现金缓冲需不小于 0 且小于 1。/],
     ]
     for (const [label, value, alert] of refused) {
       // The field's own bounds are taken off, so the form's check is what refuses it.
@@ -219,9 +219,9 @@ describe('panel wiring', () => {
     const run = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    const cash = screen.getByLabelText('初始资金')
+    const cash = screen.getByLabelText(/^初始资金/)
     const impact = screen.getByLabelText('冲击系数')
-    const cap = screen.getByLabelText('资金适配上限 (0.25 = 25%)')
+    const cap = screen.getByLabelText('资金适配上限')
     // The backend's own three: a run sent from the form as it opens gets the run it had.
     expect(cash).toHaveProperty('value', '1000000')
     expect(impact).toHaveProperty('value', '0.25')
@@ -251,12 +251,36 @@ describe('panel wiring', () => {
     )
   })
 
+  it('names the money the cash counts in by the market of the picked universe', () => {
+    const catalog: QuantCatalog = {
+      ...CATALOG,
+      universes: {
+        ...CATALOG.universes,
+        us_core_leaders: {
+          id: 'us_core_leaders',
+          name: 'US Core Leaders',
+          market: 'us',
+          description: 'US leaders.',
+          benchmark: '^GSPC',
+          symbols: ['AAPL', 'MSFT'],
+          sectors: { AAPL: 'Technology', MSFT: 'Technology' },
+        },
+      },
+    }
+    render(<WalkForwardPanel catalog={catalog} />)
+
+    // The first preset is the default pick, an A-share pool here.
+    expect(screen.getByLabelText('初始资金（人民币）')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('股票池'), { target: { value: 'us_core_leaders' } })
+    expect(screen.getByLabelText('初始资金（美元）')).toBeInTheDocument()
+  })
+
   it('WalkForwardPanel states the bounds the backend puts on the cash, the impact and the cap', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
-    const cash = screen.getByLabelText('初始资金')
+    const cash = screen.getByLabelText(/^初始资金/)
     const impact = screen.getByLabelText('冲击系数')
-    const cap = screen.getByLabelText('资金适配上限 (0.25 = 25%)')
+    const cap = screen.getByLabelText('资金适配上限')
     expect(cash).toHaveProperty('min', '10000')
     expect(cash).toHaveProperty('step', '10000')
     expect(impact).toHaveProperty('min', '0')
@@ -281,12 +305,13 @@ describe('panel wiring', () => {
       ['初始资金', '-1000', '1000000', cash],
       ['冲击系数', '', '0.25', impact],
       ['冲击系数', '5.1', '0.25', impact],
-      ['资金适配上限 (0.25 = 25%)', '', '0.25', cap],
-      ['资金适配上限 (0.25 = 25%)', '0', '0.25', cap],
-      ['资金适配上限 (0.25 = 25%)', '1.5', '0.25', cap],
+      ['资金适配上限', '', '0.25', cap],
+      ['资金适配上限', '0', '0.25', cap],
+      ['资金适配上限', '1.5', '0.25', cap],
     ]
     for (const [label, value, back, alert] of refused) {
-      const field = screen.getByLabelText(label)
+      // The cash label names the money it counts in; the rest are stated as they are.
+      const field = screen.getByLabelText(label === '初始资金' ? /^初始资金/ : label)
       // The field's own bounds are taken off, so the form's check is what refuses it.
       enterOutsideBounds(field, value)
       runWalkForward()
@@ -302,7 +327,7 @@ describe('panel wiring', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
     // With the fit off the cap is not in the run, so a cap the backend would refuse is
     // not a reason to hold the run back.
-    enterOutsideBounds(screen.getByLabelText('资金适配上限 (0.25 = 25%)'), '1.5')
+    enterOutsideBounds(screen.getByLabelText('资金适配上限'), '1.5')
 
     runWalkForward()
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1))
@@ -344,7 +369,7 @@ describe('panel wiring', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
     runWalkForward()
-    await screen.findByText('OOS Return')
+    await screen.findByText('样本外 收益')
 
     // "None applied" would be a claim about a run whose rules the response does not state.
     expect(screen.queryByRole('note', { name: '下单规则' })).toBeNull()

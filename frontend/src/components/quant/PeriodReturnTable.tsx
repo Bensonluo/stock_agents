@@ -3,10 +3,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { signedShade } from '@/lib/cell-shade'
 import { buildPeriodReturns, PERIOD_RETURN_MONTHS } from '@/lib/period-returns'
 import { fmtPct } from './format'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 function cellClass(value: number | null): string {
   if (value === null) return 'text-muted-foreground'
-  return value > 0 ? 'text-green-600' : value < 0 ? 'text-red-600' : ''
+  return value > 0 ? 'text-green-700' : value < 0 ? 'text-red-600' : ''
 }
 
 // A month or a year is shaded at full strength from these returns.
@@ -30,17 +31,17 @@ export function PeriodReturnTable({ points }: { points: { date: string; equity: 
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
+        <ScrollRegion className="overflow-x-auto">
           <table aria-label="区间收益" className="w-full text-xs">
             <thead>
               <tr>
-                <th className="px-2 py-1 text-left font-medium text-muted-foreground">Year</th>
+                <th scope="col" className="px-2 py-1 text-left font-medium text-muted-foreground">Year</th>
                 {PERIOD_RETURN_MONTHS.map((month) => (
-                  <th key={month} className={`${CELL} font-medium text-muted-foreground`}>
+                  <th scope="col" key={month} className={`${CELL} font-medium text-muted-foreground`}>
                     {month}
                   </th>
                 ))}
-                <th className={`${CELL} font-medium text-muted-foreground`}>Year</th>
+                <th scope="col" className={`${CELL} font-medium text-muted-foreground`}>Year</th>
               </tr>
             </thead>
             <tbody>
@@ -66,7 +67,7 @@ export function PeriodReturnTable({ points }: { points: { date: string; equity: 
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </CardContent>
       </Card>
   )

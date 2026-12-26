@@ -54,7 +54,7 @@ describe('DrawdownEpisodesTable', () => {
     )
 
     expect(
-      screen.getByText(/资金曲线跌了 8.12%,各策略加起来是 -10.00%/),
+      screen.getByText(/资金曲线跌了 8.12%，各策略加起来是 -10.00%/),
     ).toBeTruthy()
   })
 })

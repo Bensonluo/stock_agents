@@ -1,4 +1,5 @@
 import { buildRoundTrips, pairRoundTrips, roundTripLine, type RoundTrip } from '../../lib/trade-round-trips'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 function sharesText(trip: RoundTrip): string {
   if (trip.shares === null) return '—'
@@ -47,23 +48,23 @@ export function TradeListTable({ trades }: { trades: unknown }) {
   if (trips.length === 0) return null
   const roundTrips = pairRoundTrips(trades).length
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
       <table className="w-full text-xs" aria-label="成交回合">
         <caption className="px-3 py-2 text-left text-muted-foreground">
-          {roundTripLine(trips, roundTrips)} · 盈亏已扣除买卖两侧的成交费用 · 浮盈浮亏是持有期间最高价、最低价相对入场开盘价的涨跌幅,未扣费用
+          {roundTripLine(trips, roundTrips)} · 盈亏已扣除买卖两侧的成交费用 · 浮盈浮亏是持有期间最高价、最低价相对入场开盘价的涨跌幅，未扣费用
         </caption>
         <thead className="bg-muted/50">
           <tr>
-            <th className="px-3 py-2 text-left font-medium">入场日</th>
-            <th className="px-2.5 py-2 text-left font-medium">出场日</th>
-            <th className="px-2.5 py-2 text-right font-medium">入场价</th>
-            <th className="px-2.5 py-2 text-right font-medium">出场价</th>
-            <th className="px-2.5 py-2 text-right font-medium">股数</th>
-            <th className="px-2.5 py-2 text-right font-medium">盈亏</th>
-            <th className="px-2.5 py-2 text-right font-medium">收益率</th>
-            <th className="px-2.5 py-2 text-right font-medium">持有 bar 数</th>
-            <th className="px-2.5 py-2 text-right font-medium">最大浮盈</th>
-            <th className="px-2.5 py-2 text-right font-medium">最大浮亏</th>
+            <th scope="col" className="px-3 py-2 text-left font-medium">入场日</th>
+            <th scope="col" className="px-2.5 py-2 text-left font-medium">出场日</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-medium">入场价</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-medium">出场价</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-medium">股数</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-medium">盈亏</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-medium">收益率</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-medium">持有 bar 数</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-medium">最大浮盈</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-medium">最大浮亏</th>
           </tr>
         </thead>
         <tbody>
@@ -89,6 +90,6 @@ export function TradeListTable({ trades }: { trades: unknown }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   )
 }

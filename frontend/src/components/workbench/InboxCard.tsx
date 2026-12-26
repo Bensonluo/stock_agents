@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { InboxItem, recheckItem, snoozeItem } from '@/lib/workbench-api'
+import { marketZh } from '@/lib/key-vocabulary'
+import { SNOOZE_PRESETS, snoozeAt } from '@/lib/snooze-presets'
 
 const KIND_NAMES: Record<InboxItem['kind'], string> = {
   review: '复查',
@@ -47,8 +49,8 @@ export function InboxCard({ item, onChange, writable = true }: { item: InboxItem
   return <article aria-label={item.title} className="min-w-0 space-y-2.5 rounded-lg border border-slate-200 bg-white p-4 break-words shadow-sm transition-colors hover:border-slate-300">
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <Badge variant="outline" className={KIND_STYLES[item.kind]}>{KIND_NAMES[item.kind]}</Badge>
-      <span className="font-medium text-slate-600">{item.market} {item.symbol}</span>
-      {item.status !== 'open' && <span className="text-slate-400">{STATUS_NAMES[item.status]}</span>}
+      <span className="font-medium text-slate-600">{marketZh(item.market)} {item.symbol}</span>
+      {item.status !== 'open' && <span className="text-slate-500">{STATUS_NAMES[item.status]}</span>}
     </div>
     <h3 className="text-sm font-semibold leading-snug text-slate-900">
       {href ? <Link className="rounded-sm underline-offset-4 transition-colors hover:text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" href={href}>{item.title}</Link> : item.title}
@@ -61,6 +63,15 @@ export function InboxCard({ item, onChange, writable = true }: { item: InboxItem
       <div className="space-y-1">
         <Label htmlFor={`snooze-${item.id}`} className="text-xs text-muted-foreground">暂缓至</Label>
         <Input id={`snooze-${item.id}`} className="h-9 w-auto" type="datetime-local" value={until} onChange={event => setUntil(event.target.value)} />
+        <div role="group" aria-label="暂缓到" className="flex flex-wrap gap-1.5 pt-0.5">
+          {SNOOZE_PRESETS.map(([preset, name]) => <button
+            key={preset}
+            type="button"
+            disabled={busy}
+            onClick={() => { const at = snoozeAt(preset); if (at) setUntil(at) }}
+            className="rounded-md border border-slate-200 px-2 py-0.5 text-xs text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+          >{name}</button>)}
+        </div>
       </div>
       <Button type="button" size="sm" disabled={busy || !until} onClick={() => perform(() => snoozeItem(item.id, new Date(until).toISOString()))}>暂缓</Button>
     </div>}

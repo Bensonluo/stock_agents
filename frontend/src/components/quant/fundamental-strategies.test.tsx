@@ -384,7 +384,7 @@ describe('fundamental strategy defaults and UI wiring', () => {
     render(<WalkForwardPanel catalog={CATALOG} />)
 
     const compositeBtn = screen.getByRole('button', {
-      name: '多策略 + 基本面(CN PIT,风险平价)',
+      name: '多策略 + 基本面(CN PIT，风险平价)',
     })
     expect(compositeBtn).toHaveAttribute('aria-pressed', 'false')
 
@@ -524,6 +524,6 @@ describe('fundamental strategy defaults and UI wiring', () => {
 
     const note = await screen.findByRole('note', { name: '数据源退避' })
     expect(note.textContent).toContain('数据源退避 · 本次加载跳过 234 次 · 1 条仍暂停')
-    expect(note.textContent).toContain('yfinance-hist: 跳过 234 次 · 结束时仍暂停')
+    expect(note.textContent).toContain('Yahoo 历史行情：跳过 234 次 · 结束时仍暂停')
   })
 })

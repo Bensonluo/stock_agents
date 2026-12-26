@@ -152,7 +152,7 @@ export function PaperAutomationCard({
           每日自动运行
         </CardTitle>
         <CardDescription>
-          每日循环按最新收盘价为每个有委托的账户估值,并在委托的时间表上、或委托保存之后,按新算出的信号调仓。只有模拟成交,不会发出真实订单。
+          每日循环按最新收盘价为每个有委托的账户估值，并在委托的时间表上、或委托保存之后，按新算出的信号调仓。只有模拟成交，不会发出真实订单。
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -188,7 +188,7 @@ export function PaperAutomationCard({
             {status === null && statusError === null && <p>正在读取定时运行状态…</p>}
             {status !== null && <p>{schedulerLine(status.scheduler)}</p>}
             {statusError !== null && (
-              <p className="text-destructive">定时运行状态读取失败:{statusError}</p>
+              <p className="text-destructive">定时运行状态读取失败：{statusError}</p>
             )}
             {running && <p className="text-foreground">每日循环正在运行。</p>}
             {displayedReport === null && status !== null && (
@@ -196,7 +196,7 @@ export function PaperAutomationCard({
             )}
             {historyError !== null && (
               <p className="text-xs text-muted-foreground">
-                循环历史读取失败:{historyError}
+                循环历史读取失败：{historyError}
               </p>
             )}
           </div>
@@ -236,7 +236,7 @@ export function PaperAutomationCard({
             按最新收盘价估值
           </Button>
           {!hasPositions && (
-            <p className="text-xs text-muted-foreground">没有可估值的持仓,本账户目前空仓。</p>
+            <p className="text-xs text-muted-foreground">没有可估值的持仓，本账户目前空仓。</p>
           )}
           {liveMark !== null && (
             <div role="status" className="space-y-1 text-sm">
@@ -248,7 +248,7 @@ export function PaperAutomationCard({
                 <ul className="text-xs text-muted-foreground">
                   {liveMark.stale_symbols.map((symbol) => (
                     <li key={symbol}>
-                      按较早收盘价估值:{symbol}({liveMark.mark_dates[symbol] ?? '无日期'})
+                      按较早收盘价估值：{symbol}({liveMark.mark_dates[symbol] ?? '无日期'})
                     </li>
                   ))}
                 </ul>
@@ -277,7 +277,7 @@ export function PaperAutomationCard({
           </h3>
           <p className="text-sm text-muted-foreground">{mandateStatusLine(detail.mandate)}</p>
           <p className="text-sm text-muted-foreground">
-            保存委托后,下一次每日循环会让账户按它调仓;之后按委托的时间表运行。
+            保存委托后，下一次每日循环会让账户按它调仓；之后按委托的时间表运行。
           </p>
           <MandateEditor
             catalog={catalog}

@@ -14,6 +14,9 @@ import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
 import { useWorkspace, WorkspaceNotice } from './Workspace'
 import { RiskTagsEditor } from './RiskTagsEditor'
+import { marketZh } from '@/lib/key-vocabulary'
+import { pairsReading } from '@/lib/compact-reading'
+import { DatePicker } from '@/components/ui/date-picker'
 
 const percent = (v: string | null | undefined) => {
   if (v == null || !Number.isFinite(Number(v))) return '未提供'
@@ -115,7 +118,7 @@ export function TrackingDetail({ id }: { id: string }) {
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 p-5 pb-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-base font-semibold tracking-tight text-slate-900">{data.watch_item.symbol}</span>
-          <Badge variant="secondary">{data.watch_item.market}</Badge>
+          <Badge variant="secondary">{marketZh(data.watch_item.market)}</Badge>
           <Badge variant={data.watch_item.status === 'active' ? 'success' : 'outline'}>{researchZh(data.watch_item.status)}</Badge>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -205,8 +208,8 @@ export function TrackingDetail({ id }: { id: string }) {
           <Textarea id="review-reason" rows={3} value={reason} onChange={e => setReason(e.target.value)} />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="review-until" className="text-xs">稍后再看的日期</Label>
-          <Input id="review-until" type="date" className="h-9 w-auto" value={until} onChange={e => setUntil(e.target.value)} />
+          <Label className="text-xs">稍后再看的日期</Label>
+          <DatePicker aria-label="稍后再看的日期" className="h-9 w-auto" value={until} onChange={setUntil} />
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" onClick={() => resolve('maintain')}>维持</Button>
@@ -229,7 +232,7 @@ export function TrackingDetail({ id }: { id: string }) {
     {conflict != null && <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
       <p className="font-medium">版本冲突，请比较最新版本和您的输入后重试。</p>
       <p>您的基准值：{threshold}，原因：{reason}</p>
-      <pre className="max-h-64 overflow-auto rounded-md bg-white/70 p-2 text-xs">{JSON.stringify(conflict, null, 2)}</pre>
+      <p className="max-h-64 overflow-auto break-words">最新版本：{pairsReading(conflict)}</p>
     </div>}
   </>}{error && <Notice tone="error" role="alert">{error}</Notice>}</div>
 }

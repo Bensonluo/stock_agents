@@ -52,7 +52,7 @@ function sectorLine(membership: QuantMembershipMeta): string {
       : `没有可用的行业分类(${reason})。`
   }
   return (
-    `行业分类:${Math.round(membership.sector_coverage * 100)}% 的成分股有分类,` +
+    `行业分类：${Math.round(membership.sector_coverage * 100)}% 的成分股有分类，` +
     `共 ${membership.sector_count} 个行业。`
   )
 }

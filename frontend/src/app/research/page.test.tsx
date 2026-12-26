@@ -60,9 +60,9 @@ describe('HomePage analyze form guards (handleAnalyze)', () => {
   it('blocks submit when every symbol is cleared — named error, no API call', async () => {
     render(<HomePage />)
 
-    // Input defaults to 'AAPL'; clearing it empties the parsed symbol list.
+    // No stock is named until the reader names one; submitting empty is refused.
     const symbols = await screen.findByLabelText(/股票代码/)
-    fireEvent.change(symbols, { target: { value: '' } })
+    expect(symbols).toHaveValue('')
     fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
 
     expect(await screen.findByText('请输入至少一个股票代码')).toBeInTheDocument()
@@ -72,13 +72,19 @@ describe('HomePage analyze form guards (handleAnalyze)', () => {
   it('blocks submit when the query is cleared — named error, no API call (iteration 138)', async () => {
     render(<HomePage />)
 
-    // Symbols keep their default; only the query textarea is emptied.
-    const query = await screen.findByLabelText(/研究问题/)
+    // A stock is typed so that the question is the only empty field.
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    const query = screen.getByLabelText(/研究问题/)
     fireEvent.change(query, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
 
     expect(await screen.findByText('请输入研究问题')).toBeInTheDocument()
     expect(reactAnalyze).not.toHaveBeenCalled()
+
+    // The refused field is marked, reads the message, and holds focus.
+    expect(query).toHaveAttribute('aria-invalid', 'true')
+    expect(query).toHaveAccessibleDescription('请输入研究问题')
+    expect(query).toHaveFocus()
   })
 
   it('blocks submit above the symbol-count cap — named error, no API call (iteration 174)', async () => {
@@ -97,12 +103,24 @@ describe('HomePage analyze form guards (handleAnalyze)', () => {
     expect(reactAnalyze).not.toHaveBeenCalled()
   })
 
+  it('reads codes typed with a full-width comma or a dun comma as separate codes', async () => {
+    reactAnalyze.mockResolvedValue({ thread_id: 'react-test-2' })
+    render(<HomePage />)
+
+    const symbols = await screen.findByLabelText(/股票代码/)
+    fireEvent.change(symbols, { target: { value: 'AAPL，600519、MSFT' } })
+    fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
+
+    await waitFor(() => expect(reactAnalyze).toHaveBeenCalledTimes(1))
+    expect(reactAnalyze).toHaveBeenCalledWith({ query: '分析这只股票的投资价值', symbols: ['AAPL', '600519', 'MSFT'] })
+  })
+
   it('wires the happy path: reactAnalyze payload then monitoring redirect', async () => {
     reactAnalyze.mockResolvedValue({ thread_id: 'react-test-1' })
     render(<HomePage />)
 
-    // Defaults untouched: symbols 'AAPL', query '分析这只股票的投资价值'.
-    await screen.findByLabelText(/股票代码/)
+    // The stock is typed; the question keeps its default.
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
     fireEvent.click(screen.getByRole('button', { name: /开始研究/ }))
 
     await waitFor(() => expect(reactAnalyze).toHaveBeenCalledTimes(1))
@@ -116,9 +134,54 @@ describe('HomePage analyze form guards (handleAnalyze)', () => {
   })
 })
 
+describe('HomePage deleting a history record', () => {
+  it('asks in the shared dialog, names the record, and sends the chosen mode', async () => {
+    const record = {
+      thread_id: 'react-1',
+      symbols: ['NVDA'],
+      query: '英伟达估值',
+      status: 'completed',
+      execution_time: 0,
+      created_at: '2026-09-28T10:00:00Z',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      const body =
+        url.endsWith('/dependents')
+          ? { watch_items: [], theses: 0, rules: 0, checks: 0 }
+          : method === 'DELETE'
+            ? { success: true }
+            : { items: [record], total: 1, page: 1, page_size: 10, has_more: false }
+      return { ok: true, status: 200, clone: () => ({ json: async () => body }), json: async () => body } as Response
+    })
+    const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<HomePage />)
+    fireEvent.keyDown(screen.getByRole('tab', { name: /历史记录/ }), { key: 'Enter' })
+
+    fireEvent.click(await screen.findByRole('button', { name: '删除记录：英伟达估值' }))
+    expect(await screen.findByText('要删除的记录：英伟达估值')).toBeInTheDocument()
+    expect(window.confirm).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '仅删除报告' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/history/react-1?mode=report_only'),
+        expect.objectContaining({ method: 'DELETE' }),
+      ),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.queryByText('英伟达估值')).not.toBeInTheDocument()
+    nativeConfirm.mockRestore()
+    vi.unstubAllGlobals()
+  })
+})
+
 describe('HomePage history tab entry to the full history page', () => {
   it('links to /history from the history tab (iteration 172)', async () => {
-    // 历史列表是裸 fetch(不走 API client);tab 默认 analyze 不触发,切 tab 才拉
+    // 历史列表是裸 fetch(不走 API client);tab 默认 analyze 不触发，切 tab 才拉
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ items: [], total: 0, page: 1, page_size: 10, has_more: false }),
@@ -127,7 +190,7 @@ describe('HomePage history tab entry to the full history page', () => {
     render(<HomePage />)
 
     // Radix Tabs 在 jsdom 里 click/pointerDown 都不触发激活(aria-selected
-    // 不变),键盘 Enter 路径稳定——实证钉死,勿改回 click。
+    // 不变)，键盘 Enter 路径稳定——实证钉死，勿改回 click。
     fireEvent.keyDown(screen.getByRole('tab', { name: /历史记录/ }), { key: 'Enter' })
 
     const link = await screen.findByRole('link', { name: /完整历史/ })
@@ -137,6 +200,28 @@ describe('HomePage history tab entry to the full history page', () => {
 })
 
 describe('HomePage opened from a holding', () => {
+  it('prefills every code a link names, not only the first', () => {
+    query.value = 'symbols=AAPL%E3%80%81600519'
+    try {
+      render(<HomePage />)
+      expect(screen.getByLabelText('股票代码')).toHaveValue('AAPL, 600519')
+      expect(reactAnalyze).not.toHaveBeenCalled()
+    } finally {
+      query.value = ''
+    }
+  })
+
+  it('fills in the question a link names, without starting a run', () => {
+    query.value = `symbols=600519&q=${encodeURIComponent('这家公司的主要风险是什么？')}`
+    try {
+      render(<HomePage />)
+      expect(screen.getByLabelText('研究问题')).toHaveValue('这家公司的主要风险是什么？')
+      expect(reactAnalyze).not.toHaveBeenCalled()
+    } finally {
+      query.value = ''
+    }
+  })
+
   it('prefills a legacy A-share symbol without starting a run', () => {
     query.value = 'symbols=600519'
     try {
@@ -149,10 +234,11 @@ describe('HomePage opened from a holding', () => {
   })
 
   it('starts the form on the stock the link named', () => {
+    // A list keeps every code: the home page hands over whatever was typed.
     query.value = 'symbols=MSFT,NVDA'
     try {
       render(<HomePage />)
-      expect(screen.getByLabelText('股票代码')).toHaveValue('MSFT')
+      expect(screen.getByLabelText('股票代码')).toHaveValue('MSFT, NVDA')
     } finally {
       query.value = ''
     }

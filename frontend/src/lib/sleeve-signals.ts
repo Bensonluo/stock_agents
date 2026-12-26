@@ -74,7 +74,7 @@ function reasonClause(reasons: Record<string, number>): string {
     const list = rest > 0 ? `${named.join('、')} 等 ${others.length} 个` : named.join('、')
     clauses.push(`其中${warmup === 0 ? '每次' : ` ${otherCount} 次`}是其他原因(${list})`)
   }
-  return clauses.length === 2 ? `${clauses[0]},其中${clauses[1].slice('其中'.length)}` : clauses.join('')
+  return clauses.length === 2 ? `${clauses[0]}，其中${clauses[1].slice('其中'.length)}` : clauses.join('')
 
 }
 
@@ -91,8 +91,8 @@ export function sleeveSignalLines(
         s.firstDate === null
           ? '这次运行里它一次也没有给出目标。'
           : `它首次给出目标是 ${s.firstDate}。`
-      return `${nameOf(s.name)} 有 ${s.rebalances} 次调仓没有给出目标,${reasonClause(s.reasons)};${when}`
+      return `${nameOf(s.name)} 有 ${s.rebalances} 次调仓没有给出目标，${reasonClause(s.reasons)}；${when}`
     }),
-    '没出目标的策略不占仓位,所以它的收益和相关性只覆盖这次运行的其余部分。',
+    '没出目标的策略不占仓位，所以它的收益和相关性只覆盖这次运行的其余部分。',
   ]
 }

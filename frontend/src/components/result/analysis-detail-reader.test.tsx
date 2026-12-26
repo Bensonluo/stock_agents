@@ -18,7 +18,7 @@ const technical = {
       sma_200: 310.2596,
       rsi: 45.3931,
       macd: { macd: -4.1936, signal: -1.981, histogram: -2.2126 },
-      // 已是百分数(2.2 = 2.2%),不是比率
+      // 已是百分数(2.2 = 2.2%)，不是比率
       atr_pct: 2.2007,
       adx: 19.7605,
       volume_ratio: 2.9542,

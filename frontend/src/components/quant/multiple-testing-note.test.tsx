@@ -31,7 +31,7 @@ describe('MultipleTestingNote', () => {
     render(<MultipleTestingNote result={RESULT} />)
 
     const note = screen.getByRole('note', { name: '多重检验' })
-    expect(note.textContent).toContain('2 个因子的 88 项 IC 检验,合并按 5%(Bonferroni)读取')
+    expect(note.textContent).toContain('2 个因子的 88 项 IC 检验，合并按 5%(Bonferroni)读取')
     expect(note.textContent).toContain('4 / 88 项检验在族错误率下成立')
     expect(note.textContent).toContain('96 个因子与周期组合里有 8 个读不到 t 值')
     expect(note.textContent).toContain('4 项的绝对值不低于 2')

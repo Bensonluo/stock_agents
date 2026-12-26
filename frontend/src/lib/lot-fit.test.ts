@@ -183,13 +183,13 @@ describe('minimumTradeLines', () => {
   it('states what the minimum trade amount kept out, and the weight that left in cash', () => {
     expect(minimumTradeLines(underMinimum())).toEqual([
       '最小交易金额 500 · 299 个目标股票里 4 个低于它',
-      '它们的目标权重占资金 0.62%(18 次有目标的调仓平均),在该股票未持有时留在现金里:低于最小交易金额的仓位不开仓。',
+      '它们的目标权重占资金 0.62%(18 次有目标的调仓平均)，在该股票未持有时留在现金里：低于最小交易金额的仓位不开仓。',
     ])
   })
 
   it('counts every rebalance in the average when each had a target', () => {
     const lines = minimumTradeLines(underMinimum({ rebalances: 18, idle_rebalances: 0 }))
-    expect(lines[1]).toContain('18 次调仓平均),在该股票未持有时留在现金里')
+    expect(lines[1]).toContain('18 次调仓平均)，在该股票未持有时留在现金里')
   })
 
   it('names one target name in the singular', () => {
@@ -214,14 +214,14 @@ describe('lotFitLines', () => {
   it('states what the lots kept out, and the equity at which they would have kept little', () => {
     expect(lotFitLines(summary(), BOARD_LOTS)).toEqual([
       '整手取舍 · 每手 100 股 · 299 个目标股票里 188 个不足一手',
-      '它们的目标权重占资金 15.60%(18 次有目标的调仓平均),留在了现金里:不足一手的目标不买入。',
-      '资金大约 14,072,915 时,整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此;这次运行从 1,000,000 起步)。',
+      '它们的目标权重占资金 15.60%(18 次有目标的调仓平均)，留在了现金里：不足一手的目标不买入。',
+      '资金大约 14,072,915 时，整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此；这次运行从 1,000,000 起步)。',
     ])
   })
 
   it('counts every rebalance in the average when each had a target', () => {
     const lines = lotFitLines(summary({ rebalances: 18, idle_rebalances: 0 }), BOARD_LOTS)
-    expect(lines[1]).toContain('18 次调仓平均),留在了现金里')
+    expect(lines[1]).toContain('18 次调仓平均)，留在了现金里')
   })
 
   it('leaves out the lot size the run did not record', () => {
@@ -244,7 +244,7 @@ describe('lotFitLines', () => {
     const lines = lotFitLines(summary(), { lotSize: 100, initialCash: null })
     expect(lines).toHaveLength(3)
     expect(lines[2]).toBe(
-      '资金大约 14,072,915 时,整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此)。'
+      '资金大约 14,072,915 时，整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此)。'
     )
   })
 
@@ -264,7 +264,7 @@ describe('lotFitLines', () => {
   it('states both equities as whole numbers, the form the capital field takes', () => {
     const cents = summary({ capital_fit_share_max: 14_072_915.37 })
     expect(lotFitLines(cents, { lotSize: 100, initialCash: 999_999.6 })[2]).toBe(
-      '资金大约 14,072,915 时,整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此;这次运行从 1,000,000 起步)。'
+      '资金大约 14,072,915 时，整手取舍只会让不到 5% 的目标权重落空(每次调仓都是如此；这次运行从 1,000,000 起步)。'
     )
   })
 })
@@ -273,7 +273,7 @@ describe('cashTargetLines', () => {
   it('states how many rebalances had an all-cash target, and when the first one did not', () => {
     expect(cashTargetLines(summary())).toEqual([
       '目标全为现金的调仓 · 6 / 24 次',
-      '这几次调仓没有股票带目标权重,所以什么都没买。第一次带持仓目标的调仓在 2025-07-01 执行。',
+      '这几次调仓没有股票带目标权重，所以什么都没买。第一次带持仓目标的调仓在 2025-07-01 执行。',
     ])
   })
 
@@ -296,20 +296,20 @@ describe('cashTargetLines', () => {
       )
     ).toEqual([
       '目标全为现金的调仓 · 24 / 24 次',
-      '没有哪次调仓有股票带目标权重,所以什么都没买。',
+      '没有哪次调仓有股票带目标权重，所以什么都没买。',
     ])
   })
 
   it('says the rebalances were every sleeve warming up when the readout states it', () => {
     expect(cashTargetLines(summary({ warmup_rebalances: 6 }))).toEqual([
       '目标全为现金的调仓 · 6 / 24 次',
-      '这几次调仓没有股票带目标权重,所以什么都没买。每次都是所有策略还在预热:策略要等历史长度够用才会给出目标。第一次带持仓目标的调仓在 2025-07-01 执行。',
+      '这几次调仓没有股票带目标权重，所以什么都没买。每次都是所有策略还在预热：策略要等历史长度够用才会给出目标。第一次带持仓目标的调仓在 2025-07-01 执行。',
     ])
   })
 
   it('counts the warm-up rebalances when some all-cash rebalances had another cause', () => {
     expect(cashTargetLines(summary({ warmup_rebalances: 4 }))[1]).toBe(
-      '这几次调仓没有股票带目标权重,所以什么都没买。其中 4 次是所有策略还在预热:策略要等历史长度够用才会给出目标。第一次带持仓目标的调仓在 2025-07-01 执行。'
+      '这几次调仓没有股票带目标权重，所以什么都没买。其中 4 次是所有策略还在预热：策略要等历史长度够用才会给出目标。第一次带持仓目标的调仓在 2025-07-01 执行。'
     )
     expect(cashTargetLines(summary({ warmup_rebalances: 1 }))[1]).toContain('其中 1 次是所有策略还在预热')
   })

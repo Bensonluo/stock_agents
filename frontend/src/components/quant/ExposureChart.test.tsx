@@ -25,7 +25,7 @@ describe('ExposureChart', () => {
 
   it('says so instead of drawing an empty chart when no mark states its cash', () => {
     const { container } = render(<ExposureChart points={[{ date: '2024-01-02', equity: 100 }]} />)
-    expect(container.textContent).toBe('这条曲线没有陈述每根 bar 的现金,不画仓位占比')
+    expect(container.textContent).toBe('这条曲线没有陈述每根 bar 的现金，不画仓位占比')
     expect(container.querySelector('svg')).toBeNull()
   })
 })

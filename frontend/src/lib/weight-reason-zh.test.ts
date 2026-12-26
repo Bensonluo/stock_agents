@@ -13,14 +13,14 @@ describe('weightReasonZh', () => {
 
   it('states a short record count with both numbers', () => {
     expect(weightReasonZh({ mode: 'static', reason: 'technical: 4 runs < 12' })).toBe(
-      '权重保持固定 —— 技术面历史记录 4 次,不足 12 次',
+      '权重保持固定 —— 技术面历史记录 4 次，不足 12 次',
     )
   })
 
   it('keeps two different reasons apart in the order they first appear', () => {
     expect(
       weightReasonZh({ mode: 'static', reason: 'technical: no dispersion estimate; sentiment: 3 runs < 12' }),
-    ).toBe('权重保持固定 —— 技术面历史记录太少;情绪历史记录 3 次,不足 12 次')
+    ).toBe('权重保持固定 —— 技术面历史记录太少；情绪历史记录 3 次，不足 12 次')
   })
 
   it('states a refusal that is not per dimension', () => {

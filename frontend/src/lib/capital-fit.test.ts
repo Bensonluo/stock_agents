@@ -225,7 +225,7 @@ describe('capitalFitLines', () => {
   it('states how many names were kept, what they carried, and the cap on a kept name', () => {
     expect(capitalFitLines(SUMMARY, RUN)).toEqual([
       '资金适配 · 每手 100 股 · 299 个目标股票里平均保留了 99 个',
-      "保留下来的股票平均占目标权重的 74.32%,并按 1.35 倍放大到资金的 57.59%。",
+      "保留下来的股票平均占目标权重的 74.32%，并按 1.35 倍放大到资金的 57.59%。",
       '没有哪只保留下来的股票被单只上限(资金的 25.00%)调低。',
     ])
   })
@@ -239,10 +239,10 @@ describe('capitalFitLines', () => {
     }
 
     expect(capitalFitLines(capped, RUN).slice(2)).toEqual([
-      '单只上限(资金的 10.00%)把 6 只保留下来的股票调低到上限(整个运行累计,一只股票每次调仓计一次)。',
+      '单只上限(资金的 10.00%)把 6 只保留下来的股票调低到上限(整个运行累计，一只股票每次调仓计一次)。',
     ])
     expect(capitalFitLines({ ...capped, capped_names_total: 1 }, RUN).slice(2)).toEqual([
-      '单只上限(资金的 10.00%)把 1 只保留下来的股票调低到上限(整个运行累计,一只股票每次调仓计一次)。',
+      '单只上限(资金的 10.00%)把 1 只保留下来的股票调低到上限(整个运行累计，一只股票每次调仓计一次)。',
     ])
   })
 
@@ -258,7 +258,7 @@ describe('capitalFitLines', () => {
 
     expect(capitalFitLines(none, RUN)).toEqual([
       '资金适配 · 每手 100 股 · 299 个目标股票里平均保留了 0 个',
-      '按这个资金规模,平均没有哪只目标股票能以整手持有一手以上,所以适配后的目标全为现金。',
+      '按这个资金规模，平均没有哪只目标股票能以整手持有一手以上，所以适配后的目标全为现金。',
     ])
   })
 
@@ -279,7 +279,7 @@ describe('paperCapitalFitLines', () => {
   it('states what the fit kept of the target, at what lot size', () => {
     expect(paperCapitalFitLines(reading())).toEqual([
       '资金适配 · 每手 100 股 · 300 个目标股票里保留了 23 个',
-      "保留下来的股票占目标权重的 54.33%,并按 1.84 倍放大到资金的 86.19%。",
+      "保留下来的股票占目标权重的 54.33%，并按 1.84 倍放大到资金的 86.19%。",
       '没有哪只保留下来的股票被单只上限(资金的 25.00%)调低。',
     ])
   })
@@ -287,7 +287,7 @@ describe('paperCapitalFitLines', () => {
   it('states a rebalance that kept no name', () => {
     expect(paperCapitalFitLines(NOTHING_KEPT)).toEqual([
       '资金适配 · 每手 100 股 · 300 个目标股票里保留了 0 个',
-      '按这个资金规模,没有哪只目标股票能以整手持有一手以上,所以适配后的目标是全现金。',
+      '按这个资金规模，没有哪只目标股票能以整手持有一手以上，所以适配后的目标是全现金。',
     ])
   })
 
@@ -317,13 +317,13 @@ describe('paperCapitalFitLines', () => {
 describe('paperCapitalFitLine', () => {
   it('states in one line what the fit kept of the target', () => {
     expect(paperCapitalFitLine(reading())).toBe(
-      "资金适配保留了 300 个目标股票里的 23 只,并按 1.84 倍放大到资金的 86.19%;保留下来的股票占目标权重的 54.33%。"
+      "资金适配保留了 300 个目标股票里的 23 只，并按 1.84 倍放大到资金的 86.19%；保留下来的股票占目标权重的 54.33%。"
     )
   })
 
   it('states a rebalance that kept no name', () => {
     expect(paperCapitalFitLine(NOTHING_KEPT)).toBe(
-      '资金适配没有保留 300 个目标股票中的任何一只:按这个资金规模没有哪只能以整手持有一手以上,适配后的目标是全现金。'
+      '资金适配没有保留 300 个目标股票中的任何一只：按这个资金规模没有哪只能以整手持有一手以上，适配后的目标是全现金。'
     )
   })
 

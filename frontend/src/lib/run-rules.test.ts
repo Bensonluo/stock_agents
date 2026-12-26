@@ -58,7 +58,7 @@ describe('runRulesLines', () => {
   it('says none applied for a run held to no rule', () => {
     expect(linesOf(NONE)).toEqual([
       '下单规则 · 未启用任何一项',
-      '未设换手死区、最小交易金额与现金缓冲,目标也未按资金适配。',
+      '未设换手死区、最小交易金额与现金缓冲，目标也未按资金适配。',
     ])
   })
 
@@ -68,7 +68,7 @@ describe('runRulesLines', () => {
       '换手死区 1.00%',
       '最小交易金额 500',
       '现金缓冲 1.00%(占资金)',
-      '资金适配:开启,单只股票至多占资金 25.00%',
+      '资金适配：开启，单只股票至多占资金 25.00%',
     ])
   })
 
@@ -78,13 +78,13 @@ describe('runRulesLines', () => {
       '换手死区 未启用',
       '最小交易金额 2,000',
       '现金缓冲 未启用',
-      '资金适配:关闭',
+      '资金适配：关闭',
     ])
   })
 
   it("states the cap a run was held to, and not the engine's own", () => {
     expect(linesOf({ ...PAPER, fit_max_weight: 0.1 })).toContain(
-      '资金适配:开启,单只股票至多占资金 10.00%'
+      '资金适配：开启，单只股票至多占资金 10.00%'
     )
   })
 })

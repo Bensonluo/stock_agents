@@ -40,11 +40,11 @@ describe('EvidenceIndexSection', () => {
   it('reads a note record as its sentence instead of an empty row', () => {
     render(
       <EvidenceIndexSection
-        evidenceIndex={{ 600000: [{ source: 'data_availability', note: '已有分析结果,但这次运行没有留下逐项证据记录,数字无法逐条溯源。' }] }}
+        evidenceIndex={{ 600000: [{ source: 'data_availability', note: '已有分析结果，但这次运行没有留下逐项证据记录，数字无法逐条溯源。' }] }}
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: /600000 · 1 条证据/ }))
-    expect(screen.getByText(/已有分析结果,但这次运行没有留下逐项证据记录/)).toBeInTheDocument()
+    expect(screen.getByText(/已有分析结果，但这次运行没有留下逐项证据记录/)).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 
@@ -57,6 +57,9 @@ describe('EvidenceIndexSection', () => {
     expect(screen.getByRole('columnheader', { name: '截至' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '截至' }).textContent).toBe('截至')
     expect(screen.queryByRole('columnheader', { name: 'as_of' })).not.toBeInTheDocument()
+    // A record's time stamp reads to the minute, without seconds, fractions and the zone letter.
+    expect(screen.getAllByRole('cell', { name: '2026-12-18 00:00' }).length).toBeGreaterThan(0)
+    expect(screen.queryByText('2026-12-18T00:00:00Z')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '证据' })).toBeInTheDocument()
     expect(screen.getByText('每个数字可溯源：指标当次的数值、时间、来源与公式。')).toBeInTheDocument()
   })
@@ -66,7 +69,7 @@ describe('EvidenceIndexSection', () => {
     const first = screen.getByText('rsi_daily_14')
     expect(first).not.toBeVisible()
     expect(first.closest('.print-evidence[hidden]')).not.toBeNull()
-    expect(screen.getAllByText('2026-12-18T00:00:00Z')).toHaveLength(3)
+    expect(screen.getAllByText('2026-12-18 00:00')).toHaveLength(3)
     expect(screen.getByText('AAPL.technical.rsi_daily_14.2026-12-18')).toBeInTheDocument()
   })
 

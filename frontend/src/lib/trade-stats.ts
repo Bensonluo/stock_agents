@@ -108,22 +108,22 @@ export function tradeStatReadings(stats: TradeStats | null, symbol = 'AAPL'): Tr
     {
       label: '在场时间',
       value: stats.timeInMarket === null ? DASH : share(stats.timeInMarket),
-      title: '持有仓位的 bar 数占回测 bar 数的比例,按各笔平仓记录的持有 bar 数相加',
+      title: '持有仓位的 bar 数占回测 bar 数的比例，按各笔平仓记录的持有 bar 数相加',
     },
     {
       label: 'SQN 系统质量数',
       value: stats.sqn === null ? DASH : sqnReading(stats.sqn, stats.sqnTrades),
-      title: '平仓笔数的平方根乘以各笔盈亏的均值,再除以各笔盈亏的总体标准差;平仓不足 30 笔时读数不稳,行内标注样本笔数',
+      title: '平仓笔数的平方根乘以各笔盈亏的均值，再除以各笔盈亏的总体标准差；平仓不足 30 笔时读数不稳，行内标注样本笔数',
     },
     {
       label: '最长连续盈利',
       value: stats.maxWinStreak === null ? DASH : trades(stats.maxWinStreak),
-      title: '按平仓顺序数出的最长一段连续盈利回合;只抵掉成本的回合计为亏损',
+      title: '按平仓顺序数出的最长一段连续盈利回合；只抵掉成本的回合计为亏损',
     },
     {
       label: '最长连续亏损',
       value: stats.maxLossStreak === null ? DASH : trades(stats.maxLossStreak),
-      title: '按平仓顺序数出的最长一段连续亏损回合;只抵掉成本的回合计为亏损',
+      title: '按平仓顺序数出的最长一段连续亏损回合；只抵掉成本的回合计为亏损',
     },
     {
       label: '买入持有收益',

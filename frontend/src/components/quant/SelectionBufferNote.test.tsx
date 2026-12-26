@@ -27,7 +27,7 @@ describe('SelectionBufferNote', () => {
       />,
     )
     expect(screen.getByRole('status').textContent).toContain(
-      '选股缓冲 · 20%(横截面多因子, fundamental_value_quality)',
+      '选股缓冲 · 20%(横截面多因子， fundamental_value_quality)',
     )
   })
 

@@ -23,10 +23,10 @@ export function SelectionBufferNote({ selectionBuffer, nameOf = keyAsName }: Sel
       className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1"
     >
       <div className="font-medium text-foreground">
-        {`选股缓冲 · ${Math.round(readout.buffer * 100)}%(${readout.strategies.map(nameOf).join(', ')})`}
+        {`选股缓冲 · ${Math.round(readout.buffer * 100)}%(${readout.strategies.map(nameOf).join('， ')})`}
       </div>
       <div>
-        {`这些策略已持有的股票,名次仍在入选线的 ${Math.round((1 + readout.buffer) * 100)}% 以内就继续持有;空出的名额给未持有股票里排名靠前的。`}
+        {`这些策略已持有的股票，名次仍在入选线的 ${Math.round((1 + readout.buffer) * 100)}% 以内就继续持有；空出的名额给未持有股票里排名靠前的。`}
       </div>
     </div>
   )

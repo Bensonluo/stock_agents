@@ -1,6 +1,6 @@
 // 分析详情的读者读法：技术面与基本面两块不按字段出现的先后罗列原值,
-// 而是按投资者读报告的顺序挑出指标,写上中文名称和它自己的量纲
-// (比率给百分数,估值给倍数)。记账字段(symbol/status/as of)不进读数,
+// 而是按投资者读报告的顺序挑出指标，写上中文名称和它自己的量纲
+// (比率给百分数，估值给倍数)。记账字段(symbol/status/as of)不进读数,
 // 需要时由页面上的「原始字段」展开。键不在数据里就不出这一行。
 
 import { ratingZh, recommendationZh, signalZh, strengthZh, trendKeyZh } from '@/lib/key-vocabulary'
@@ -86,7 +86,7 @@ const technicalReading = (block: Record<string, unknown>): ReaderRow[] => {
     ...row('200日均线', num(indicators.sma_200)),
     ...row('RSI(14)', num(indicators.rsi, 1)),
     ...row('MACD', macdText),
-    // atr_pct 在数据里已是百分数(2.2 = 2.2%),不是比率
+    // atr_pct 在数据里已是百分数(2.2 = 2.2%)，不是比率
     ...atrText,
     ...row('ADX', num(indicators.adx, 1)),
     ...row('量比', num(indicators.volume_ratio)),
@@ -131,7 +131,7 @@ const READER: Record<DetailKind, (block: Record<string, unknown>) => ReaderRow[]
   other: () => [],
 }
 
-// 读不出(数据不是按代码分组、一条指标也没有)时返回 null,页面照原样罗列。
+// 读不出(数据不是按代码分组、一条指标也没有)时返回 null，页面照原样罗列。
 // The block the pipeline page reads a fundamental reading from: what the report states for each
 // symbol when it states any (it carries the quality readings the analysis block does not), else the
 // analysis block itself.

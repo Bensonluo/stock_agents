@@ -29,7 +29,7 @@ describe('unpricedTailLines', () => {
   it('counts the names and the bars apart and names the latest date', () => {
     expect(unpricedTailLines(readUnpricedTail(DAY)!)).toEqual([
       '未定价行情 · 300 只 · 301 根',
-      '数据源在这些股票的行情末尾给出了最晚到 2026-12-18 的 bar,但其中没有价格。这些 bar 已被留下,行情截至最后一根有价格的 bar。',
+      '数据源在这些股票的行情末尾给出了最晚到 2026-12-18 的 bar，但其中没有价格。这些 bar 已被留下，行情截至最后一根有价格的 bar。',
     ])
   })
 
@@ -43,7 +43,7 @@ describe('unpricedTailLines', () => {
 describe('unpricedTailLine', () => {
   it('states the bars in one line', () => {
     expect(unpricedTailLine({ unpriced_tail_bars: DAY })).toBe(
-      '未定价行情:301 根 / 300 只,最晚到 2026-12-18,已被留下; 行情截至最后一根有价格的 bar。',
+      '未定价行情：301 根 / 300 只，最晚到 2026-12-18，已被留下； 行情截至最后一根有价格的 bar。',
     )
   })
 

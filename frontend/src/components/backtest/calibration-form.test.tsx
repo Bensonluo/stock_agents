@@ -12,7 +12,7 @@
 // partially mock: spread the actual module and override only the API
 // methods this form calls (getStrategies feeds the mount useEffect and keeps
 // the Strategy Select empty; calibrateSignals is the submit target).
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 // vi.mock factories are hoisted above every const — the shared spy must be
@@ -48,13 +48,44 @@ describe('CalibrationForm input validation', () => {
   it('blocks submit when the range is reversed — cross-field error, no API call', async () => {
     render(<CalibrationForm />)
 
-    // Defaults are start 2021-01-01 / end 2024-01-01; moving start past end
+    // The form opens on a range ending today; moving the end before the start
     // mirrors the backend's end <= start rejection before the wire.
-    const start = await screen.findByLabelText(/开始日期/)
-    fireEvent.change(start, { target: { value: '2024-06-15' } })
+    fireEvent.change(await screen.findByLabelText(/股票代码/), { target: { value: 'AAPL' } })
+    const end = within(await screen.findByRole('group', { name: '结束日期' }))
+    fireEvent.change(end.getByLabelText('年'), { target: { value: '2020' } })
+    fireEvent.change(end.getByLabelText('月'), { target: { value: '01' } })
+    fireEvent.change(end.getByLabelText('日'), { target: { value: '01' } })
     fireEvent.click(screen.getByRole('button', { name: /开始校准/ }))
 
     expect(await screen.findByText(/日期区间无效——结束日期必须晚于开始日期/)).toBeInTheDocument()
     expect(calibrateSignals).not.toHaveBeenCalled()
+  })
+})
+
+describe('CalibrationForm opening state', () => {
+  it('opens with no stock picked and a range ending today', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 26))
+    try {
+      render(<CalibrationForm />)
+      expect(await screen.findByLabelText('股票代码')).toHaveValue('')
+      const end = within(screen.getByRole('group', { name: '结束日期' }))
+      expect(end.getByLabelText('年')).toHaveValue('2026')
+      expect(end.getByLabelText('月')).toHaveValue('12')
+      expect(end.getByLabelText('日')).toHaveValue('26')
+      const start = within(screen.getByRole('group', { name: '开始日期' }))
+      expect(start.getByLabelText('年')).toHaveValue('2023')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('CalibrationForm field hints', () => {
+  it('states the unit under each period field', async () => {
+    render(<CalibrationForm />)
+
+    const short = await screen.findByLabelText('短周期')
+    expect(document.getElementById(short.getAttribute('aria-describedby') ?? '')).toHaveTextContent('K 线平均')
   })
 })

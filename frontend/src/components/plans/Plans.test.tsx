@@ -14,6 +14,8 @@ it('shows the draft without the earlier performance and compares the cadence', a
   render(<PlanDetail id="p1" />)
   expect(await screen.findByText('本版尚无回测结果')).toBeTruthy()
   expect(screen.queryByText('{"total_return":0.1}')).toBeNull()
+  // The current draft has no experiment, so no number is stated for it.
+  expect(screen.queryByText(/本版实验编号/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '比较版本' }))
   await waitFor(() => expect(screen.getAllByText('调仓频率').length).toBeGreaterThan(1))
   expect(screen.getByRole('button', { name: '运行本版草稿' })).toBeTruthy()
@@ -26,6 +28,7 @@ it('edits the cadence into a separate draft', async () => {
   vi.stubGlobal('fetch', fetcher)
   render(<PlanDetail id="p1" />)
   await screen.findByText('已有本版实验', { exact: false })
+  expect(screen.getByText('e1')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('调仓频率'), { target: { value: 'weekly' } })
   fireEvent.click(screen.getByRole('button', { name: '保存为新版本' }))
   await waitFor(() => expect(fetcher.mock.calls.length).toBe(2))

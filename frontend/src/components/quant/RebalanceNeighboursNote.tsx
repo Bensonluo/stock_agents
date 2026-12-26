@@ -12,14 +12,14 @@ export function RebalanceNeighboursNote({ result }: RebalanceNeighboursNoteProps
   const reading = readRebalanceNeighbours(result)
   if (!reading) return null
   return (
-    <div role="note" aria-label="Rebalance neighbours" className="rounded-lg border p-3 text-xs space-y-2">
+    <div role="note" aria-label="调仓频率对照" className="rounded-lg border p-3 text-xs space-y-2">
       <p className="font-medium">{rebalanceNeighboursTitle(reading)}</p>
       <table className="w-full text-left">
         <thead>
           <tr className="text-muted-foreground">
-            <th className="font-normal py-1">Rebalance</th>
-            <th className="font-normal py-1 text-right">Sharpe</th>
-            <th className="font-normal py-1 text-right">Total return</th>
+            <th scope="col" className="font-normal py-1">调仓频率</th>
+            <th scope="col" className="font-normal py-1 text-right">夏普比率</th>
+            <th scope="col" className="font-normal py-1 text-right">累计收益</th>
           </tr>
         </thead>
         <tbody>
@@ -27,7 +27,7 @@ export function RebalanceNeighboursNote({ result }: RebalanceNeighboursNoteProps
             <tr key={row.frequency} className={row.frequency === reading.run ? 'font-medium' : undefined}>
               <td className="py-1">
                 {rebalanceNeighbourLabel(row.frequency)}
-                {row.frequency === reading.run ? ' (this run)' : ''}
+                {row.frequency === reading.run ? '（本次）' : ''}
               </td>
               <td className="py-1 text-right">{row.sharpe.toFixed(2)}</td>
               <td className="py-1 text-right">{(row.totalReturn * 100).toFixed(1)}%</td>

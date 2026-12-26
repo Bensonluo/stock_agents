@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { keyAsName, type SleeveNamer } from '@/lib/sleeve-names'
 import { buildFactorQuantiles, MAX_FACTOR_COLUMNS } from '@/lib/factor-quantiles'
 import { fmtNum, fmtPct } from './format'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 interface FactorQuantileTableProps {
   result: unknown
@@ -45,13 +46,13 @@ export function FactorQuantileTable({ result, nameOf = keyAsName }: FactorQuanti
         </label>
       </div>
       {unlisted > 0 && <p className="text-xs text-muted-foreground">{unlisted} 个因子未列出。</p>}
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-xs" aria-label={`分位组平均远期收益 · ${label}`}>
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">分位组</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium">分位组</th>
               {factors.map((name) => (
-                <th key={name} className="px-2.5 py-2 text-right font-medium">
+                <th scope="col" key={name} className="px-2.5 py-2 text-right font-medium">
                   {nameOf(name)}
                 </th>
               ))}
@@ -84,9 +85,9 @@ export function FactorQuantileTable({ result, nameOf = keyAsName }: FactorQuanti
             </tr>
           </tbody>
         </table>
-      </div>
-      <p className="text-[11px] text-muted-foreground">
-        各排名组在 {reading.periods} 个区间上的平均远期收益;末行是最高一组减最低一组的差,括号里是它的 t 值。未扣交易成本。
+      </ScrollRegion>
+      <p className="text-xs text-muted-foreground">
+        各排名组在 {reading.periods} 个区间上的平均远期收益；末行是最高一组减最低一组的差，括号里是它的 t 值。未扣交易成本。
       </p>
     </div>
   )

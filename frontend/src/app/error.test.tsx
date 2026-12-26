@@ -6,7 +6,8 @@
 // to Next.js's default English crash screen. The boundary must render a
 // Chinese graceful-fallback card that always carries something reportable
 // (the Next digest when present, the error message otherwise), a retry
-// button wired to reset(), and a way back home.
+// button wired to reset(), and a way back to the workbench; it is laid out
+// like not-found.tsx (one heading of level 1, a tab title).
 //
 // Mock notes:
 // - next/link needs the Next router context under jsdom; the boundary only
@@ -38,7 +39,7 @@ describe('root route error boundary (error.tsx)', () => {
     const reset = vi.fn()
     render(<RouteError error={makeError('a1b2c3d4')} reset={reset} />)
 
-    expect(await screen.findByText('页面出错了')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('页面出错了')
     expect(screen.getByText('a1b2c3d4')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /重试/ }))
@@ -56,7 +57,7 @@ describe('root route error boundary (error.tsx)', () => {
   it('offers a link back to the home page', async () => {
     render(<RouteError error={makeError('deadbeef')} reset={vi.fn()} />)
 
-    const home = await screen.findByRole('link', { name: /返回首页/ })
+    const home = await screen.findByRole('link', { name: /返回工作台/ })
     expect(home).toHaveAttribute('href', '/')
   })
 })

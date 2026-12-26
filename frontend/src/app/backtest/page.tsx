@@ -9,6 +9,7 @@ import { CalibrationForm } from '@/components/backtest/CalibrationForm'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { useSearchParams } from 'next/navigation'
 import { symbolFromSearch } from '@/lib/research-links'
+import { DocumentTitle } from '@/components/layout/DocumentTitle'
 
 // `useSearchParams` reads the code a holding's link names; the page is rendered on the client for it.
 export default function BacktestPage() {
@@ -23,10 +24,10 @@ function BacktestWorkbench() {
   const params = useSearchParams()
   return (
     <div className="container max-w-4xl space-y-6 px-4 py-6">
-      <PageHeader
+      <DocumentTitle title="个股回测" /><PageHeader
         eyebrow="个股"
         title="个股回测"
-        description="一只股票、一个信号:下一根 K 线成交、计入佣金与滑点、期末平仓,结果附完整指标。组合层面的回测在选股策略里。"
+        description="一只股票、一个信号：下一根 K 线成交、计入佣金与滑点、期末平仓，结果附完整指标。组合层面的回测在选股策略里。"
         icon={FlaskConical}
       />
 

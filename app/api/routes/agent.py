@@ -325,6 +325,22 @@ _STEP_MAP = {
 }
 
 
+def _seconds_since(created_at: str | None) -> float:
+    """How long a run took, read off the time its record was opened.
+
+    A time that does not parse reads 0, the value a record states before a run
+    time was recorded.
+    """
+    if not created_at:
+        return 0.0
+    try:
+        opened = datetime.fromisoformat(created_at)
+        now = datetime.now(opened.tzinfo) if opened.tzinfo else datetime.now()
+    except ValueError:
+        return 0.0
+    return max(0.0, (now - opened).total_seconds())
+
+
 def _save_to_db(thread_id: str, query: str, symbols: list[str], result: dict, status: str):
     """Persist analysis result to database for history."""
     try:
@@ -350,7 +366,7 @@ def _save_to_db(thread_id: str, query: str, symbols: list[str], result: dict, st
                 thread_id=thread_id,
                 status=status,
                 result=json.dumps(result_data, default=str),
-                execution_time=0,
+                execution_time=_seconds_since(record.created_at),
             )
         else:
             db.create_record(

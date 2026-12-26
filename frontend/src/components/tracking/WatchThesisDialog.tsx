@@ -1,14 +1,16 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { decimalValid, isoDate, marketFor, newKey, request, research, type Prefill, type RuleInput } from '@/lib/research-api'
 import { researchZh } from '@/lib/research-zh'
+import { keepFocusInside } from '@/lib/dialog-focus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
+import { DatePicker } from '@/components/ui/date-picker'
 
 export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: string; threadId: string | null; onClose: () => void }) {
   const [prefill, setPrefill] = useState<Prefill | null>(null)
@@ -25,6 +27,13 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
+  const panel = useRef<HTMLDivElement>(null)
+  // The dialog takes focus when it opens and hands it back to the control that opened it (WAI-ARIA dialog pattern).
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    panel.current?.focus()
+    return () => opener?.focus()
+  }, [])
   useEffect(() => {
     if (!threadId) return
     research.prefill(threadId, symbol).then(value => {
@@ -48,8 +57,8 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
       setSaved(true)
     } catch (e) { setError(e instanceof Error ? e.message : '保存失败') } finally { setBusy(false) }
   }
-  return <div role="dialog" aria-modal="true" aria-label="关注这条判断" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-    <div className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-2xl">
+  return <div role="dialog" aria-modal="true" aria-label="关注这条判断" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onKeyDown={e => { if (e.key === 'Escape' && !busy) onClose(); keepFocusInside(e) }}>
+    <div ref={panel} tabIndex={-1} className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-2xl">
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
           <p className="text-xs font-medium tracking-widest text-blue-700">我的跟踪</p>
@@ -97,7 +106,7 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
           <p>比较方式：{selected.operator ?? '人工检查'}</p>
           <p>数据可用性：{researchZh(selected.availability)}</p>
           {selected.kind === 'metric'
-            ? <div className="space-y-1.5 pt-1"><Label htmlFor="thesis-threshold" className="text-xs">基准值</Label><Input id="thesis-threshold" className="h-9 bg-white" value={threshold} onChange={e => setThreshold(e.target.value)} /></div>
+            ? <div className="space-y-1.5 pt-1"><Label htmlFor="thesis-threshold" className="text-xs">基准值</Label><Input id="thesis-threshold" inputMode="decimal" className="h-9 bg-white" value={threshold} onChange={e => setThreshold(e.target.value)} /></div>
             : <p>基准值：未提供</p>}
         </div>}
         {choice === 'manual' && <div className="space-y-3">
@@ -106,8 +115,8 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
             <Textarea id="thesis-note" rows={2} value={note} onChange={e => setNote(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="thesis-due">到期日（可选）</Label>
-            <Input id="thesis-due" type="date" className="w-auto" value={due} onChange={e => setDue(e.target.value)} />
+            <Label>到期日（可选）</Label>
+            <DatePicker aria-label="到期日（可选）" value={due} onChange={setDue} clearable />
           </div>
         </div>}
         {error && <Notice tone="error" role="alert">{error}</Notice>}

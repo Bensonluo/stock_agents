@@ -139,8 +139,8 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={BACKOFF} />)
 
     expect(rows()).toEqual([
-      'yfinance-hist: 跳过 147 次 · 结束时仍暂停',
-      'akshare-cn-hist: 跳过 147 次 · 结束时已恢复',
+      'Yahoo 历史行情：跳过 147 次 · 结束时仍暂停',
+      'AkShare A 股历史行情：跳过 147 次 · 结束时已恢复',
     ])
   })
 
@@ -148,7 +148,7 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={BACKOFF} />)
 
     expect(note().textContent).toContain(
-      '被跳过的请求没有发出:这些股票的历史行情改由后面的数据源提供,没有数据源提供行情的股票计入未加载。'
+      '被跳过的请求没有发出：这些股票的历史行情改由后面的数据源提供，没有数据源提供行情的股票计入未加载。'
     )
   })
 
@@ -156,7 +156,7 @@ describe('ProviderBackoffNote', () => {
     render(<ProviderBackoffNote backoff={{ 'akshare-cn-hist': row(PROBING) }} />)
 
     expect(rows()).toEqual([
-      'akshare-cn-hist: 跳过 147 次 · 结束时正在试探一次',
+      'AkShare A 股历史行情：跳过 147 次 · 结束时正在试探一次',
     ])
   })
 
@@ -166,7 +166,7 @@ describe('ProviderBackoffNote', () => {
     expect(note().textContent).toContain(
       '数据源退避 · 本次加载跳过 1 次 · 1 条仍暂停'
     )
-    expect(rows()).toEqual(['yfinance-hist: 跳过 1 次 · 结束时仍暂停'])
+    expect(rows()).toEqual(['Yahoo 历史行情：跳过 1 次 · 结束时仍暂停'])
   })
 
   it('reports a leg held through a load that skipped nothing, without the line about skipped attempts', () => {
@@ -184,7 +184,7 @@ describe('ProviderBackoffNote', () => {
 
     expect(note().textContent).toContain('本次加载跳过 294 次')
     expect(rows()).toHaveLength(2)
-    expect(note().textContent).not.toContain('tencent-cn-hist')
+    expect(note().textContent).not.toContain('腾讯 A 股历史行情')
   })
 })
 

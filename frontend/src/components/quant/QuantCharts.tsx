@@ -14,6 +14,7 @@ import {
   YAxis,
 } from 'recharts'
 import type { EquityPoint } from '@/lib/quant-api'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 // Validated CVD-safe categorical palette (OKLab adjacent CVD dE >= 11.8, normal dE >= 23.8).
 // Fixed slot ordering — never cycled; always paired with explicit legends and data tables.
@@ -27,6 +28,17 @@ export const TOOLTIP_STYLE = {
   color: 'hsl(var(--foreground))',
 }
 
+/**
+ * A value in thousands, with as many decimals as the chart's range leaves room for: over a
+ * wide range `1000k` tells the ticks apart, over a narrow one they would all read alike.
+ */
+export function thousandsTick(value: number, range: number): string {
+  const decimals = Number.isFinite(range) && range > 0
+    ? Math.min(2, Math.max(0, Math.ceil(Math.log10(10000 / range))))
+    : 0
+  return `${(value / 1000).toFixed(decimals)}k`
+}
+
 export function EquityBenchmarkChart({
   data,
   title = '组合净值与基准',
@@ -36,6 +48,8 @@ export function EquityBenchmarkChart({
 }) {
   if (!data.length) return null
   const hasBenchmark = data.some((d) => typeof d.benchmark === 'number')
+  const levels = data.flatMap((d) => [d.equity, d.benchmark]).filter((v): v is number => typeof v === 'number')
+  const levelRange = Math.max(...levels) - Math.min(...levels)
 
   return (
     <div className="space-y-2">
@@ -52,7 +66,7 @@ export function EquityBenchmarkChart({
               domain={['auto', 'auto']}
               tick={{ fontSize: 11 }}
               stroke="hsl(var(--muted-foreground))"
-              tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`}
+              tickFormatter={(v: number) => thousandsTick(v, levelRange)}
               width={56}
             />
             <Tooltip
@@ -230,13 +244,13 @@ export function CorrelationMatrixTable({
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         <span className="text-xs text-muted-foreground">Diverging cool (-1) / neutral (0) / warm (+1)</span>
       </div>
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-xs">
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium text-muted-foreground">{cornerLabel}</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium text-muted-foreground">{cornerLabel}</th>
               {keys.map((col) => (
-                <th key={col} className="px-2.5 py-2 text-right font-medium text-muted-foreground">
+                <th scope="col" key={col} className="px-2.5 py-2 text-right font-medium text-muted-foreground">
                   {nameOf(col)}
                 </th>
               ))}
@@ -262,7 +276,7 @@ export function CorrelationMatrixTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
     </div>
   )
 }

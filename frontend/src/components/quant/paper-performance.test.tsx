@@ -187,7 +187,7 @@ describe('PaperPerformanceCard', () => {
   it('renders benchmark-relative KPIs, P&L reconciliation bridge, friction, and bounded symbol attribution', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="25:14:2:1042500" />)
 
-    expect(await screen.findByText('基准:^GSPC')).toBeInTheDocument()
+    expect(await screen.findByText('基准：^GSPC')).toBeInTheDocument()
     expect(screen.getByText('+4.25%')).toBeInTheDocument()
     expect(screen.getByText('+2.15%')).toBeInTheDocument()
     expect(screen.getByText('1.38')).toBeInTheDocument()
@@ -198,10 +198,10 @@ describe('PaperPerformanceCard', () => {
     // P&L bridge and friction decomposition
     expect(screen.getByText('+42,500.00')).toBeInTheDocument()
     expect(screen.getByText('+18,400.00')).toBeInTheDocument()
-    expect(screen.getByText(/内含摩擦: 825\.00/)).toBeInTheDocument()
+    expect(screen.getByText(/内含摩擦： 825\.00/)).toBeInTheDocument()
 
     // Bounded symbol attribution table shows open/closed badges and omitted count
-    expect(screen.getByText(/共 5 只,列出 2 只,另有 3 只未列出/)).toBeInTheDocument()
+    expect(screen.getByText(/共 5 只，列出 2 只，另有 3 只未列出/)).toBeInTheDocument()
     // The loading placeholder is replaced once analytics arrive.
     expect(screen.queryByText('正在加载绩效归因…')).toBeNull()
     // Complete ledger reads render no truncation notice.
@@ -242,7 +242,7 @@ describe('PaperPerformanceCard', () => {
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    await screen.findByText('基准:^GSPC')
+    await screen.findByText('基准：^GSPC')
     expect(screen.queryByRole('region', { name: /夏普比率的把握/ })).toBeNull()
   })
 
@@ -287,7 +287,7 @@ describe('PaperPerformanceCard', () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
     expect(
-      await screen.findByText('与基准重叠的收益区间只有 7 个,相对风险比率要等记录更长时才趋于稳定。')
+      await screen.findByText('与基准重叠的收益区间只有 7 个，相对风险比率要等记录更长时才趋于稳定。')
     ).toBeInTheDocument()
     expect(screen.queryByText(/overlapping return periods/)).not.toBeInTheDocument()
   })
@@ -322,7 +322,7 @@ describe('PaperPerformanceCard', () => {
     const { omega_curve, ...metrics } = portfolio_metrics
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
-    await screen.findByText('基准:^GSPC')
+    await screen.findByText('基准：^GSPC')
     expect(screen.queryByRole('heading', { name: 'Omega 曲线 · 账户曲线' })).toBeNull()
   })
 
@@ -332,7 +332,7 @@ describe('PaperPerformanceCard', () => {
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    await screen.findByText('基准:^GSPC')
+    await screen.findByText('基准：^GSPC')
     expect(screen.queryByRole('region', { name: /风险调整读数/ })).toBeNull()
   })
 
@@ -363,7 +363,7 @@ describe('PaperPerformanceCard', () => {
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    await screen.findByText('基准:^GSPC')
+    await screen.findByText('基准：^GSPC')
     expect(screen.queryByRole('region', { name: /回撤读数/ })).toBeNull()
   })
 
@@ -373,27 +373,27 @@ describe('PaperPerformanceCard', () => {
     mocks.getAccountPerformance.mockResolvedValue({ ...rest, portfolio_metrics: metrics })
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
 
-    await screen.findByText('曲线不足 126 根 bar,不画滚动夏普比率')
-    expect(screen.getByText('曲线不足 126 根 bar,不画滚动波动率').tagName).toBe('P')
+    await screen.findByText('曲线不足 126 根 bar，不画滚动夏普比率')
+    expect(screen.getByText('曲线不足 126 根 bar，不画滚动波动率').tagName).toBe('P')
     expect(screen.queryByRole('region', { name: /打乱顺序模拟/ })).toBeNull()
   })
 
   it('says so when the account curve is short for a rolling Sharpe', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
     expect(
-      (await screen.findByText('曲线不足 126 根 bar,不画滚动夏普比率')).tagName,
+      (await screen.findByText('曲线不足 126 根 bar，不画滚动夏普比率')).tagName,
     ).toBe('P')
   })
 
   it('says so when the account curve is short for a rolling beta against the benchmark', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
-    const note = await screen.findByText('与基准共享的 bar 不足 126 根,不画账户曲线的滚动 beta')
+    const note = await screen.findByText('与基准共享的 bar 不足 126 根，不画账户曲线的滚动 beta')
     expect(note.tagName).toBe('P')
   })
 
   it('refetches with the selected benchmark override when the operator switches benchmarks', async () => {
     render(<PaperPerformanceCard accountId="desk-us-1" currency="USD" refreshKey="1" />)
-    await screen.findByText('基准:^GSPC')
+    await screen.findByText('基准：^GSPC')
 
     fireEvent.change(screen.getByLabelText('对比基准'), {
       target: { value: '000001.SS' },
@@ -447,7 +447,7 @@ describe('PaperPerformanceCard', () => {
 
     expect(
       await screen.findByText(
-        /每张表最多读取最新的 5,000 行;fills、orders 已达到上限/
+        /每张表最多读取最新的 5,000 行；fills、orders 已达到上限/
       )
     ).toBeInTheDocument()
   })

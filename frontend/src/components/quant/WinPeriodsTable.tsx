@@ -2,6 +2,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 
 import { metricSectionZh } from '@/lib/metric-label-zh'
 import { readWinPeriods, type WinPeriodMetrics } from '@/lib/win-periods'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 const HEAD = 'px-2 py-1 font-medium text-muted-foreground'
 const CELL = 'px-2 py-1 text-right font-mono'
@@ -23,17 +24,17 @@ export function WinPeriodsTable({
       <CardHeader>
         <CardTitle className="text-base">{title}</CardTitle>
         <CardDescription>
-          完整日历周期里赚钱的占比;打平的周期计为未赚钱,运行开始或结束所在的周期不计入。
+          完整日历周期里赚钱的占比；打平的周期计为未赚钱，运行开始或结束所在的周期不计入。
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
+        <ScrollRegion className="overflow-x-auto">
           <table aria-label={title} className="w-full text-xs">
             <thead>
               <tr>
-                <th className={`${HEAD} text-left`}>周期</th>
-                <th className={`${HEAD} text-right`}>策略赚钱占比</th>
-                {withBenchmark && <th className={`${HEAD} text-right`}>基准赚钱占比</th>}
+                <th scope="col" className={`${HEAD} text-left`}>周期</th>
+                <th scope="col" className={`${HEAD} text-right`}>策略赚钱占比</th>
+                {withBenchmark && <th scope="col" className={`${HEAD} text-right`}>基准赚钱占比</th>}
               </tr>
             </thead>
             <tbody>
@@ -46,7 +47,7 @@ export function WinPeriodsTable({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </CardContent>
     </Card>
   )

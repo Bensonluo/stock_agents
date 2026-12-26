@@ -66,7 +66,7 @@ export function paperBlockedOrdersLines(reading: PaperBlockedOrders | null): str
   if (reading === null) return []
   const lines = [
     header(reading),
-    `合计 ${money(reading.notional)};每笔都低于最小交易金额,所以没有下单。平掉持仓的卖出单不论金额多少都会下单。`,
+    `合计 ${money(reading.notional)}；每笔都低于最小交易金额，所以没有下单。平掉持仓的卖出单不论金额多少都会下单。`,
     ...reading.orders.map(orderLine),
   ]
   const listed = paperBlockedOrdersListedLine(reading)
@@ -81,7 +81,7 @@ export function paperBlockedOrdersLines(reading: PaperBlockedOrders | null): str
  */
 export function paperBlockedOrdersLine(reading: PaperBlockedOrders | null): string {
   if (reading === null) return ''
-  return `最小交易金额 ${plain(reading.min_trade_notional)} 拦下 ${reading.total} 笔订单,合计 ${money(reading.notional)}。`
+  return `最小交易金额 ${plain(reading.min_trade_notional)} 拦下 ${reading.total} 笔订单，合计 ${money(reading.notional)}。`
 }
 
 /**
@@ -90,13 +90,13 @@ export function paperBlockedOrdersLine(reading: PaperBlockedOrders | null): stri
  */
 export function paperBlockedOrderLines(reading: PaperBlockedOrders | null): string[] {
   if (reading === null) return []
-  return reading.orders.map((order) => `被拦下:${orderLine(order)}`)
+  return reading.orders.map((order) => `被拦下：${orderLine(order)}`)
 }
 
 /** How many orders are listed of the whole, in Chinese; '' while the block lists them all. */
 export function paperBlockedOrdersListedLine(reading: PaperBlockedOrders | null): string {
   if (reading === null || reading.orders.length >= reading.total) return ''
-  return `共 ${reading.total} 笔,列出 ${reading.orders.length} 笔,按金额从大到小。`
+  return `共 ${reading.total} 笔，列出 ${reading.orders.length} 笔，按金额从大到小。`
 }
 
 function header(reading: PaperBlockedOrders): string {

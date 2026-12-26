@@ -2,8 +2,12 @@
 
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
+import { ElapsedNote } from '@/components/ui/elapsed-note'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { DatePicker } from '@/components/ui/date-picker'
+import { DateRangePresets } from './DateRangePresets'
+import { recentRange } from '@/lib/date-range'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Select,
@@ -21,9 +25,12 @@ import {
   type StrategiesResponse,
 } from '@/lib/utils'
 import { backtestStrategyLabel } from '@/lib/strategy-label'
+import { backtestErrorZh } from '@/lib/api-error'
+import { formatParamsZh } from '@/lib/param-names'
 import { formatSignedPercent } from '@/lib/format'
 import { parseNumberList, requireDateField, requireDateOrder, requireNonEmptyText, requireNumberField } from '@/lib/parse'
 import { calibrationVerdict } from '@/lib/verdicts'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 // Same filter as the walk-forward tab: buy-and-hold has no entry signal to
 // calibrate (its single "entry" is bar zero — time itself, not a signal).
@@ -31,10 +38,12 @@ const TUNABLE_STRATEGIES = new Set(['sma_crossover', 'rsi_strategy', 'macd_strat
 
 export function CalibrationForm() {
   const [strategies, setStrategies] = useState<StrategiesResponse | null>(null)
-  const [symbol, setSymbol] = useState('AAPL')
+  const [symbol, setSymbol] = useState('')
   const [strategy, setStrategy] = useState('sma_crossover')
-  const [startDate, setStartDate] = useState('2021-01-01')
-  const [endDate, setEndDate] = useState('2024-01-01')
+  // The form opens on the last 3 years ending today, so a run on the defaults reads the latest bars.
+  const [range] = useState(() => recentRange(3))
+  const [startDate, setStartDate] = useState(range.start)
+  const [endDate, setEndDate] = useState(range.end)
   const [horizons, setHorizons] = useState('20, 60')
   const [benchmark, setBenchmark] = useState('')
   const [smaShort, setSmaShort] = useState('20')
@@ -96,7 +105,7 @@ export function CalibrationForm() {
 
       setResult(await API.calibrateSignals(request))
     } catch (err) {
-      setError(err instanceof Error ? err.message : '校准失败')
+      setError(err instanceof Error ? backtestErrorZh(err.message) : '校准失败')
     } finally {
       setLoading(false)
     }
@@ -124,7 +133,7 @@ export function CalibrationForm() {
                   value={symbol}
                   onChange={(e) => setSymbol(e.target.value.toUpperCase())}
                   disabled={loading}
-                  placeholder="AAPL / 600000"
+                  placeholder="如 AAPL、600519"
                 />
               </div>
 
@@ -146,30 +155,22 @@ export function CalibrationForm() {
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="cal-start">开始日期</Label>
-                <Input
-                  id="cal-start"
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  disabled={loading}
-                />
+              <div className="flex items-end md:col-span-2">
+                <DateRangePresets disabled={loading} onPick={(start, end) => { setStartDate(start); setEndDate(end) }} />
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="cal-end">结束日期</Label>
-                <Input
-                  id="cal-end"
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  disabled={loading}
-                />
+                <Label>开始日期</Label>
+                <DatePicker aria-label="开始日期" value={startDate} onChange={setStartDate} required yearsBefore={15} yearsAfter={0} disabled={loading} />
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="cal-horizons">持有视野（交易日，逗号分隔）</Label>
+                <Label>结束日期</Label>
+                <DatePicker aria-label="结束日期" value={endDate} onChange={setEndDate} required yearsBefore={15} yearsAfter={0} disabled={loading} />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="cal-horizons">持有视野（交易日，逗号或顿号分隔）</Label>
                 <Input
                   id="cal-horizons"
                   value={horizons}
@@ -196,21 +197,25 @@ export function CalibrationForm() {
                     <Label htmlFor="cal-sma-short">短周期</Label>
                     <Input
                       id="cal-sma-short"
+                      aria-describedby="cal-sma-short-hint"
                       type="number"
                       value={smaShort}
                       onChange={(e) => setSmaShort(e.target.value)}
                       disabled={loading}
                     />
+                    <p id="cal-sma-short-hint" className="text-xs text-muted-foreground">短均线用多少根 K 线平均</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="cal-sma-long">长周期</Label>
                     <Input
                       id="cal-sma-long"
+                      aria-describedby="cal-sma-long-hint"
                       type="number"
                       value={smaLong}
                       onChange={(e) => setSmaLong(e.target.value)}
                       disabled={loading}
                     />
+                    <p id="cal-sma-long-hint" className="text-xs text-muted-foreground">长均线用多少根 K 线平均</p>
                   </div>
                 </>
               )}
@@ -221,31 +226,37 @@ export function CalibrationForm() {
                     <Label htmlFor="cal-rsi-period">RSI 周期</Label>
                     <Input
                       id="cal-rsi-period"
+                      aria-describedby="cal-rsi-period-hint"
                       type="number"
                       value={rsiPeriod}
                       onChange={(e) => setRsiPeriod(e.target.value)}
                       disabled={loading}
                     />
+                    <p id="cal-rsi-period-hint" className="text-xs text-muted-foreground">RSI 用多少根 K 线计算</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="cal-rsi-ob">超买阈值</Label>
                     <Input
                       id="cal-rsi-ob"
+                      aria-describedby="cal-rsi-ob-hint"
                       type="number"
                       value={rsiOverbought}
                       onChange={(e) => setRsiOverbought(e.target.value)}
                       disabled={loading}
                     />
+                    <p id="cal-rsi-ob-hint" className="text-xs text-muted-foreground">RSI 高于此值视为超买</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="cal-rsi-os">超卖阈值</Label>
                     <Input
                       id="cal-rsi-os"
+                      aria-describedby="cal-rsi-os-hint"
                       type="number"
                       value={rsiOversold}
                       onChange={(e) => setRsiOversold(e.target.value)}
                       disabled={loading}
                     />
+                    <p id="cal-rsi-os-hint" className="text-xs text-muted-foreground">RSI 低于此值视为超卖</p>
                   </div>
                 </>
               )}
@@ -256,31 +267,37 @@ export function CalibrationForm() {
                     <Label htmlFor="cal-fast">快线 EMA</Label>
                     <Input
                       id="cal-fast"
+                      aria-describedby="cal-fast-hint"
                       type="number"
                       value={fastPeriod}
                       onChange={(e) => setFastPeriod(e.target.value)}
                       disabled={loading}
                     />
+                    <p id="cal-fast-hint" className="text-xs text-muted-foreground">快线用多少根 K 线平均</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="cal-slow">慢线 EMA</Label>
                     <Input
                       id="cal-slow"
+                      aria-describedby="cal-slow-hint"
                       type="number"
                       value={slowPeriod}
                       onChange={(e) => setSlowPeriod(e.target.value)}
                       disabled={loading}
                     />
+                    <p id="cal-slow-hint" className="text-xs text-muted-foreground">慢线用多少根 K 线平均</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="cal-signal">信号线 EMA</Label>
                     <Input
                       id="cal-signal"
+                      aria-describedby="cal-signal-hint"
                       type="number"
                       value={signalPeriod}
                       onChange={(e) => setSignalPeriod(e.target.value)}
                       disabled={loading}
                     />
+                    <p id="cal-signal-hint" className="text-xs text-muted-foreground">信号线用多少根 K 线平均</p>
                   </div>
                 </>
               )}
@@ -321,7 +338,8 @@ export function CalibrationForm() {
                 </>
               )}
             </Button>
-          </form>
+                    <ElapsedNote active={loading} />
+        </form>
         </CardContent>
       </Card>
 
@@ -345,7 +363,7 @@ function CalibrationResult({ result }: CalibrationResultProps) {
         <CardTitle className="flex items-center justify-between">
           <span>校准结果</span>
           <span className="text-sm font-normal text-muted-foreground">
-            {result.entries_total} 次入场 · {formatParams(result.params)}
+            {result.entries_total} 次入场 · {formatParamsZh(result.params)}
           </span>
         </CardTitle>
       </CardHeader>
@@ -407,13 +425,13 @@ function HorizonBlock({ horizon, block }: { horizon: number; block: CalibrationH
           </div>
 
           {years.length > 0 && (
-            <div className="overflow-x-auto">
+            <ScrollRegion className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
-                    <th className="py-2 pr-4 font-medium">年份</th>
-                    <th className="py-2 pr-4 font-medium">事件数</th>
-                    <th className="py-2 pr-4 font-medium">命中率</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">年份</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">事件数</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">命中率</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -430,7 +448,7 @@ function HorizonBlock({ horizon, block }: { horizon: number; block: CalibrationH
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </>
       )}
@@ -444,8 +462,3 @@ function hitRateColor(rate: number): string {
   return ''
 }
 
-function formatParams(params: Record<string, number>): string {
-  return Object.entries(params)
-    .map(([name, value]) => `${name}=${value}`)
-    .join(' · ')
-}

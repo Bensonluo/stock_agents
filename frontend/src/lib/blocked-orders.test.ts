@@ -84,7 +84,7 @@ describe('paperBlockedOrdersLines', () => {
   it('states the orders held back, what they were worth together, and each one', () => {
     expect(paperBlockedOrdersLines(READING)).toEqual([
       '被最小交易金额拦下的订单 · 3 笔(最小交易金额 500)',
-      '合计 1,234.56;每笔都低于最小交易金额,所以没有下单。平掉持仓的卖出单不论金额多少都会下单。',
+      '合计 1,234.56；每笔都低于最小交易金额，所以没有下单。平掉持仓的卖出单不论金额多少都会下单。',
       '卖出 100 股 600000 · 300.00',
       '买入 40 股 000858 · 480.00',
       '卖出 130 股 600036 · 454.56',
@@ -100,7 +100,7 @@ describe('paperBlockedOrdersLines', () => {
   it('states how many of the orders it lists when the block lists a part of them', () => {
     const lines = paperBlockedOrdersLines({ ...READING, total: 25 })
 
-    expect(lines.at(-1)).toBe('共 25 笔,列出 3 笔,按金额从大到小。')
+    expect(lines.at(-1)).toBe('共 25 笔，列出 3 笔，按金额从大到小。')
   })
 
   it('is empty without a reading', () => {
@@ -111,7 +111,7 @@ describe('paperBlockedOrdersLines', () => {
 describe('paperBlockedOrdersLine', () => {
   it('states in one line what the minimum trade amount held back', () => {
     expect(paperBlockedOrdersLine(READING)).toBe(
-      '最小交易金额 500 拦下 3 笔订单,合计 1,234.56。'
+      '最小交易金额 500 拦下 3 笔订单，合计 1,234.56。'
     )
   })
 
@@ -119,7 +119,7 @@ describe('paperBlockedOrdersLine', () => {
     const reading = { ...READING, total: 1, notional: 300, orders: [ORDER] }
 
     expect(paperBlockedOrdersLine(reading)).toBe(
-      '最小交易金额 500 拦下 1 笔订单,合计 300.00。'
+      '最小交易金额 500 拦下 1 笔订单，合计 300.00。'
     )
   })
 
@@ -131,9 +131,9 @@ describe('paperBlockedOrdersLine', () => {
 describe('paperBlockedOrderLines', () => {
   it('names each order the block lists, told apart from an order the risk gate blocked', () => {
     expect(paperBlockedOrderLines(READING)).toEqual([
-      '被拦下:卖出 100 股 600000 · 300.00',
-      '被拦下:买入 40 股 000858 · 480.00',
-      '被拦下:卖出 130 股 600036 · 454.56',
+      '被拦下：卖出 100 股 600000 · 300.00',
+      '被拦下：买入 40 股 000858 · 480.00',
+      '被拦下：卖出 130 股 600036 · 454.56',
     ])
   })
 

@@ -11,7 +11,7 @@ const DIMENSION_ORDER = Object.keys(DIMENSION_ZH)
 
 const reasonZh = (reason: string): string => {
   const short = /^(\d+) runs < (\d+)$/.exec(reason)
-  if (short) return `历史记录 ${short[1]} 次,不足 ${short[2]} 次`
+  if (short) return `历史记录 ${short[1]} 次，不足 ${short[2]} 次`
   if (reason === 'no summary') return '还没有历史记录'
   if (reason === 'no dispersion estimate') return '历史记录太少'
   if (reason === 'no dimension shows positive measured IC') return '各维度的历史 IC 都不为正'
@@ -19,7 +19,7 @@ const reasonZh = (reason: string): string => {
 }
 
 const reasonLineZh = (reason: string): string => {
-  // 不是逐维度的原因串：认得的整句读一遍,其余原样保留。
+  // 不是逐维度的原因串：认得的整句读一遍，其余原样保留。
   if (!reason.includes(': ')) return reasonZh(reason)
   const entries = reason
     .split(';')
@@ -41,7 +41,7 @@ const reasonLineZh = (reason: string): string => {
     if (found) found.names.push(entry.name)
     else grouped.push({ text: entry.text, names: [entry.name] })
   }
-  return grouped.map((group) => group.names.join('、') + group.text).join(';')
+  return grouped.map((group) => group.names.join('、') + group.text).join('；')
 }
 
 export interface WeightProvenanceLike {

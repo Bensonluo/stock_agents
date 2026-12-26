@@ -127,6 +127,7 @@ describe('SignalQualityCard', () => {
     expect(
       await screen.findByText('尚无法与随机排序区分——需要更多已成熟的多标的 run')
     ).toBeInTheDocument()
+    expect(screen.getAllByText(/ · 5 次$/).length).toBeGreaterThan(0)
 
     // Stat tiles carry the aggregate values; the t tile shows NW with its
     // provenance mark.

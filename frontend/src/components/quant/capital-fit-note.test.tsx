@@ -166,7 +166,7 @@ describe('CapitalFitNote', () => {
       '资金适配 · 每手 100 股 · 299 个目标股票里平均保留了 99 个'
     )
     expect(fitNote().textContent).toContain(
-      "保留下来的股票平均占目标权重的 74.32%,并按 1.35 倍放大到资金的 57.59%。"
+      "保留下来的股票平均占目标权重的 74.32%，并按 1.35 倍放大到资金的 57.59%。"
     )
     expect(fitNote().textContent).toContain('没有哪只保留下来的股票被单只上限(资金的 25.00%)调低。')
   })
@@ -176,7 +176,7 @@ describe('CapitalFitNote', () => {
     render(<CapitalFitNote capitalFit={capped} manifest={MANIFEST} />)
 
     expect(fitNote().textContent).toContain(
-      '单只上限(资金的 10.00%)把 6 只保留下来的股票调低到上限(整个运行累计,一只股票每次调仓计一次)。'
+      '单只上限(资金的 10.00%)把 6 只保留下来的股票调低到上限(整个运行累计，一只股票每次调仓计一次)。'
     )
     expect(fitNote().textContent).not.toContain('没有哪只保留下来的股票被调低')
   })
@@ -197,6 +197,12 @@ const shownFitSwitch = () => {
 describe('panel wiring', () => {
   const run = () => fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
   const fitSwitch = () => shownFitSwitch()
+
+  it('MultiStrategyPanel names the save-inputs option by its label', () => {
+    render(<MultiStrategyPanel catalog={CATALOG} />)
+    const box = screen.getByRole('checkbox', { name: '保存本次输入，供方案复算' })
+    expect(box).not.toBeChecked()
+  })
 
   it('MultiStrategyPanel states it after a run that carries the readout, beside the lot-fit note', async () => {
     vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue({

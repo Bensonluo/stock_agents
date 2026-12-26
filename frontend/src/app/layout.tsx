@@ -7,7 +7,7 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Stock Agent · 智能股票研究平台',
-  description: '量化投研工作台:个股的多智能体研究报告与单股回测,选股策略的因子检验、组合回测与滚动前推检验,以及模拟盘。',
+  description: '量化投研工作台：个股的多智能体研究报告与单股回测，选股策略的因子检验、组合回测与滚动前推检验，以及模拟盘。',
 }
 
 export const viewport: Viewport = {
@@ -23,6 +23,13 @@ export default function RootLayout({
     <html lang="zh-CN">
       <body>
         <div className="min-h-screen bg-background flex flex-col">
+          {/* The first thing Tab reaches: past the word mark and the page list, to what the page says. */}
+          <a
+            href="#main"
+            className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-blue-700 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+          >
+            跳到主要内容
+          </a>
           <header className="site-header sticky top-0 z-50 border-b border-slate-200/70 bg-white/80 backdrop-blur-md">
             <div className="container mx-auto px-4 py-3">
               <div className="flex items-center justify-between">
@@ -39,12 +46,13 @@ export default function RootLayout({
               </div>
             </div>
           </header>
-          <main className="flex-1">
+          {/* The phone tab bar is fixed at the bottom, so the page ends above it on a phone. */}
+          <main id="main" tabIndex={-1} className="flex-1 pb-16 sm:pb-0 outline-none">
             {children}
           </main>
           <footer className="site-footer border-t border-slate-200/70 mt-12">
             <div className="container mx-auto px-4 py-5 text-center text-xs text-muted-foreground">
-              Stock Agent · 多智能体股票研究系统 · 报告仅供研究参考,不构成投资建议
+              Stock Agent · 多智能体股票研究系统 · 报告仅供研究参考，不构成投资建议
             </div>
           </footer>
         </div>

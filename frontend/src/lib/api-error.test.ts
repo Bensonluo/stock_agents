@@ -97,7 +97,7 @@ describe('apiErrorMessage gate-status mapping (iteration 176)', () => {
       headers: { 'Retry-After': '42', 'Content-Type': 'application/json' },
     })
     expect(await apiErrorMessage(response, 'Analysis request failed')).toBe(
-      '请求过于频繁,请 42 秒后再试',
+      '请求过于频繁，请 42 秒后再试',
     )
   })
 
@@ -106,7 +106,7 @@ describe('apiErrorMessage gate-status mapping (iteration 176)', () => {
       status: 429,
       headers: { 'Content-Type': 'application/json' },
     })
-    expect(await apiErrorMessage(response, 'Analysis request failed')).toBe('请求过于频繁,请稍后再试')
+    expect(await apiErrorMessage(response, 'Analysis request failed')).toBe('请求过于频繁，请稍后再试')
   })
 
   it('maps 503 (capacity gate) to the busy friendly line', async () => {
@@ -114,7 +114,7 @@ describe('apiErrorMessage gate-status mapping (iteration 176)', () => {
       status: 503,
       headers: { 'Content-Type': 'application/json' },
     })
-    expect(await apiErrorMessage(response, 'Analysis request failed')).toBe('服务器繁忙,请稍后再试')
+    expect(await apiErrorMessage(response, 'Analysis request failed')).toBe('服务器繁忙，请稍后再试')
   })
 
   it('leaves non-gate statuses on the existing contract (422 detail verbatim)', async () => {

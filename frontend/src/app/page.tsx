@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ArrowRight, CalendarClock, CheckCircle2, LayoutDashboard, Lightbulb, LineChart, ListTodo, Loader2, Search } from 'lucide-react'
+import { ArrowRight, CalendarClock, CheckCircle2, LayoutDashboard, Lightbulb, LineChart, ListTodo, Loader2, RotateCcw, Search } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { InboxCard } from '@/components/workbench/InboxCard'
 import { Badge } from '@/components/ui/badge'
@@ -14,10 +14,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Progress } from '@/components/ui/progress'
+import { ReadOnlyNotice } from '@/components/tracking/ReadOnlyNotice'
+import { PageSkeleton } from '@/components/ui/skeleton'
 import { getWorkbench, Workbench } from '@/lib/workbench-api'
+import { DocumentTitle } from '@/components/layout/DocumentTitle'
 
 export default function HomePage() {
-  return <Suspense fallback={<p className="container max-w-6xl px-4 py-10 text-sm text-muted-foreground">加载中…</p>}><WorkbenchHome /></Suspense>
+  return <Suspense fallback={<div className="container max-w-6xl min-w-0 px-4 py-6"><PageSkeleton /></div>}><WorkbenchHome /></Suspense>
 }
 
 function LoadingLine({ text }: { text: string }) {
@@ -31,20 +34,20 @@ function WorkbenchHome() {
   const forwarding = params.has('symbols') || params.has('symbol')
   const [data, setData] = useState<Workbench | null>(null)
   const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
   const [symbol, setSymbol] = useState('')
   useEffect(() => {
     if (forwarding) { router.replace(`/research?${query}`); return }
     let active = true
     getWorkbench().then(value => { if (active) setData(value) }).catch(() => { if (active) setError('工作台加载失败，请稍后重试。') })
     return () => { active = false }
-  }, [forwarding, query, router])
-  if (forwarding) return <main className="container max-w-6xl px-4 py-10"><LoadingLine text="正在打开预填的研究表单…" /></main>
-  return <main className="container max-w-6xl min-w-0 space-y-6 px-4 py-6">
-    <PageHeader eyebrow="投研" title="工作台" description="查看跟踪变化，继续个股研究。" icon={LayoutDashboard} />
-    {error && <Notice tone="error" role="alert">{error}</Notice>}
-    {!data && !error && <LoadingLine text="加载中…" />}
+  }, [forwarding, query, router, revision])
+  if (forwarding) return <div className="container max-w-6xl px-4 py-10"><LoadingLine text="正在打开预填的研究表单…" /></div>
+  return <div className="container max-w-6xl min-w-0 space-y-6 px-4 py-6">
+    <DocumentTitle title="工作台" /><PageHeader eyebrow="投研" title="工作台" description={data && !data.workspace.writable ? '开始个股研究，回看报告，再做个股回测。' : '查看跟踪变化，继续个股研究。'} icon={LayoutDashboard} />
+    {error && <Notice tone="error" role="alert" action={<Button type="button" variant="outline" size="sm" onClick={() => { setError(''); setRevision(value => value + 1) }}><RotateCcw className="h-4 w-4 mr-1.5" aria-hidden />重试</Button>}>{error}</Notice>}
+    {!data && !error && <PageSkeleton />}
     {data && <div className="space-y-6">
-      {!data.workspace.writable && <Notice role="status">共享模式下，个人记录不可用；切换到单人本地模式后可使用跟踪。</Notice>}
       {data.workspace.writable && !data.empty && <>
         <section aria-label="跟踪概况" className="grid gap-4 sm:grid-cols-3">
           <Card className="border-slate-200/80 shadow-sm">
@@ -113,14 +116,17 @@ function WorkbenchHome() {
         </CardContent>
       </Card>
 
+      {/* Stated under the research card: the page opens on what a reader can do here. */}
+      {!data.workspace.writable && <ReadOnlyNotice what="跟踪不能新增" />}
       {(data.empty || !data.workspace.writable) && <Card className="border-slate-200/80 shadow-sm">
         <CardHeader className="space-y-1 p-5 pb-4">
           <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900"><Lightbulb className="h-4 w-4 text-amber-500" aria-hidden />示例问题</h2>
-          <CardDescription>还没有个人记录时，可以先从这些问题开始。</CardDescription>
+          <CardDescription>点一个问题，会打开研究表单并填好它，再填上股票代码就可以开始。</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 p-5 pt-0">
-          <ul className="grid gap-2">{data.examples.questions.map(question => <li key={question} className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-700">{question}</li>)}</ul>
-          <p className="text-xs text-muted-foreground">虚构数据 · {data.examples.fictional_example.symbol} · {data.examples.fictional_example.title} · {data.examples.fictional_example.note}</p>
+          {/* Each question opens the research form with it filled in; the stock is the reader's to name. */}
+          <ul className="flex flex-wrap gap-2 text-sm text-slate-700">{data.examples.questions.map(question => <li key={question}><Link className="inline-block rounded-full border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" href={`/research?q=${encodeURIComponent(question)}`}>{question}</Link></li>)}</ul>
+          <p className="text-xs text-muted-foreground">{data.examples.fictional_example.title} · {data.examples.fictional_example.note}</p>
         </CardContent>
       </Card>}
 
@@ -131,10 +137,10 @@ function WorkbenchHome() {
         </CardHeader>
         <CardContent className="p-5 pt-0">
           {data.recent.reports.length === 0
-            ? <EmptyState title="暂无近期研究。" description="完成一次个股研究后，报告会列在这里。" />
+            ? <EmptyState title="暂无近期研究。" description="完成一次个股研究后，报告会列在这里。" action={<Link href="/research" className="text-sm font-medium text-blue-700 underline underline-offset-4">去个股研究</Link>} />
             : <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">{data.recent.reports.map(report => <li key={report.thread_id} className="px-3 py-2.5 text-sm"><Link className="font-medium text-blue-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" href={`/result?thread_id=${encodeURIComponent(report.thread_id)}`}>{report.symbol} · {report.action} · {report.created_at}</Link></li>)}</ul>}
         </CardContent>
       </Card>}
     </div>}
-  </main>
+  </div>
 }

@@ -202,15 +202,15 @@ export function capitalFitLines(summary: CapitalFitSummary, run: LotFitRun): str
   ]
   if (summary.avg_kept_names === 0) {
     lines.push(
-      '按这个资金规模,平均没有哪只目标股票能以整手持有一手以上,所以适配后的目标全为现金。'
+      '按这个资金规模，平均没有哪只目标股票能以整手持有一手以上，所以适配后的目标全为现金。'
     )
     return lines
   }
   lines.push(
-    `保留下来的股票平均占目标权重的 ${percent(summary.avg_kept_share)},并按 ${summary.avg_scale.toFixed(2)} 倍放大到资金的 ${percent(summary.avg_gross)}。`
+    `保留下来的股票平均占目标权重的 ${percent(summary.avg_kept_share)}，并按 ${summary.avg_scale.toFixed(2)} 倍放大到资金的 ${percent(summary.avg_gross)}。`
   )
   lines.push(
-    capLine(summary.max_weight, summary.capped_names_total, '(整个运行累计,一只股票每次调仓计一次)')
+    capLine(summary.max_weight, summary.capped_names_total, '(整个运行累计，一只股票每次调仓计一次)')
   )
   return lines
 }
@@ -228,12 +228,12 @@ export function paperCapitalFitLines(fit: PaperCapitalFit | null): string[] {
   ]
   if (fit.kept_names === 0) {
     lines.push(
-      '按这个资金规模,没有哪只目标股票能以整手持有一手以上,所以适配后的目标是全现金。'
+      '按这个资金规模，没有哪只目标股票能以整手持有一手以上，所以适配后的目标是全现金。'
     )
     return lines
   }
   lines.push(
-    `保留下来的股票占目标权重的 ${percent(fit.kept_weight / fit.target_gross)},并按 ${fit.scale.toFixed(2)} 倍放大到资金的 ${percent(fit.gross)}。`
+    `保留下来的股票占目标权重的 ${percent(fit.kept_weight / fit.target_gross)}，并按 ${fit.scale.toFixed(2)} 倍放大到资金的 ${percent(fit.gross)}。`
   )
   lines.push(capLine(fit.max_weight, fit.capped_names, ''))
   return lines
@@ -246,9 +246,9 @@ export function paperCapitalFitLines(fit: PaperCapitalFit | null): string[] {
 export function paperCapitalFitLine(fit: PaperCapitalFit | null): string {
   if (fit === null || fit.target_names === 0) return ''
   if (fit.kept_names === 0) {
-    return `资金适配没有保留 ${fit.target_names} 个目标股票中的任何一只:按这个资金规模没有哪只能以整手持有一手以上,适配后的目标是全现金。`
+    return `资金适配没有保留 ${fit.target_names} 个目标股票中的任何一只：按这个资金规模没有哪只能以整手持有一手以上，适配后的目标是全现金。`
   }
-  return `资金适配保留了 ${fit.target_names} 个目标股票里的 ${fit.kept_names} 只,并按 ${fit.scale.toFixed(2)} 倍放大到资金的 ${percent(fit.gross)};保留下来的股票占目标权重的 ${percent(fit.kept_weight / fit.target_gross)}。`
+  return `资金适配保留了 ${fit.target_names} 个目标股票里的 ${fit.kept_names} 只，并按 ${fit.scale.toFixed(2)} 倍放大到资金的 ${percent(fit.gross)}；保留下来的股票占目标权重的 ${percent(fit.kept_weight / fit.target_gross)}。`
 }
 
 /** The cap on one kept name, and whether it cut any name down to it. */

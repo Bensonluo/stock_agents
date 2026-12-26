@@ -175,9 +175,9 @@ function cycleResult(overrides: Partial<PaperCycleAccountReport>): PaperCycleRes
 
 const REBALANCED: Partial<PaperCycleAccountReport> = { status: 'rebalanced', rebalance_due: true, fills: 23 }
 const KEPT_LINE =
-  "资金适配保留了 300 个目标股票里的 23 只,并按 1.84 倍放大到资金的 86.19%;保留下来的股票占目标权重的 54.33%。"
+  "资金适配保留了 300 个目标股票里的 23 只，并按 1.84 倍放大到资金的 86.19%；保留下来的股票占目标权重的 54.33%。"
 const NONE_LINE =
-  '资金适配没有保留 300 个目标股票中的任何一只:按这个资金规模没有哪只能以整手持有一手以上,适配后的目标是全现金。'
+  '资金适配没有保留 300 个目标股票中的任何一只：按这个资金规模没有哪只能以整手持有一手以上，适配后的目标是全现金。'
 const fitNote = () => screen.queryByRole('note', { name: '上次调仓的资金适配' })
 const rowLines = () => screen.getAllByRole('listitem').map((line) => line.textContent)
 
@@ -212,7 +212,7 @@ describe('PaperCapitalFitNote', () => {
       '资金适配 · 每手 100 股 · 300 个目标股票里保留了 23 个'
     )
     expect(fitNote()?.textContent).toContain(
-      "保留下来的股票占目标权重的 54.33%,并按 1.84 倍放大到资金的 86.19%。"
+      "保留下来的股票占目标权重的 54.33%，并按 1.84 倍放大到资金的 86.19%。"
     )
     expect(fitNote()?.textContent).toContain('没有哪只保留下来的股票被单只上限(资金的 25.00%)调低。')
   })
@@ -222,7 +222,7 @@ describe('PaperCapitalFitNote', () => {
 
     expect(fitNote()?.textContent).toContain('资金适配 · 每手 100 股 · 300 个目标股票里保留了 0 个')
     expect(fitNote()?.textContent).toContain(
-      '按这个资金规模,没有哪只目标股票能以整手持有一手以上,所以适配后的目标是全现金。'
+      '按这个资金规模，没有哪只目标股票能以整手持有一手以上，所以适配后的目标是全现金。'
     )
   })
 })
@@ -242,9 +242,9 @@ describe('CycleReport', () => {
 
     const lines = rowLines()
     expect(lines).toContain(NONE_LINE)
-    expect(lines).toContain('没有股票带目标权重,所以这次调仓什么都没买。')
+    expect(lines).toContain('没有股票带目标权重，所以这次调仓什么都没买。')
     expect(lines.indexOf(NONE_LINE)).toBeLessThan(
-      lines.indexOf('没有股票带目标权重,所以这次调仓什么都没买。')
+      lines.indexOf('没有股票带目标权重，所以这次调仓什么都没买。')
     )
   })
 
@@ -288,7 +288,7 @@ describe('PaperOMSPanel', () => {
 
     const note = await screen.findByRole('note', { name: '上次调仓的资金适配' })
     expect(note.textContent).toContain('300 个目标股票里保留了 23 个')
-    expect(note.textContent).toContain("占目标权重的 54.33%,并按 1.84 倍放大")
+    expect(note.textContent).toContain("占目标权重的 54.33%，并按 1.84 倍放大")
   })
 
   it('states nothing about the fit after a rebalance whose response carries no reading', async () => {

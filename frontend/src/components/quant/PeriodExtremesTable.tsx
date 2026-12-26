@@ -2,13 +2,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 
 import { metricSectionZh } from '@/lib/metric-label-zh'
 import { readPeriodExtremes, type PeriodMetrics } from '@/lib/period-extremes'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 const HEAD = 'px-2 py-1 font-medium text-muted-foreground'
 const CELL = 'px-2 py-1 text-right font-mono'
 
 // Coloured by the sign of the reading: a run that only lost states its best as a loss.
 function cellClass(reading: string): string {
-  return reading.startsWith('-') ? 'text-red-600' : 'text-green-600'
+  return reading.startsWith('-') ? 'text-red-600' : 'text-green-700'
 }
 
 /** The best and the worst calendar period of a run, beside its benchmark's when it states one. */
@@ -28,21 +29,21 @@ export function PeriodExtremesTable({
       <CardHeader>
         <CardTitle className="text-base">{title}</CardTitle>
         <CardDescription>
-          每个完整日历周期的收益复合而成;运行开始或结束所在的周期不计入,所以运行较短时行数也少。
+          每个完整日历周期的收益复合而成；运行开始或结束所在的周期不计入，所以运行较短时行数也少。
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
+        <ScrollRegion className="overflow-x-auto">
           <table aria-label={title} className="w-full text-xs">
             <thead>
               <tr>
-                <th className={`${HEAD} text-left`}>周期</th>
-                <th className={`${HEAD} text-right`}>策略最好</th>
-                <th className={`${HEAD} text-right`}>策略最差</th>
+                <th scope="col" className={`${HEAD} text-left`}>周期</th>
+                <th scope="col" className={`${HEAD} text-right`}>策略最好</th>
+                <th scope="col" className={`${HEAD} text-right`}>策略最差</th>
                 {withBenchmark && (
                   <>
-                    <th className={`${HEAD} text-right`}>基准最好</th>
-                    <th className={`${HEAD} text-right`}>基准最差</th>
+                    <th scope="col" className={`${HEAD} text-right`}>基准最好</th>
+                    <th scope="col" className={`${HEAD} text-right`}>基准最差</th>
                   </>
                 )}
               </tr>
@@ -67,7 +68,7 @@ export function PeriodExtremesTable({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       </CardContent>
     </Card>
   )

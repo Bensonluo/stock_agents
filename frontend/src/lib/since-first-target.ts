@@ -60,7 +60,7 @@ export function sinceFirstTargetLines(reading: SinceFirstTarget): string[] {
         }`
   return [
     `从首个目标日起 · ${reading.date}`,
-    `它之前有 ${reading.bars_before} 根 bar 的预热,全部为现金。从前一日收盘起读,共 ${reading.bars} 个收益:收益 ${pct(
+    `它之前有 ${reading.bars_before} 根 bar 的预热，全部为现金。从前一日收盘起读，共 ${reading.bars} 个收益：收益 ${pct(
       reading.total_return,
     )} · 夏普比率 ${sharpe} · 最大回撤 ${pct(reading.max_drawdown)}${benchmark}`,
   ]

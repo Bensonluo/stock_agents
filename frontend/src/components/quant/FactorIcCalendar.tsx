@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { keyAsName, type SleeveNamer } from '@/lib/sleeve-names'
 import { buildIcCalendar, cellShade } from '@/lib/factor-ic-calendar'
 import { fmtNum } from './format'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 const MAX_COLUMNS = 12
 
@@ -51,13 +52,13 @@ export function FactorIcCalendar({ result, nameOf = keyAsName }: FactorIcCalenda
         </label>
       </div>
       {unlisted > 0 && <p className="text-xs text-muted-foreground">{unlisted} 个因子未列出。</p>}
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-xs" aria-label={`按月的 Rank IC · 周期 ${label}`}>
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">月份</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium">月份</th>
               {factors.map((name) => (
-                <th key={name} className="px-2.5 py-2 text-right font-medium">
+                <th scope="col" key={name} className="px-2.5 py-2 text-right font-medium">
                   {nameOf(name)}
                 </th>
               ))}
@@ -80,14 +81,14 @@ export function FactorIcCalendar({ result, nameOf = keyAsName }: FactorIcCalenda
             ))}
           </tbody>
         </table>
-      </div>
-      <div className="overflow-x-auto rounded-lg border border-border">
+      </ScrollRegion>
+      <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-xs" aria-label={`按年的 Rank IC · 周期 ${label}`}>
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">年份</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium">年份</th>
               {factors.map((name) => (
-                <th key={name} className="px-2.5 py-2 text-right font-medium">
+                <th scope="col" key={name} className="px-2.5 py-2 text-right font-medium">
                   {nameOf(name)}
                 </th>
               ))}
@@ -109,9 +110,9 @@ export function FactorIcCalendar({ result, nameOf = keyAsName }: FactorIcCalenda
             ))}
           </tbody>
         </table>
-      </div>
-      <p className="text-[11px] text-muted-foreground">
-        按年的表给出当年的平均 Rank IC,括号里是它的 Newey-West t 值;按月的表给出当月的平均 Rank IC。
+      </ScrollRegion>
+      <p className="text-xs text-muted-foreground">
+        按年的表给出当年的平均 Rank IC，括号里是它的 Newey-West t 值；按月的表给出当月的平均 Rank IC。
       </p>
     </div>
   )

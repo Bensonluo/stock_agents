@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSourceHealthResponse } from '@/lib/monitoring-types'
 import type { ProviderBackoffRow } from '@/lib/provider-backoff'
-import { DataSourceHealthPanel } from './DataSourceHealthPanel'
+import { DataSourceHealthPanel, sourceSummary } from './DataSourceHealthPanel'
 
 // The note counts down against the clock, so the clock is fixed four minutes before
 // a pause is due to end. The backend writes a deadline as wall-clock time in its own
@@ -56,6 +56,47 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('DataSourceHealthPanel data sources', () => {
+  afterEach(cleanup)
+
+  it('counts the sources in trouble in the header, and adds nothing while none is', () => {
+    expect(sourceSummary({ a: { ok: 1, fallback: 0, fail: 0 }, b: { ok: 0, fallback: 0, fail: 0 } })).toBe(
+      '2 个源'
+    )
+    expect(
+      sourceSummary({
+        a: { ok: 1, fallback: 0, fail: 0 },
+        b: { ok: 0, fallback: 0, fail: 6 },
+        c: { ok: 2, fallback: 0, fail: 1 },
+        d: { ok: 0, fallback: 0, fail: 3 },
+      })
+    ).toBe('4 个源 · 不可用 2 · 部分失败 1')
+    expect(sourceSummary({})).toBe('0 个源')
+  })
+
+  it('names the state of each source in words, beside its dot', () => {
+    render(
+      <DataSourceHealthPanel
+        health={
+          {
+            providers: {
+              'tencent-benchmark': { ok: 6, fallback: 0, fail: 0 },
+              'yfinance-hist': { ok: 0, fallback: 0, fail: 6 },
+              'sina-us-hist': { ok: 0, fallback: 0, fail: 0 },
+            },
+          } as unknown as DataSourceHealthResponse
+        }
+      />
+    )
+    const sources = screen.getAllByTitle(/^(tencent-benchmark|yfinance-hist|sina-us-hist)$/)
+    expect(sources.map((source) => source.nextElementSibling?.textContent)).toEqual([
+      '不可用',
+      '正常',
+      '尚未调用',
+    ])
+  })
+})
+
 describe('DataSourceHealthPanel back-off note', () => {
   it('stays hidden while there is nothing to report', () => {
     const { rerender } = render(<DataSourceHealthPanel health={null} />)
@@ -73,7 +114,7 @@ describe('DataSourceHealthPanel back-off note', () => {
     render(<DataSourceHealthPanel health={health({ 'yfinance-hist': row() })} />)
 
     expect(note().textContent).toContain('线路退避 · 1 条暂停或探测中')
-    expect(rows()).toEqual([['yfinance-hist', SKIPPED_234, PAUSED_FOR_4]])
+    expect(rows()).toEqual([['Yahoo 历史行情', SKIPPED_234, PAUSED_FOR_4]])
   })
 
   it('counts the lengthened pauses, and only when there were some', () => {
@@ -85,7 +126,7 @@ describe('DataSourceHealthPanel back-off note', () => {
   it('says that a probe is in flight', () => {
     render(<DataSourceHealthPanel health={health({ 'akshare-cn-hist': row(PROBING) })} />)
 
-    expect(rows()).toEqual([['akshare-cn-hist', SKIPPED_234, '探测中，已放行一次调用']])
+    expect(rows()).toEqual([['AkShare A 股历史行情', SKIPPED_234, '探测中，已放行一次调用']])
   })
 
   it('says a pause is over and that the next call will be the probe', () => {
@@ -93,7 +134,7 @@ describe('DataSourceHealthPanel back-off note', () => {
       <DataSourceHealthPanel health={health({ 'yfinance-hist': row({ paused_until: '2026-10-22T11:59:00+08:00' }) })} />
     )
 
-    expect(rows()).toEqual([['yfinance-hist', SKIPPED_234, DUE]])
+    expect(rows()).toEqual([['Yahoo 历史行情', SKIPPED_234, DUE]])
   })
 
   it('reads a pause with no deadline it can read the same way', () => {
@@ -110,7 +151,7 @@ describe('DataSourceHealthPanel back-off note', () => {
     render(<DataSourceHealthPanel health={health({ 'yfinance-hist': row(OPEN) })} />)
 
     expect(note().textContent).toContain('线路退避 · 暂停过的线路已恢复')
-    expect(rows()).toEqual([['yfinance-hist', SKIPPED_234, '已恢复']])
+    expect(rows()).toEqual([['Yahoo 历史行情', SKIPPED_234, '已恢复']])
   })
 
   it('lists the held legs before the recovered ones', () => {
@@ -127,10 +168,10 @@ describe('DataSourceHealthPanel back-off note', () => {
 
     expect(note().textContent).toContain('2 条暂停或探测中')
     expect(rows().map((parts) => parts[0])).toEqual([
-      'akshare-cn-hist',
-      'em-news-cn',
-      'tencent-cn-hist',
-      'yfinance-hist',
+      'AkShare A 股历史行情',
+      '东方财富 新闻',
+      '腾讯 A 股历史行情',
+      'Yahoo 历史行情',
     ])
   })
 
@@ -138,9 +179,9 @@ describe('DataSourceHealthPanel back-off note', () => {
     render(<DataSourceHealthPanel health={health({ 'yfinance-hist': row(), 'akshare-cn-hist': row(OPEN) })} />)
 
     const statuses = items().map((item) => item.lastElementChild)
-    expect(statuses[0]).toHaveClass('text-amber-600')
+    expect(statuses[0]).toHaveClass('text-amber-700')
     expect(statuses[1]).toHaveClass('text-muted-foreground')
-    expect(statuses[1]).not.toHaveClass('text-amber-600')
+    expect(statuses[1]).not.toHaveClass('text-amber-700')
   })
 
   it('rounds the time left up to whole minutes', () => {
@@ -174,7 +215,7 @@ describe('DataSourceHealthPanel back-off note', () => {
     )
 
     expect(note().textContent).toContain('1 条暂停或探测中')
-    expect(rows()).toEqual([['akshare-cn-hist', SKIPPED_234, PAUSED_FOR_4]])
+    expect(rows()).toEqual([['AkShare A 股历史行情', SKIPPED_234, PAUSED_FOR_4]])
   })
 
   it('explains the mechanism in one line', () => {
@@ -207,6 +248,35 @@ describe('DataSourceHealthPanel back-off note', () => {
 
     expect(screen.getByText('数据源健康')).toBeInTheDocument()
     expect(screen.getByText('成功 299')).toBeInTheDocument()
+    expect(screen.getByText(/^上次成功 /)).toBeInTheDocument()
     expect(screen.getByText('进程内计数，重启后清零')).toBeInTheDocument()
+  })
+})
+
+describe('DataSourceHealthPanel row order', () => {
+  afterEach(cleanup)
+
+  it('lists the sources in trouble first, each group in the order the response names', () => {
+    render(
+      <DataSourceHealthPanel
+        health={
+          {
+            providers: {
+              fine: { ok: 9, fallback: 0, fail: 0 },
+              partly: { ok: 1, fallback: 0, fail: 7 },
+              idle: { ok: 0, fallback: 0, fail: 0 },
+              gone: { ok: 0, fallback: 0, fail: 13 },
+            },
+            generated_at: '2026-10-22T04:00:00Z',
+          } as unknown as DataSourceHealthResponse
+        }
+      />
+    )
+    expect(Array.from(screen.getAllByTitle(/^(fine|partly|idle|gone)$/), (n) => n.getAttribute('title'))).toEqual([
+      'gone',
+      'partly',
+      'fine',
+      'idle',
+    ])
   })
 })

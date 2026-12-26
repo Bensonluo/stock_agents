@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Notice } from '@/components/ui/notice'
+import { PageSkeleton } from '@/components/ui/skeleton'
 import { ExecutionReview } from './ExecutionReview'
 
 function Reading({ name, reading }: { name: string; reading: Dimension }) {
@@ -59,7 +60,7 @@ export function ReviewDetail({ checkId }: { checkId: string }) {
   const [version, setVersion] = useState<'visible_then' | 'as_corrected'>('visible_then')
   useEffect(() => { reviews.detail(checkId).then(setData).catch(() => setError('加载复查失败')) }, [checkId])
   if (error) return <Notice tone="error" role="alert">{error}</Notice>
-  if (!data) return <p className="text-sm text-muted-foreground">正在加载复查</p>
+  if (!data) return <PageSkeleton cards={2} rows={3} label="正在加载复查…" />
   return <div className="min-w-0 space-y-5">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex items-start gap-4">

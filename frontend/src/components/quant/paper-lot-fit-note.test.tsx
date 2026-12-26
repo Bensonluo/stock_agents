@@ -206,10 +206,10 @@ describe('PaperLotFitNote', () => {
     const note = screen.getByRole('note', { name: '上次调仓的整手取舍' })
     expect(note.textContent).toContain('整手取舍 · 每手 100 股 · 300 个目标股票里 282 个不足一手')
     expect(note.textContent).toContain(
-      '它们的目标权重占资金 50.04%,留在了现金里:不足一手的目标不买入。'
+      '它们的目标权重占资金 50.04%，留在了现金里：不足一手的目标不买入。'
     )
     expect(note.textContent).toContain(
-      '资金大约 4,051,015 时,整手取舍只会让不到 5% 的目标权重落空(这次调仓按 100,000 规划)。'
+      '资金大约 4,051,015 时，整手取舍只会让不到 5% 的目标权重落空(这次调仓按 100,000 规划)。'
     )
   })
 
@@ -218,7 +218,7 @@ describe('PaperLotFitNote', () => {
 
     const note = screen.getByRole('note', { name: '上次调仓的整手取舍' })
     expect(note.textContent).toContain('目标全为现金')
-    expect(note.textContent).toContain('没有股票带目标权重,所以什么都没买。')
+    expect(note.textContent).toContain('没有股票带目标权重，所以什么都没买。')
   })
 })
 
@@ -256,7 +256,7 @@ describe('PaperMinimumTradeNote', () => {
     const note = screen.getByRole('note', { name: '上次调仓的最小交易金额' })
     expect(note.textContent).toContain('最小交易金额 500 · 300 个目标股票里 5 个低于它')
     expect(note.textContent).toContain(
-      '它们的目标权重占资金 0.50%,在该股票未持有时留在现金里:低于最小交易金额的仓位不开仓。'
+      '它们的目标权重占资金 0.50%，在该股票未持有时留在现金里：低于最小交易金额的仓位不开仓。'
     )
   })
 })
@@ -266,7 +266,7 @@ describe('CycleReport', () => {
     render(<CycleReport result={cycleResult({ ...REBALANCED, lot_fit: HELD_BACK })} />)
 
     expect(
-      screen.getByText('整手取舍让 300 个目标股票里的 282 个没有进入持仓;50.04% 的资金留在了现金里。')
+      screen.getByText('整手取舍让 300 个目标股票里的 282 个没有进入持仓；50.04% 的资金留在了现金里。')
     ).toBeTruthy()
   })
 
@@ -274,7 +274,7 @@ describe('CycleReport', () => {
     render(<CycleReport result={cycleResult({ ...REBALANCED, lot_fit: CASH_ALONE })} />)
 
     expect(
-      screen.getByText('没有股票带目标权重,所以这次调仓什么都没买。')
+      screen.getByText('没有股票带目标权重，所以这次调仓什么都没买。')
     ).toBeTruthy()
   })
 
@@ -283,7 +283,7 @@ describe('CycleReport', () => {
 
     expect(
       screen.getByText(
-        '最小交易金额 500 让 300 个目标股票里的 5 个在未持有时没有开仓;0.50% 的资金留在了现金里。'
+        '最小交易金额 500 让 300 个目标股票里的 5 个在未持有时没有开仓；0.50% 的资金留在了现金里。'
       )
     ).toBeTruthy()
   })
@@ -323,7 +323,7 @@ describe('PaperOMSPanel', () => {
 
     const note = await screen.findByRole('note', { name: '上次调仓的整手取舍' })
     expect(note.textContent).toContain('300 个目标股票里 282 个不足一手')
-    expect(note.textContent).toContain('占资金 50.04%,留在了现金里')
+    expect(note.textContent).toContain('占资金 50.04%，留在了现金里')
   })
 
   it('states nothing about lots after a rebalance whose response predates the reading', async () => {
@@ -345,7 +345,7 @@ describe('PaperOMSPanel', () => {
 
     const note = await screen.findByRole('note', { name: '上次调仓的最小交易金额' })
     expect(note.textContent).toContain('300 个目标股票里 5 个低于它')
-    expect(note.textContent).toContain('占资金 0.50%,在该股票未持有时留在现金里')
+    expect(note.textContent).toContain('占资金 0.50%，在该股票未持有时留在现金里')
     // The two notes keep their own roles, so neither hides the other.
     expect(screen.getByRole('note', { name: '上次调仓的整手取舍' })).toBeTruthy()
   })

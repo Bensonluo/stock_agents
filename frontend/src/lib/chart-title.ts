@@ -13,5 +13,5 @@ export function omegaPointLine(title: string, omega: number): string {
   const reading = omega.toFixed(2)
   return IN_ENGLISH.test(title)
     ? `${title}: Omega ${reading}x at a 0% threshold; no bar clears a higher one.`
-    : `${title}:0% 门槛处的 Omega 为 ${reading}x,没有哪根 bar 越过更高的门槛。`
+    : `${title}：0% 门槛处的 Omega 为 ${reading}x，没有哪根 bar 越过更高的门槛。`
 }

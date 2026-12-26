@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -10,7 +10,9 @@ import type { ReactResultResponse } from '@/lib/utils'
 import { toolLabel } from '@/lib/tool-names'
 import { ReactReport } from './ReactReport'
 import { ReportSkeleton } from './ReportSkeleton'
+import { ReportLoadFailure } from './ReportLoadFailure'
 import { BackToTop } from '@/components/layout/BackToTop'
+import { SectionJumps } from '@/components/layout/SectionJumps'
 import {
   ArrowLeft, AlertCircle, Zap, Hash, DollarSign, Wrench, Printer, Copy, Check
 } from 'lucide-react'
@@ -22,6 +24,8 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
   const [result, setResult] = useState<ReactResultResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [revision, setRevision] = useState(0)
+  const mainRef = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
 
   // What was asked; a run stored before the result carried it states nothing.
@@ -40,6 +44,8 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
   }
 
   useEffect(() => {
+    setLoading(true)
+    setError(null)
     const fetchResult = async () => {
       try {
         const data = await API.getReactResult(threadId)
@@ -51,37 +57,24 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
       }
     }
     fetchResult()
-  }, [threadId])
+  }, [threadId, revision])
 
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
-        <main className="max-w-6xl mx-auto px-4 py-6">
+        <div className="max-w-6xl mx-auto px-4 py-6">
           <Card>
             <CardContent className="p-6 md:p-8">
               <ReportSkeleton />
             </CardContent>
           </Card>
-        </main>
+        </div>
       </div>
     )
   }
 
   if (error || !result) {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white p-6">
-        <div className="max-w-md mx-auto">
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="p-6 text-center">
-              <AlertCircle className="h-12 w-12 text-red-400 mx-auto mb-4" />
-              <h2 className="text-lg font-semibold text-red-700 mb-2">加载失败</h2>
-              <p className="text-red-600 mb-4">{error || '未找到结果'}</p>
-              <Button onClick={() => router.push('/')}>开始新分析</Button>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    )
+    return <ReportLoadFailure message={error || '未找到结果'} onRetry={() => setRevision(value => value + 1)} />
   }
 
   return (
@@ -91,6 +84,7 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
           <div className="flex items-center gap-4 min-w-0">
             <Button variant="ghost" size="icon" className="no-print" onClick={() => router.push('/')}>
               <ArrowLeft className="h-5 w-5" />
+              <span className="sr-only">返回工作台</span>
             </Button>
             <div>
               <h1 className="text-2xl font-bold text-slate-900">智能体研究报告</h1>
@@ -111,7 +105,7 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
             >
               {copied ? (
                 <>
-                  <Check className="h-3.5 w-3.5 mr-1.5 text-green-600" />
+                  <Check className="h-3.5 w-3.5 mr-1.5 text-green-700" />
                   已复制
                 </>
               ) : (
@@ -136,8 +130,9 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-4 print:block gap-6">
+      <div ref={mainRef} className="max-w-6xl mx-auto px-4 py-6">
+        <SectionJumps scopeRef={mainRef} />
+        <div className="mt-4 grid grid-cols-1 lg:grid-cols-4 print:block print:mt-0 gap-6">
           {/* Main content: Markdown report */}
           <div className="lg:col-span-3">
             {/* No border or padding in print: the page margin frames the report and no
@@ -204,7 +199,7 @@ export function ReactResultPage({ threadId }: { threadId: string }) {
             </div>
           </div>
         </div>
-      </main>
+      </div>
       <BackToTop />
     </div>
   )

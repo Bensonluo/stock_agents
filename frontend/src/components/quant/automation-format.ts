@@ -196,7 +196,7 @@ export function mandateUniverseOptions(
 const CYCLE_REASONS: ReadonlyMap<string, string> = new Map([
   ['no_mandate', '这个账户没有交易委托。'],
   ['mandate_disabled', '委托已暂停。'],
-  ['kill_switch_active', '熔断中:只更新估值,不调仓。'],
+  ['kill_switch_active', '熔断中：只更新估值，不调仓。'],
   ['already_applied', '这一天已经调过仓。'],
   ['no_fresh_marks', '没有持仓拿到新的收盘价。'],
   ['panel_load_failed', '股票池数据读取失败。'],
@@ -225,11 +225,11 @@ export function describeCycleStatus(status: string): string {
 }
 
 export function cycleSummaryLine(summary: PaperCycleResult['summary']): string {
-  return `${summary.total} 个账户:${summary.marked} 个估值,${summary.rebalanced} 个调仓,${summary.skipped} 个跳过,${summary.failed} 个失败`
+  return `${summary.total} 个账户：${summary.marked} 个估值，${summary.rebalanced} 个调仓，${summary.skipped} 个跳过，${summary.failed} 个失败`
 }
 
 export function schedulerLine(scheduler: PaperCycleStatus['scheduler']): string {
-  if (!scheduler.enabled) return '定时运行已关闭,每日循环只在本页手动启动时运行。'
+  if (!scheduler.enabled) return '定时运行已关闭，每日循环只在本页手动启动时运行。'
   const next =
     scheduler.next_run_at === null
       ? '没有有效的下次运行时间(请检查 QUANT_PAPER_DAILY_TIME)'
@@ -255,7 +255,7 @@ const REB_FREQ: ReadonlyMap<string, string> = new Map([
 ])
 
 export function mandateStatusLine(mandate: PaperMandate | null): string {
-  if (mandate === null) return '没有交易委托,每日循环不会动这个账户。'
-  if (!mandate.enabled) return '委托已暂停,每日循环会跳过这个账户。'
-  return `委托生效中 · ${REB_FREQ.get(mandate.rebalance_freq) ?? mandate.rebalance_freq}调仓,${mandate.strategies.length} 个策略。`
+  if (mandate === null) return '没有交易委托，每日循环不会动这个账户。'
+  if (!mandate.enabled) return '委托已暂停，每日循环会跳过这个账户。'
+  return `委托生效中 · ${REB_FREQ.get(mandate.rebalance_freq) ?? mandate.rebalance_freq}调仓，${mandate.strategies.length} 个策略。`
 }

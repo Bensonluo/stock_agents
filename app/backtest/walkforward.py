@@ -72,8 +72,15 @@ def walk_forward(
         best_params, best_score, train_results = _select_params(
             train, strategy, combos, cost_model, initial_cash, selection_metric
         )
+        # Every bar before the test window warms the indicators: read alone, a window shorter
+        # than an average never forms it and would sit in cash whatever it picked.
         oos = run_backtest(
-            test, strategy=strategy, cost_model=cost_model, initial_cash=initial_cash, **best_params
+            test,
+            strategy=strategy,
+            cost_model=cost_model,
+            initial_cash=initial_cash,
+            history=data.iloc[: start + train_bars],
+            **best_params,
         )
         windows.append(
             {
@@ -183,6 +190,8 @@ def _aggregate(
         ),
         "param_stability": round(modal_count / len(windows), 4) if windows else None,
         "plateau_mean": round(sum(plateaus) / len(plateaus), 4) if plateaus else None,
+        # The band each fold's share was read against, so a reader is told what "near" meant.
+        "plateau_band": PLATEAU_BAND,
         "deflated_sharpe": deflated_sharpe_ratio(
             oos_daily_returns, trial_sharpes, n_configurations
         ),

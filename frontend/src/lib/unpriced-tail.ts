@@ -37,7 +37,7 @@ function count(n: number, noun: string): string {
 export function unpricedTailLines(reading: UnpricedTailReading): string[] {
   return [
     `未定价行情 · ${count(reading.names, '只')} · ${count(reading.bars, '根')}`,
-    `数据源在这些股票的行情末尾给出了最晚到 ${reading.last} 的 bar,但其中没有价格。这些 bar 已被留下,` +
+    `数据源在这些股票的行情末尾给出了最晚到 ${reading.last} 的 bar，但其中没有价格。这些 bar 已被留下，` +
       '行情截至最后一根有价格的 bar。',
   ]
 }
@@ -47,7 +47,7 @@ export function unpricedTailLine(dataMeta: Record<string, unknown>): string {
   const reading = readUnpricedTail(dataMeta.unpriced_tail_bars)
   if (reading === null) return ''
   return (
-    `未定价行情:${count(reading.bars, '根')} / ${count(reading.names, '只')},最晚到 ${reading.last},已被留下; ` +
+    `未定价行情：${count(reading.bars, '根')} / ${count(reading.names, '只')}，最晚到 ${reading.last}，已被留下； ` +
     '行情截至最后一根有价格的 bar。'
   )
 }

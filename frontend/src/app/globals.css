@@ -15,10 +15,10 @@
     --secondary: 210 40% 96.1%;
     --secondary-foreground: 222.2 47.4% 11.2%;
     --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted-foreground: 215.4 16.3% 41%;
     --accent: 210 40% 96.1%;
     --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 0 72.2% 50.6%;
     --destructive-foreground: 210 40% 98%;
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
@@ -55,6 +55,13 @@
   }
   html {
     scroll-behavior: smooth;
+  }
+  /* A checkbox or radio is 13–16 px; its label is the tap target, so it is held
+   * to the 24 CSS-pixel minimum of WCAG 2.5.8 (browsers without :has are unchanged; the build
+   * rejects a nested :not(:disabled) here, so a disabled input's label is sized too). */
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']) {
+    min-height: 24px;
   }
   @media (prefers-reduced-motion: reduce) {
     html {
@@ -235,5 +242,28 @@
   a {
     text-decoration: none;
     color: inherit;
+  }
+}
+
+/* iOS Safari zooms the page when a text control smaller than 16px takes focus;
+   on a phone every text control reads at 16px so the form stays put. */
+@media (max-width: 639px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select:not(#_),
+  textarea:not(#_) {
+    font-size: 1rem;
+  }
+}
+
+/* A thumb needs more room than a pointer: on a phone a button or a text control
+   stands at least 44px tall (WCAG 2.5.5, Apple's 44pt, Material's 48dp). A link
+   inside a sentence is left alone. */
+@media (max-width: 639px) {
+  button:not(#_),
+  [role='button'],
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not(#_),
+  select:not(#_),
+  textarea:not(#_) {
+    min-height: 2.75rem;
   }
 }

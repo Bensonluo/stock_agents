@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Eye, Plus } from 'lucide-react'
+import { Eye, Plus, RotateCcw } from 'lucide-react'
 import { newKey, request, research, type WatchItem } from '@/lib/research-api'
 import { reportHref, researchZh } from '@/lib/research-zh'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import { Notice } from '@/components/ui/notice'
 import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { useWorkspace, WorkspaceNotice } from './Workspace'
+import { marketZh } from '@/lib/key-vocabulary'
 
 export function WatchlistView() {
   const state = useWorkspace()
@@ -70,7 +71,7 @@ export function WatchlistView() {
           {listLoading
             ? <p role="status" className="text-sm text-muted-foreground">正在加载跟踪记录…</p>
             : listError
-              ? <Notice tone="error" role="alert">{listError}</Notice>
+              ? <Notice tone="error" role="alert" action={<Button type="button" variant="outline" size="sm" onClick={() => setRevision(v => v + 1)}><RotateCcw className="h-3.5 w-3.5" />重试</Button>}>{listError}</Notice>
               : items.length === 0
                 ? <EmptyState icon={Eye} title={status ? '当前筛选条件下暂无跟踪记录。' : '暂无跟踪记录，可从空白档案开始。'} />
             : <Table minWidth="min-w-[700px]">
@@ -78,7 +79,7 @@ export function WatchlistView() {
                 <TBody>
                   {items.map(item => <TR key={item.id}>
                     <TD><Link className="font-medium text-blue-700 hover:underline" href={`/watchlist/${encodeURIComponent(item.id)}`}>{item.symbol}</Link></TD>
-                    <TD>{item.market}</TD>
+                    <TD>{marketZh(item.market)}</TD>
                     <TD>{researchZh(item.status)}</TD>
                     <TD className="max-w-xs break-words">{item.latest_thesis?.statement ?? '未填写'}</TD>
                     <TD className="whitespace-nowrap">{item.latest_rule?.target_period ?? '未设'}</TD>
@@ -120,6 +121,12 @@ export function WatchlistView() {
         </CardContent>
       </Card>
     </>}
+    {state.workspace && !state.workspace.writable && !state.error && <EmptyState
+      icon={Eye}
+      title="还没有跟踪。"
+      description="跟踪用来保存一份报告里的判断理由和观察条件，之后回看证据。"
+      action={<Button asChild variant="outline" size="sm"><Link href="/history">查看历史记录</Link></Button>}
+    />}
     {error && <Notice tone="error" role="alert">{error}</Notice>}
   </div>
 }

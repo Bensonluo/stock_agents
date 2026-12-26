@@ -12,7 +12,7 @@ export function WalkForwardCadenceNote({ result }: WalkForwardCadenceNoteProps) 
   const cadence = readWalkForwardCadence(result)
   if (!cadence) return null
   return (
-    <div role="note" aria-label="Rebalance cadence" className="text-xs text-muted-foreground">
+    <div role="note" aria-label="调仓频率" className="text-xs text-muted-foreground">
       {walkForwardCadenceLine(cadence)}
     </div>
   )

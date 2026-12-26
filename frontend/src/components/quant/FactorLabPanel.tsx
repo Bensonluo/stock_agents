@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Loader2, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { RunPreview } from './RunPreview'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,6 +27,8 @@ import { FactorQuantileTable } from './FactorQuantileTable'
 import { SectorNeutralizationNote } from './SectorNeutralizationNote'
 import { UniverseSelect } from './UniverseSelect'
 import { fmtNum, fmtPct, parseSymbols } from './format'
+import { ScrollRegion } from '@/components/ui/scroll-region'
+import { ChosenDescriptions } from './ChosenDescriptions'
 
 export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
   // A factor the catalog names in Chinese reads so in the result; one it does not keeps its key.
@@ -42,6 +45,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
       .slice(0, 5)
       .map((f) => f.name)
   )
+  const chosenFactors = catalog.factors.filter((f) => selectedFactors.includes(f.name))
   const [nQuantiles, setNQuantiles] = useState('4')
   const [neutralizeSectors, setNeutralizeSectors] = useState(true)
   const [loading, setLoading] = useState(false)
@@ -99,7 +103,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             因子检验
           </CardTitle>
           <CardDescription>
-            在股票池上逐个检验因子:用下一根开盘价的远期收益读 Rank IC 与分位收益,看它在不同持有期、不同年份是否稳定,以及因子之间是否重复。做法参照 Alphalens。
+            在股票池上逐个检验因子：用下一根开盘价的远期收益读 Rank IC 与分位收益，看它在不同持有期、不同年份是否稳定，以及因子之间是否重复。做法参照 Alphalens。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -220,6 +224,13 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
               )}
             </div>
 
+            {/* A button's hover text is out of reach on a phone, so each chosen factor states its
+             * description again in a list under the buttons. */}
+            <ChosenDescriptions
+              label="已选因子的说明"
+              items={chosenFactors.map((f) => ({ key: f.name, name: f.name_zh ?? f.name, description: f.description_zh ?? f.description }))}
+            />
+
             {error && (
               <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {error}
@@ -233,6 +244,10 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
           </form>
         </CardContent>
       </Card>
+
+      <RunPreview show={!result && !loading && !error}>
+        每个因子的 Rank IC、分位组收益与按月按年的 IC，因子之间的相关，以及把所有检验放在一起看的多重检验读数。
+      </RunPreview>
 
       {result && (
         <Card>
@@ -259,20 +274,20 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
             <FactorQuantileTable result={result} nameOf={nameOf} />
             <FactorIcCalendar result={result} nameOf={nameOf} />
 
-            <div className="overflow-x-auto rounded-lg border border-border">
+            <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-xs">
                 <thead className="bg-muted/50">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium">因子</th>
-                    <th className="px-2.5 py-2 text-right font-medium">覆盖率</th>
-                    <th className="px-2.5 py-2 text-right font-medium">周期</th>
-                    <th className="px-2.5 py-2 text-right font-medium">Rank IC</th>
-                    <th className="px-2.5 py-2 text-right font-medium">ICIR</th>
-                    <th className="px-2.5 py-2 text-right font-medium">NW t 值</th>
-                    <th className="px-2.5 py-2 text-right font-medium">命中率</th>
-                    <th className="px-2.5 py-2 text-right font-medium">多空价差</th>
-                    <th className="px-2.5 py-2 text-right font-medium">单调性</th>
-                    <th className="px-2.5 py-2 text-right font-medium">1 日自相关</th>
+                    <th scope="col" className="px-3 py-2 text-left font-medium">因子</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">覆盖率</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">周期</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">Rank IC</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">ICIR</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">NW t 值</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">命中率</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">多空价差</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">单调性</th>
+                    <th scope="col" className="px-2.5 py-2 text-right font-medium">1 日自相关</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -294,7 +309,7 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
 
             <CorrelationMatrixTable
               matrix={result.correlation_matrix}

@@ -38,6 +38,10 @@ describe('TradeStatsTable', () => {
     const table = screen.getByRole('table', { name: '交易分析' })
     expect(table.querySelectorAll('tbody tr').length).toBe(15)
     expect(table.textContent).toContain('最长连续盈利4 笔')
+    // The rows that carry a definition state it in text as well as on hover.
+    const notes = screen.getByText('指标说明 · 5 项').closest('details')
+    expect(notes?.querySelectorAll('dt').length).toBe(5)
+    expect(notes?.textContent).toContain('盈亏比盈利回合的盈亏之和除以亏损回合的亏损之和')
     expect(table.textContent).toContain('2.60')
     expect(table.textContent).not.toContain('样本')
     expect(table.textContent).toContain('交易分析')

@@ -10,12 +10,12 @@ describe('sampleWarningZh', () => {
   it('restates the overlapping count in Chinese', () => {
     expect(
       sampleWarningZh({ sample_warning: 'Only 7 overlapping return periods', overlap_observations: 7 })
-    ).toBe('与基准重叠的收益区间只有 7 个,相对风险比率要等记录更长时才趋于稳定。')
+    ).toBe('与基准重叠的收益区间只有 7 个，相对风险比率要等记录更长时才趋于稳定。')
   })
 
   it('keeps the note when the count is missing', () => {
     expect(sampleWarningZh({ sample_warning: 'Only a few' })).toBe(
-      '与基准重叠的收益区间还不多,相对风险比率要等记录更长时才趋于稳定。'
+      '与基准重叠的收益区间还不多，相对风险比率要等记录更长时才趋于稳定。'
     )
   })
 })

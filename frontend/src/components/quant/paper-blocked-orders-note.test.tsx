@@ -174,7 +174,7 @@ describe('PaperBlockedOrdersNote', () => {
     expect(note.textContent).toContain(
       '被最小交易金额拦下的订单 · 3 笔(最小交易金额 500)'
     )
-    expect(note.textContent).toContain('合计 1,234.56;每笔都低于最小交易金额')
+    expect(note.textContent).toContain('合计 1,234.56；每笔都低于最小交易金额')
     expect(note.textContent).toContain('卖出 100 股 600000 · 300.00')
     expect(note.textContent).toContain('买入 40 股 000858 · 480.00')
     expect(note.textContent).toContain('卖出 130 股 600036 · 454.56')
@@ -184,7 +184,7 @@ describe('PaperBlockedOrdersNote', () => {
     render(<PaperBlockedOrdersNote blockedOrders={{ ...HELD_BACK, total: 25 }} />)
 
     const note = screen.getByRole('note', { name: '上次调仓被拦下的订单' })
-    expect(note.textContent).toContain('共 25 笔,列出 3 笔,按金额从大到小。')
+    expect(note.textContent).toContain('共 25 笔，列出 3 笔，按金额从大到小。')
   })
 })
 
@@ -194,11 +194,11 @@ describe('CycleReport', () => {
 
     expect(
       screen.getByText(
-        '最小交易金额 500 拦下 3 笔订单,合计 1,234.56。'
+        '最小交易金额 500 拦下 3 笔订单，合计 1,234.56。'
       )
     ).toBeTruthy()
-    expect(screen.getByText('被拦下:卖出 100 股 600000 · 300.00')).toBeTruthy()
-    expect(screen.getByText('被拦下:买入 40 股 000858 · 480.00')).toBeTruthy()
+    expect(screen.getByText('被拦下：卖出 100 股 600000 · 300.00')).toBeTruthy()
+    expect(screen.getByText('被拦下：买入 40 股 000858 · 480.00')).toBeTruthy()
   })
 
   it('states nothing about held-back orders on a row that carries no block to state', () => {

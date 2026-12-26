@@ -1,7 +1,8 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { API } from '@/lib/utils'
+import { loadErrorZh } from '@/lib/api-error'
 import type {
   SystemHealth, CircuitBreakersResponse, RetryStatsResponse, TimeoutStatsResponse,
 } from '@/lib/utils'
@@ -19,6 +20,9 @@ export interface ResilienceSnapshot {
 // snapshot stays — this panel is a side channel, never the primary view.
 export function useAgentResilience() {
   const [snapshot, setSnapshot] = useState<ResilienceSnapshot | null>(null)
+  // The sentence a reader gets when no snapshot was ever reached; null once one was.
+  const [failure, setFailure] = useState<string | null>(null)
+  const reached = useRef(false)
   const fetchSnapshot = useCallback(async () => {
     try {
       const [health, breakers, retry, timeouts] = await Promise.all([
@@ -28,7 +32,12 @@ export function useAgentResilience() {
         API.getTimeoutStats(),
       ])
       setSnapshot({ health, breakers, retry, timeouts })
-    } catch { /* keep the last snapshot; this panel is a side channel */ }
+      reached.current = true
+      setFailure(null)
+    } catch (error) {
+      // A snapshot already held stays on screen; without one the panel must not read as empty.
+      if (!reached.current) setFailure(loadErrorZh(error, '加载智能体运行状态失败'))
+    }
   }, [])
-  return { snapshot, fetchSnapshot }
+  return { snapshot, failure, fetchSnapshot }
 }

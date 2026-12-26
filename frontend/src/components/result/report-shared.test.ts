@@ -56,10 +56,10 @@ describe('hasOptionImpliedContent', () => {
   })
 })
 
-// 迭代 258:建议买入区曾在 wire 上是 {lower, upper} 对象,ReactReport 用
+// 迭代 258:建议买入区曾在 wire 上是 {lower, upper} 对象，ReactReport 用
 // formatCurrency(对象) 渲染 → isNaN → 恒 '-'(每份报告的死行)。
-// formatEntryBand 是诚实的区间渲染:对象 → 「下沿 – 上沿」,标量 → 单值
-// (旧 wire 兼容),两者皆无 → '-'。
+// formatEntryBand 是诚实的区间渲染：对象 → 「下沿 – 上沿」,标量 → 单值
+// (旧 wire 兼容)，两者皆无 → '-'。
 import { formatEntryBand } from './report-shared'
 
 describe('formatEntryBand', () => {

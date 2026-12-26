@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { PaperCycleRunRecord } from '@/lib/quant-api'
+import { ScrollRegion } from '@/components/ui/scroll-region'
 
 function formatTimestamp(ranAt: string): string {
   return ranAt.replace('T', ' ').slice(0, 19)
@@ -13,7 +14,7 @@ function formatDuration(durationMs: number): string {
 }
 
 function outcomeSummary(run: PaperCycleRunRecord): string {
-  if (run.error) return `出错:${run.error}`
+  if (run.error) return `出错：${run.error}`
   const { total, rebalanced, marked, failed } = run.summary
   const parts = [`${total} 个账户`]
   if (rebalanced > 0) parts.push(`${rebalanced} 个调仓`)
@@ -45,17 +46,17 @@ export function CycleHistoryTable({
           </Button>
         )}
       </div>
-      <div className="overflow-x-auto rounded-lg border border-border text-xs">
+      <ScrollRegion className="overflow-x-auto rounded-lg border border-border text-xs">
         <table className="w-full" aria-label="最近的每日循环">
           <thead className="bg-muted/50">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">运行时间</th>
-              <th className="px-2.5 py-2 text-left font-medium">触发</th>
-              <th className="px-2.5 py-2 text-left font-medium">范围</th>
-              <th className="px-2.5 py-2 text-left font-medium">截至</th>
-              <th className="px-2.5 py-2 text-right font-medium">耗时</th>
-              <th className="px-2.5 py-2 text-left font-medium">结果</th>
-              <th className="px-2.5 py-2 text-right font-medium">报告</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium">运行时间</th>
+              <th scope="col" className="px-2.5 py-2 text-left font-medium">触发</th>
+              <th scope="col" className="px-2.5 py-2 text-left font-medium">范围</th>
+              <th scope="col" className="px-2.5 py-2 text-left font-medium">截至</th>
+              <th scope="col" className="px-2.5 py-2 text-right font-medium">耗时</th>
+              <th scope="col" className="px-2.5 py-2 text-left font-medium">结果</th>
+              <th scope="col" className="px-2.5 py-2 text-right font-medium">报告</th>
             </tr>
           </thead>
           <tbody>
@@ -101,7 +102,7 @@ export function CycleHistoryTable({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
     </div>
   )
 }

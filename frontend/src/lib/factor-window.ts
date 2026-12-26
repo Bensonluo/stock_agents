@@ -51,8 +51,8 @@ export function factorWindowLines(
   reading: FactorWindowReading,
   nameOf: SleeveNamer = keyAsName,
 ): string[] {
-  const lines = reading.factors.map((f) => `${nameOf(f.factor)} 需要 ${f.minBars} 根 bar,这里没有取值。`)
+  const lines = reading.factors.map((f) => `${nameOf(f.factor)} 需要 ${f.minBars} 根 bar，这里没有取值。`)
   if (reading.unlisted > 0) lines.push(`另有 ${reading.unlisted} 个因子需要的 bar 数更多。`)
-  lines.push('它们的行读不到 IC,也不参与检验。拉长历史窗口后才有取值。')
+  lines.push('它们的行读不到 IC，也不参与检验。拉长历史窗口后才有取值。')
   return lines
 }

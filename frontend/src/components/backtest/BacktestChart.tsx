@@ -13,7 +13,7 @@ import {
   Legend,
 } from 'recharts'
 import { mergeBenchmarkCurve } from '@/lib/backtest-benchmark-curve'
-import { axisDay } from '@/lib/format'
+import { axisDay, moneySymbol } from '@/lib/format'
 
 interface BacktestChartProps {
   data: Array<{ date: string; value: number }>
@@ -21,6 +21,8 @@ interface BacktestChartProps {
   /** The benchmark the request named; its path is drawn beside the equity when it has one. */
   benchmarkSymbol?: string | null
   benchmark?: Array<{ date: string; value: number }> | null
+  /** The stock the run is about: its own price unit signs every amount. */
+  symbol?: string
 }
 
 export function BacktestChart({
@@ -28,7 +30,9 @@ export function BacktestChart({
   initialCash,
   benchmarkSymbol = null,
   benchmark = null,
+  symbol = 'AAPL',
 }: BacktestChartProps) {
+  const money = moneySymbol(symbol)
   const rows = mergeBenchmarkCurve(data, benchmark)
   const hasBenchmark = rows.some((d) => typeof d.benchmark === 'number')
   const benchmarkName = `基准 (${benchmarkSymbol})`
@@ -51,7 +55,7 @@ export function BacktestChart({
               />
               <YAxis
                 domain={[minValue * 0.95, maxValue * 1.05]}
-                tickFormatter={(value) => `$${(value / 1000).toFixed(0)}k`}
+                tickFormatter={(value) => `${money}${(value / 1000).toFixed(0)}k`}
                 className="text-xs"
               />
               <Tooltip
@@ -61,7 +65,7 @@ export function BacktestChart({
                   borderRadius: '0.5rem',
                 }}
                 labelFormatter={(label) => String(label)}
-                formatter={(value: number, name: string) => [`$${value.toFixed(2)}`, name]}
+                formatter={(value: number, name: string) => [`${money}${value.toFixed(2)}`, name]}
               />
               {hasBenchmark && (
                 <Legend

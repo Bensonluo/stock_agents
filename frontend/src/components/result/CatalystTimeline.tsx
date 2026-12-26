@@ -127,7 +127,7 @@ const EventRow = ({ event, symbol }: { event: CatalystEvent; symbol: string }) =
   const detail = detailLineOf(event, symbol)
   return (
     <div className="flex items-start gap-2 py-1.5 border-b border-slate-100 last:border-0 last:pb-0">
-      <span className="text-xs text-slate-400 font-mono shrink-0 pt-0.5 tabular-nums">{event.date}</span>
+      <span className="text-xs text-slate-500 font-mono shrink-0 pt-0.5 tabular-nums">{event.date}</span>
       <span className={cn('px-1.5 py-0.5 rounded text-[11px] font-semibold shrink-0', chip.bg, chip.color)}>
         {chip.label}
       </span>
@@ -179,7 +179,7 @@ export function CatalystTimeline({ symbol, data }: { symbol: string; data: Symbo
                   >
                     {eventTypeChip(next.type).label}
                   </span>
-                  <span className="text-xs text-slate-500 font-mono tabular-nums">{next.date}</span>
+                  <span className="text-xs text-slate-600 font-mono tabular-nums">{next.date}</span>
                 </div>
                 <p className="text-sm font-bold text-slate-900">{next.title}</p>
                 {detailLineOf(next, symbol) && (
@@ -198,7 +198,7 @@ export function CatalystTimeline({ symbol, data }: { symbol: string; data: Symbo
           <div className="space-y-3">
             {feedGroups.map(([bucket, rows]) => (
               <div key={bucket}>
-                <p className="text-xs font-medium text-slate-400 mb-1">{bucketZh(bucket)}</p>
+                <p className="text-xs font-medium text-slate-500 mb-1">{bucketZh(bucket)}</p>
                 {rows.map((ev, i) => (
                   <EventRow key={`${ev.date}-${i}`} event={ev} symbol={symbol} />
                 ))}
@@ -208,7 +208,7 @@ export function CatalystTimeline({ symbol, data }: { symbol: string; data: Symbo
               <div>
                 <button
                   onClick={() => setLaterOpen(!laterOpen)}
-                  className="w-full flex items-center justify-between text-xs font-medium text-slate-400 mb-1 hover:text-slate-600"
+                  className="w-full flex items-center justify-between text-xs font-medium text-slate-500 mb-1 hover:text-slate-600"
                   title={laterOpen ? '收起更远的事件' : '展开更远的事件'}
                 >
                   <span>
@@ -229,10 +229,10 @@ export function CatalystTimeline({ symbol, data }: { symbol: string; data: Symbo
           <div>
             <p className="text-xs font-medium text-slate-500 mb-1.5">
               近四季 EPS 预期差
-              {/* 迭代 255 计算叶上屏:quarters 自名分母、beats 只数正向、
-                  均值带符号;叶缺省(旧报告/无数值行)整段不渲染。 */}
+              {/* 迭代 255 计算叶上屏：quarters 自名分母、beats 只数正向、
+                  均值带符号；叶缺省(旧报告/无数值行)整段不渲染。 */}
               {data?.surprise_summary && (
-                <span className="ml-2 font-normal text-slate-400">
+                <span className="ml-2 font-normal text-slate-500">
                   {data.surprise_summary.quarters} 季 {data.surprise_summary.beats} 次超预期 · 均值{' '}
                   {formatSignedPctPoint(data.surprise_summary.mean_surprise_pct)}
                 </span>
@@ -240,11 +240,11 @@ export function CatalystTimeline({ symbol, data }: { symbol: string; data: Symbo
             </p>
             <table className="w-full text-xs">
               <thead>
-                <tr className="text-left text-slate-400 border-b border-slate-200">
-                  <th className="py-1 pr-3 font-normal">日期</th>
-                  <th className="py-1 pr-3 font-normal text-right">预期</th>
-                  <th className="py-1 pr-3 font-normal text-right">实际</th>
-                  <th className="py-1 font-normal text-right">偏差%</th>
+                <tr className="text-left text-slate-500 border-b border-slate-200">
+                  <th scope="col" className="py-1 pr-3 font-normal">日期</th>
+                  <th scope="col" className="py-1 pr-3 font-normal text-right">预期</th>
+                  <th scope="col" className="py-1 pr-3 font-normal text-right">实际</th>
+                  <th scope="col" className="py-1 font-normal text-right">偏差%</th>
                 </tr>
               </thead>
               <tbody>
@@ -260,7 +260,7 @@ export function CatalystTimeline({ symbol, data }: { symbol: string; data: Symbo
                     <td
                       className={cn(
                         'py-1 text-right font-semibold tabular-nums',
-                        row.surprise_pct >= 0 ? 'text-green-600' : 'text-red-600'
+                        row.surprise_pct >= 0 ? 'text-green-700' : 'text-red-600'
                       )}
                     >
                       {formatSignedPctPoint(row.surprise_pct)}

@@ -21,7 +21,7 @@ const METRIC_LABELS: Record<string, string> = {
   recommendation: '建议',
 }
 
-// 原始字段：按出现先后罗列每个标量,只在展开后出现。
+// 原始字段：按出现先后罗列每个标量，只在展开后出现。
 const rawMetrics = (data: Record<string, unknown>): { label: string; value: string | number }[] => {
   const metrics: { label: string; value: string | number }[] = []
   const walk = (obj: Record<string, unknown>, prefix = '') => {
@@ -58,7 +58,7 @@ interface AnalysisDetailProps {
   onToggle: () => void
 }
 
-// 分析详情：读得出(技术面/基本面)时先给挑好的指标,原始字段收在按钮后面；
+// 分析详情：读得出(技术面/基本面)时先给挑好的指标，原始字段收在按钮后面；
 // 读不出时照旧罗列原始字段。
 export function AnalysisDetail({ data, kind, expanded, onToggle }: AnalysisDetailProps) {
   if (!data || typeof data !== 'object') return <p className="text-slate-500">暂无数据</p>

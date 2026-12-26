@@ -4,6 +4,9 @@ import { useState } from 'react'
 import { ListChecks } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScrollRegion } from '@/components/ui/scroll-region'
+import { stampToMinute } from '@/lib/format'
+import { evidenceSourceZh } from '@/lib/key-vocabulary'
 
 // 一条证据记录：一个指标当次的数值、量纲、时间、来源与公式。
 // 没有名字只有 note 的是一句说明(有评分但没有留下逐项证据)。
@@ -20,15 +23,15 @@ export interface EvidenceRecord {
 
 export interface EvidenceIndexSectionProps {
   evidenceIndex: Record<string, EvidenceRecord[]>
-  // 只列这一个代码的记录(页面选中某个标的时);不传则全列。
+  // 只列这一个代码的记录(页面选中某个标的时)；不传则全列。
   only?: string | null
-  // 给了标题就装进一张带标题的卡片,卡片下带一句说明;不给就只是一段可展开的记录。
+  // 给了标题就装进一张带标题的卡片，卡片下带一句说明；不给就只是一段可展开的记录。
   title?: string
 }
 
 const isNote = (record: EvidenceRecord): boolean => !record.name && !!record.note
 
-// 证据清单：管线报告与智能体报告共用,每个代码一条可展开的记录。
+// 证据清单：管线报告与智能体报告共用，每个代码一条可展开的记录。
 export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceIndexSectionProps) {
   const [open, setOpen] = useState<string | null>(null)
   const entries = Object.entries(evidenceIndex || {}).filter(([, records]) =>
@@ -45,7 +48,7 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
             className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium hover:bg-slate-50 rounded-lg"
           >
             <span>{symbol} · {records.length} 条证据</span>
-            <span className="text-xs text-slate-400">{open === symbol ? '收起' : '展开'}</span>
+            <span className="text-xs text-slate-500">{open === symbol ? '收起' : '展开'}</span>
           </button>
           <div hidden className="print-evidence px-3 pt-2 text-sm font-medium">{symbol} · {records.length} 条证据</div>
             <div hidden={open !== symbol} className="print-evidence px-3 pb-3 space-y-2">
@@ -59,16 +62,16 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
                 </div>
               ))}
               {records.some((record) => !isNote(record)) && (
-                <div className="overflow-x-auto print:overflow-visible">
+                <ScrollRegion className="overflow-x-auto print:overflow-visible">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="text-left text-slate-400 border-b border-slate-200">
-                        <th className="py-1 pr-3">指标</th>
-                        <th className="py-1 pr-3">数值</th>
-                        <th className="py-1 pr-3">单位</th>
-                        <th className="py-1 pr-3">截至</th>
-                        <th className="py-1 pr-3">来源</th>
-                        <th className="py-1">公式</th>
+                      <tr className="text-left text-slate-500 border-b border-slate-200">
+                        <th scope="col" className="py-1 pr-3">指标</th>
+                        <th scope="col" className="py-1 pr-3">数值</th>
+                        <th scope="col" className="py-1 pr-3">单位</th>
+                        <th scope="col" className="py-1 pr-3">截至</th>
+                        <th scope="col" className="py-1 pr-3">来源</th>
+                        <th scope="col" className="py-1">公式</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -78,19 +81,19 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
                           <tr key={record.metric_id || i} className="border-b border-slate-100 align-top">
                             <td className="py-1 pr-3 font-medium text-slate-700">
                               {record.name || record.metric_id}
-                              {record.name && record.metric_id && <div className="break-all text-slate-400">{record.metric_id}</div>}
+                              {record.name && record.metric_id && <div className="break-all text-slate-500">{record.metric_id}</div>}
                               {record.note && <div className="font-normal">{record.note}</div>}
                             </td>
                             <td className="py-1 pr-3">{record.value ?? '—'}</td>
                             <td className="py-1 pr-3 text-slate-500">{record.unit}</td>
-                            <td className="py-1 pr-3 text-slate-500 break-all">{record.as_of}</td>
-                            <td className="py-1 pr-3 text-slate-500">{record.source}</td>
-                            <td className="py-1 text-slate-400 break-all">{record.formula}</td>
+                            <td className="py-1 pr-3 text-slate-500 whitespace-nowrap">{stampToMinute(record.as_of)}</td>
+                            <td className="py-1 pr-3 text-slate-500">{evidenceSourceZh(record.source)}</td>
+                            <td className="py-1 text-slate-500 break-all">{record.formula}</td>
                           </tr>
                         ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollRegion>
               )}
             </div>
         </div>
@@ -99,7 +102,7 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
   )
   if (!title) return list
   return (
-    <Card className="print-break">
+    <Card className="print-break" data-section-title={title}>
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <ListChecks className="h-4 w-4" />
@@ -108,7 +111,7 @@ export function EvidenceIndexSection({ evidenceIndex, only, title }: EvidenceInd
       </CardHeader>
       <CardContent>
         {list}
-        <p className="mt-2 text-xs text-slate-400">每个数字可溯源：指标当次的数值、时间、来源与公式。</p>
+        <p className="mt-2 text-xs text-slate-500">每个数字可溯源：指标当次的数值、时间、来源与公式。</p>
       </CardContent>
     </Card>
   )

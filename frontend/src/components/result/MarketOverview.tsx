@@ -35,15 +35,15 @@ export function MarketOverview({ data }: { data: any }) {
                   <span className="text-slate-500">涨跌幅</span>
                   <p className={cn(
                     "font-semibold",
-                    (info.change_percent || 0) >= 0 ? "text-green-600" : "text-red-600"
+                    (info.change_percent || 0) >= 0 ? "text-green-700" : "text-red-600"
                   )}>
                     {typeof info.change_percent === 'number' && Number.isFinite(info.change_percent)
                       ? `${info.change_percent >= 0 ? '+' : ''}${formatNumber(info.change_percent, 2)}%`
                       : '暂无'}
                   </p>
                 </div>
-                {/* 迭代 253 的标注层计算叶:后端从同块兄弟键推导,前端只读现成值。
-                    week_52_position 不钳位(>1 = 过期带下创新高,是信息);
+                {/* 迭代 253 的标注层计算叶：后端从同块兄弟键推导，前端只读现成值。
+                    week_52_position 不钳位(>1 = 过期带下创新高，是信息);
                     量比命名自己的分母(今量/均量)。任一叶缺省 → 整格不渲染。 */}
                 {info.week_52_position != null && (
                   <div>
@@ -66,16 +66,16 @@ export function MarketOverview({ data }: { data: any }) {
                   <div className="col-span-2 flex justify-between">
                     <span className="text-slate-500">
                       {/* CN 法定披露窗带 title(如「年报/一季报披露截止」)——
-                          截止日不是预约财报日,标题即标签;US 形状(无 title)
+                          截止日不是预约财报日，标题即标签；US 形状(无 title)
                           保持原「下次财报」标签。 */}
                       {info.earnings.title || '下次财报'}
                     </span>
                     <span className={cn(
                       "font-medium",
-                      info.earnings.days_until <= 7 ? "text-amber-600" : "text-slate-600"
+                      info.earnings.days_until <= 7 ? "text-amber-700" : "text-slate-600"
                     )}>
                       {info.earnings.next_earnings_date}
-                      <span className="ml-1 font-normal text-slate-400">
+                      <span className="ml-1 font-normal text-slate-500">
                         （{info.earnings.days_until === 0 ? '今天' : `${info.earnings.days_until} 天后`}）
                       </span>
                     </span>

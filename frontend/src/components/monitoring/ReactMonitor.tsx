@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 
 /* hex 必须是真实 CSS 颜色 —— 此前 'purple-500' 这类 Tailwind 类名片段
- * 被塞进 style.backgroundColor,不是合法颜色,圆点一直隐形(迭代 150 修复)。 */
+ * 被塞进 style.backgroundColor，不是合法颜色，圆点一直隐形(迭代 150 修复)。 */
 const STEP_META: Record<string, { label: string; hex: string }> = {
   reasoning: { label: '推理中', hex: '#a855f7' },
   executing_tools: { label: '执行工具', hex: '#3b82f6' },
@@ -28,7 +28,7 @@ const STEP_META: Record<string, { label: string; hex: string }> = {
   starting: { label: '启动中', hex: '#64748b' },
 }
 
-// ReAct 循环的展示顺序(推理→工具→观察→反思,随后回到推理)
+// ReAct 循环的展示顺序(推理→工具→观察→反思，随后回到推理)
 const PIPELINE = ['starting', 'reasoning', 'executing_tools', 'observing', 'reflecting'] as const
 
 const formatElapsed = (ms: number) => {
@@ -43,7 +43,8 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
   const [polling, setPolling] = useState(true)
   const [now, setNow] = useState(() => Date.now())
   const timelineRef = useRef<HTMLDivElement>(null)
-  const { health: dataSourceHealth, fetchHealth: fetchDataSourceHealth } = useDataSourceHealth()
+  const { health: dataSourceHealth, failure: dataSourceFailure, fetchHealth: fetchDataSourceHealth } =
+    useDataSourceHealth()
 
   const fetchProgress = useCallback(async () => {
     try {
@@ -80,7 +81,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
     return () => clearTimeout(redirect)
   }, [progress?.status, router, threadId])
 
-  // 真实耗时:以服务端 started_at 为准,完成后冻结在 completed_at
+  // 真实耗时：以服务端 started_at 为准，完成后冻结在 completed_at
   useEffect(() => {
     if (!progress || progress.status !== 'processing') return
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -99,7 +100,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
     return Math.max(0, end - start)
   })()
 
-  // 新工具调用到达时,时间线自动滚到底部(流式日志体验)
+  // 新工具调用到达时，时间线自动滚到底部(流式日志体验)
   useEffect(() => {
     const el = timelineRef.current
     if (el) el.scrollTop = el.scrollHeight
@@ -115,6 +116,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
         <div className="flex items-center gap-4">
           <Button variant="ghost" size="icon" onClick={() => router.push('/')}>
             <ArrowLeft className="h-5 w-5" />
+            <span className="sr-only">返回工作台</span>
           </Button>
           <div>
             <h1 className="text-2xl font-bold">智能体研究监控</h1>
@@ -131,7 +133,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
 
       {error && (
         <Card className="border-red-500">
-          <CardContent className="p-4 text-red-500">错误：{error}</CardContent>
+          <CardContent className="p-4 text-red-600">错误：{error}</CardContent>
         </Card>
       )}
 
@@ -177,9 +179,9 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
               <div
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors ${
                   progress.status === 'completed'
-                    ? 'text-white border-transparent bg-green-500'
+                    ? 'text-white border-transparent bg-green-700'
                     : progress.status === 'failed'
-                      ? 'text-white border-transparent bg-red-500'
+                      ? 'text-white border-transparent bg-red-600'
                       : 'text-slate-400 border-slate-200 bg-white'
                 }`}
               >
@@ -230,7 +232,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
                       <div className="flex items-center gap-2">
                         <span className={`font-mono text-sm font-medium ${failed ? 'text-red-700' : 'text-blue-700'}`}>{toolLabel(tc.tool, progress.tool_names_zh)}</span>
                         {failed
-                          ? <XCircle className="h-3.5 w-3.5 text-red-500 shrink-0" />
+                          ? <XCircle className="h-3.5 w-3.5 text-red-600 shrink-0" />
                           : <CheckCircle2 className="h-3.5 w-3.5 text-green-500 shrink-0" />}
                       </div>
                       <div className="mt-1 text-xs text-muted-foreground font-mono truncate">
@@ -264,7 +266,11 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
       )}
 
       {/* Data-source health — global provider counters, not thread-scoped */}
-      <DataSourceHealthPanel health={dataSourceHealth} />
+      <DataSourceHealthPanel
+        health={dataSourceHealth}
+        failure={dataSourceHealth ? null : dataSourceFailure}
+        onRetry={fetchDataSourceHealth}
+      />
 
       <AgentHealthPanel />
 

@@ -9,7 +9,7 @@ it('hides tracking details in shared mode', async () => {
   vi.stubGlobal('fetch', fetcher)
   render(<TrackingPage />)
   expect(screen.getByRole('heading', { level: 1, name: '跟踪详情' })).toBeInTheDocument()
-  expect(await screen.findByText(/个人写入在共享环境关闭/)).toBeInTheDocument()
+  expect(await screen.findByText(/当前环境不保存个人记录/)).toBeInTheDocument()
   expect(fetcher).toHaveBeenCalledTimes(1)
   vi.unstubAllGlobals()
 })

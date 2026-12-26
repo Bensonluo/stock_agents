@@ -25,7 +25,7 @@ import {
 } from './report-shared'
 import { CatalystTimeline } from './CatalystTimeline'
 import { EvidenceIndexSection } from './EvidenceIndex'
-import { actionZh, readingZh, strengthZh } from '@/lib/key-vocabulary'
+import { actionZh, readingZh, sectorZh, strengthZh } from '@/lib/key-vocabulary'
 import type { SymbolCatalysts } from './types'
 import { BarChart3, Brain, Database, Newspaper, PieChart, Shield } from 'lucide-react'
 
@@ -206,7 +206,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                         <div className="flex justify-between"><span className="text-slate-500">止损价</span><span className="font-medium text-red-600">{formatCurrency(rec.stop_loss, currencyForSymbol(sym))}</span></div>
                       )}
                       {rec.take_profit != null && (
-                        <div className="flex justify-between"><span className="text-slate-500">止盈价</span><span className="font-medium text-green-600">{formatCurrency(rec.take_profit, currencyForSymbol(sym))}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">止盈价</span><span className="font-medium text-green-700">{formatCurrency(rec.take_profit, currencyForSymbol(sym))}</span></div>
                       )}
                       {rec.position_size != null && (
                         <div className="flex justify-between col-span-2"><span className="text-slate-500">建议仓位</span><span className="font-medium">{formatNumber(rec.position_size, 1)}% 的投资组合</span></div>
@@ -252,9 +252,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                 <div className="flex justify-between"><span className="text-slate-500">集中度 HHI</span><span className="font-medium">{formatNumber(sw.concentration_hhi, 3)}</span></div>
               </div>
               {sw.excluded?.length > 0 && (
-                <p className="text-xs text-slate-400">未纳入：{sw.excluded.join('、')}（非买入类建议或缺少波动率数据）</p>
+                <p className="text-xs text-slate-500">未纳入：{sw.excluded.join('、')}（非买入类建议或缺少波动率数据）</p>
               )}
-              <p className="text-xs text-slate-400">方法：{sw.method === 'conviction_tilted_inverse_volatility' ? '规则信号强度倾斜逆波动率加权，单票上限 ' + formatPercent(sw.max_weight, 0) : sw.method || '-'}</p>
+              <p className="text-xs text-slate-500">方法：{sw.method === 'conviction_tilted_inverse_volatility' ? '规则信号强度倾斜逆波动率加权，单票上限 ' + formatPercent(sw.max_weight, 0) : sw.method || '-'}</p>
             </div>
           </SectionCard>
         )
@@ -287,7 +287,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">涨跌幅</p>
-                    <p className={cn('font-semibold', typeof info.change_percent !== 'number' || !Number.isFinite(info.change_percent) ? 'text-slate-500' : info.change_percent >= 0 ? 'text-green-600' : 'text-red-600')}>
+                    <p className={cn('font-semibold', typeof info.change_percent !== 'number' || !Number.isFinite(info.change_percent) ? 'text-slate-500' : info.change_percent >= 0 ? 'text-green-700' : 'text-red-600')}>
                       {typeof info.change_percent === 'number' && Number.isFinite(info.change_percent)
                         ? `${info.change_percent >= 0 ? '+' : ''}${formatNumber(info.change_percent)}%`
                         : '暂无'}
@@ -295,7 +295,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">行业</p>
-                    <p className="font-medium">{info.sector || '暂无'}</p>
+                    <p className="font-medium">{info.sector ? sectorZh(info.sector) : '暂无'}</p>
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">市值</p>
@@ -304,9 +304,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                   {info.earnings?.next_earnings_date != null && (
                     <div>
                       <p className="text-xs text-slate-500">下次财报</p>
-                      <p className={cn('font-medium', info.earnings.days_until <= 7 ? 'text-amber-600' : 'text-slate-600')}>
+                      <p className={cn('font-medium', info.earnings.days_until <= 7 ? 'text-amber-700' : 'text-slate-600')}>
                         {info.earnings.next_earnings_date}
-                        <span className="ml-1 font-normal text-slate-400">
+                        <span className="ml-1 font-normal text-slate-500">
                           （{info.earnings.days_until === 0 ? '今天' : `${info.earnings.days_until} 天后`}）
                         </span>
                       </p>
@@ -317,7 +317,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
             ))}
           </div>
           {overview.analysis_date && (
-            <p className="text-xs text-slate-400 mt-3">分析日期：{overview.analysis_date}</p>
+            <p className="text-xs text-slate-500 mt-3">分析日期：{overview.analysis_date}</p>
           )}
         </SectionCard>
       )}
@@ -350,7 +350,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                         const last = t.price_spark[t.price_spark.length - 1]
                         const changePct = ((last - first) / first) * 100
                         return (
-                          <span className={cn('text-xs tabular-nums', changePct >= 0 ? 'text-green-600' : 'text-red-600')}>
+                          <span className={cn('text-xs tabular-nums', changePct >= 0 ? 'text-green-700' : 'text-red-600')}>
                             {changePct >= 0 ? '+' : ''}{changePct.toFixed(1)}%
                           </span>
                         )
@@ -379,7 +379,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                       </div>
                     )}
                     {t.status ? (
-                      <p className="text-xs text-amber-600">
+                      <p className="text-xs text-amber-700">
                         ⚠ 行情数据不可用（{t.status === 'insufficient_data' ? '历史数据不足' : '未获取到行情数据'}），未生成技术分析
                       </p>
                     ) : (
@@ -388,9 +388,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                         {t.adx != null && (
                           <div className="flex justify-between">
                             <span className="text-slate-500">趋势强度</span>
-                            <span className={cn('font-medium', t.trend_strength === 'strong' || t.trend_strength === 'very_strong' ? 'text-green-600' : t.trend_strength === 'developing' ? 'text-amber-600' : 'text-slate-500')}>
+                            <span className={cn('font-medium', t.trend_strength === 'strong' || t.trend_strength === 'very_strong' ? 'text-green-700' : t.trend_strength === 'developing' ? 'text-amber-700' : 'text-slate-500')}>
                               {strengthZh(t.trend_strength)}
-                              <span className="ml-1.5 font-normal text-slate-400">ADX {t.adx.toFixed(1)}</span>
+                              <span className="ml-1.5 font-normal text-slate-500">ADX {t.adx.toFixed(1)}</span>
                             </span>
                           </div>
                         )}
@@ -409,9 +409,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                           </div>
                         )}
                         {t.freshness?.stale && (
-                          <p className="text-xs text-amber-600">⚠ 数据截至 {t.freshness.as_of}（{t.freshness.age_days} 天前，已陈旧）</p>
+                          <p className="text-xs text-amber-700">⚠ 数据截至 {t.freshness.as_of}（{t.freshness.age_days} 天前，已陈旧）</p>
                         )}
-                        <div className="flex justify-between"><span className="text-slate-500">情绪分</span><span className={cn('font-medium', (t.sentiment_score || 0) >= 0 ? 'text-green-600' : 'text-red-600')}>{formatNumber(t.sentiment_score, 0)}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">情绪分</span><span className={cn('font-medium', (t.sentiment_score || 0) >= 0 ? 'text-green-700' : 'text-red-600')}>{formatNumber(t.sentiment_score, 0)}</span></div>
                         {alignment && !['insufficient_data', 'unknown'].includes(alignment) && (
                           <div className="flex justify-between">
                             <span className="text-slate-500">周线排列</span>
@@ -422,12 +422,12 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                           </div>
                         )}
                         {weekly.status === 'insufficient_data' && (
-                          <div className="flex justify-between"><span className="text-slate-500">周线排列</span><span className="text-slate-400">数据不足</span></div>
+                          <div className="flex justify-between"><span className="text-slate-500">周线排列</span><span className="text-slate-500">数据不足</span></div>
                         )}
                         {crosses.map(([pair, cross]: [string, any]) => cross?.direction && (
                           <div key={pair} className="flex justify-between">
                             <span className="text-slate-500">{(pair as string).replace('_vs_', ' / ')} 周线交叉</span>
-                            <span className={cross.direction === 'golden' ? 'text-green-600' : 'text-red-600'}>
+                            <span className={cross.direction === 'golden' ? 'text-green-700' : 'text-red-600'}>
                               {cross.direction === 'golden' ? '金叉' : '死叉'}
                               {cross.weeks_since != null ? ` · ${cross.weeks_since} 周前` : ''}
                             </span>
@@ -486,14 +486,14 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                             const first = Object.values(block)[0] as any
                             return (
                               <div key={sc} className="p-2 bg-white rounded border border-slate-200 text-center">
-                                <p className="text-xs text-slate-400">
+                                <p className="text-xs text-slate-500">
                                   {sc === 'bear' ? '悲观' : sc === 'base' ? '基准' : '乐观'}
                                 </p>
-                                <p className={cn('text-sm font-semibold', sc === 'bear' ? 'text-red-600' : sc === 'bull' ? 'text-green-600' : 'text-slate-700')}>
+                                <p className={cn('text-sm font-semibold', sc === 'bear' ? 'text-red-600' : sc === 'bull' ? 'text-green-700' : 'text-slate-700')}>
                                   {first?.value != null ? formatCurrency(first.value, currencyForSymbol(sym)) : '-'}
                                 </p>
                                 {first?.upside_pct != null && (
-                                  <p className={cn('text-xs', first.upside_pct >= 0 ? 'text-green-600' : 'text-red-600')}>
+                                  <p className={cn('text-xs', first.upside_pct >= 0 ? 'text-green-700' : 'text-red-600')}>
                                     {first.upside_pct >= 0 ? '+' : ''}{formatNumber(first.upside_pct, 1)}%
                                   </p>
                                 )}
@@ -511,7 +511,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                     {flags.length > 0 && (
                       <div className="space-y-1">
                         {flags.map((flag, i) => (
-                          <p key={i} className={cn('text-xs leading-relaxed', flag.severity === 'critical' ? 'text-red-600 font-medium' : 'text-amber-600')}>
+                          <p key={i} className={cn('text-xs leading-relaxed', flag.severity === 'critical' ? 'text-red-600 font-medium' : 'text-amber-700')}>
                             ⚠ {flag.detail || flag.code}
                           </p>
                         ))}
@@ -540,11 +540,11 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                 <div key={sym} className="p-3 bg-slate-50 rounded-lg space-y-1 text-sm">
                   <p className="font-medium mb-1">{sym}</p>
                   <div className="flex justify-between"><span className="text-slate-500">情绪</span><span className="font-medium">{s.article_count === 0 ? '暂无' : sentimentZh(s.sentiment)}</span></div>
-                  {s.article_count !== 0 && <div className="flex justify-between"><span className="text-slate-500">得分</span><span className={cn('font-medium', (s.score || 0) >= 0 ? 'text-green-600' : 'text-red-600')}>{formatNumber(s.score, 0)}</span></div>}
+                  {s.article_count !== 0 && <div className="flex justify-between"><span className="text-slate-500">得分</span><span className={cn('font-medium', (s.score || 0) >= 0 ? 'text-green-700' : 'text-red-600')}>{formatNumber(s.score, 0)}</span></div>}
                   {s.article_count !== 0 && s.trend && s.trend !== 'no_data' && (
                     <div className="flex justify-between">
                       <span className="text-slate-500">趋势</span>
-                      <span className={cn('font-medium', s.trend === 'improving' ? 'text-green-600' : s.trend === 'deteriorating' ? 'text-red-600' : 'text-slate-500')}>
+                      <span className={cn('font-medium', s.trend === 'improving' ? 'text-green-700' : s.trend === 'deteriorating' ? 'text-red-600' : 'text-slate-500')}>
                         {s.trend === 'improving' ? '好转' : s.trend === 'deteriorating' ? '恶化' : '平稳'}
                       </span>
                     </div>
@@ -584,7 +584,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                     {hasMetrics && (
                       <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
                         {r.beta != null && (
-                          <div className="flex justify-between"><span className="text-slate-500">β（大盘）</span><span className="font-medium">{formatNumber(r.beta, 2)}{r.beta_ci_95_low != null && r.beta_ci_95_high != null && <span className="ml-1 font-normal text-slate-400">CI {formatNumber(r.beta_ci_95_low, 2)}–{formatNumber(r.beta_ci_95_high, 2)}</span>}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-500">β（大盘）</span><span className="font-medium">{formatNumber(r.beta, 2)}{r.beta_ci_95_low != null && r.beta_ci_95_high != null && <span className="ml-1 font-normal text-slate-500">CI {formatNumber(r.beta_ci_95_low, 2)}–{formatNumber(r.beta_ci_95_high, 2)}</span>}</span></div>
                         )}
                         {r.volatility != null && (
                           <div className="flex justify-between"><span className="text-slate-500">年化波动率</span><span className="font-medium">{formatPercent(r.volatility)}</span></div>
@@ -596,14 +596,14 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                           <div className="flex justify-between"><span className="text-slate-500">最大回撤</span><span className="font-medium">{formatPercent(r.max_drawdown)}</span></div>
                         )}
                         {r.alpha_annualized != null && (
-                          <div className="flex justify-between"><span className="text-slate-500">年化 α</span><span className={cn('font-medium', r.alpha_annualized >= 0 ? 'text-green-600' : 'text-red-600')}>{formatPercent(r.alpha_annualized)}{r.alpha_ci_95_low != null && r.alpha_ci_95_high != null && <span className="ml-1 font-normal text-slate-400">CI {formatPercent(r.alpha_ci_95_low)}–{formatPercent(r.alpha_ci_95_high)}</span>}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-500">年化 α</span><span className={cn('font-medium', r.alpha_annualized >= 0 ? 'text-green-700' : 'text-red-600')}>{formatPercent(r.alpha_annualized)}{r.alpha_ci_95_low != null && r.alpha_ci_95_high != null && <span className="ml-1 font-normal text-slate-500">CI {formatPercent(r.alpha_ci_95_low)}–{formatPercent(r.alpha_ci_95_high)}</span>}</span></div>
                         )}
                       </div>
                     )}
                     {r.liquidity?.status === 'available' && (
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-500">流动性（20日均成交额）</span>
-                        <span className={cn('font-medium', r.liquidity.level === 'thin' ? 'text-amber-600' : 'text-green-600')}>
+                        <span className={cn('font-medium', r.liquidity.level === 'thin' ? 'text-amber-700' : 'text-green-700')}>
                           {r.liquidity.level === 'thin' ? '偏薄' : '充足'} · {formatAdv(r.liquidity.adv_20d, r.liquidity.currency)} {r.liquidity.currency}
                         </span>
                       </div>
@@ -628,7 +628,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                 <div className="p-3 border border-slate-200 rounded-lg space-y-1 text-xs">
                   <div className="flex justify-between"><span className="text-slate-500">组合平均两两相关</span><span className="font-medium">{formatNumber(risk.portfolio_risk.avg_pairwise_correlation, 2)}</span></div>
                   <div className="flex justify-between"><span className="text-slate-500">分散化评分</span><span className="font-medium">{formatNumber(risk.portfolio_risk.diversification_score, 0)} / 100</span></div>
-                  <p className="text-slate-400">
+                  <p className="text-slate-500">
                     {risk.portfolio_risk.correlations.pairs?.length || 0} 对相关系数 · {risk.portfolio_risk.correlations.aligned_days ?? '-'} 个交易日对齐
                   </p>
                 </div>
@@ -636,9 +636,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
               {risk.market_regime?.status === 'ok' && (() => {
                 const reg = risk.market_regime
                 const trendZh: Record<string, string> = { bull: '牛市', bear: '熊市', neutral: '震荡' }
-                const trendColor: Record<string, string> = { bull: 'text-green-600', bear: 'text-red-600', neutral: 'text-slate-600' }
+                const trendColor: Record<string, string> = { bull: 'text-green-700', bear: 'text-red-600', neutral: 'text-slate-600' }
                 const volZh: Record<string, string> = { elevated: '高波动', calm: '平静', normal: '正常' }
-                const volColor: Record<string, string> = { elevated: 'text-amber-600', calm: 'text-sky-600', normal: 'text-slate-600' }
+                const volColor: Record<string, string> = { elevated: 'text-amber-700', calm: 'text-sky-600', normal: 'text-slate-600' }
                 return (
                   <div className="p-3 border border-slate-200 rounded-lg space-y-1 text-xs">
                     {reg.trend != null && (
@@ -646,7 +646,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                         <span className="text-slate-500">市场状态（基准 vs SMA200）</span>
                         <span className="font-medium">
                           <span className={trendColor[reg.trend] || 'text-slate-600'}>{trendZh[reg.trend] || reg.trend}</span>
-                          {reg.price_vs_sma200 != null && <span className="ml-1 font-normal text-slate-400">{formatPercent(reg.price_vs_sma200)}</span>}
+                          {reg.price_vs_sma200 != null && <span className="ml-1 font-normal text-slate-500">{formatPercent(reg.price_vs_sma200)}</span>}
                         </span>
                       </div>
                     )}
@@ -655,14 +655,14 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                         <span className="text-slate-500">波动率状态（20日 vs 全窗）</span>
                         <span className="font-medium">
                           <span className={volColor[reg.volatility_regime] || 'text-slate-600'}>{volZh[reg.volatility_regime] || reg.volatility_regime}</span>
-                          {reg.vol_ratio_20d_vs_full != null && <span className="ml-1 font-normal text-slate-400">×{formatNumber(reg.vol_ratio_20d_vs_full, 2)}</span>}
+                          {reg.vol_ratio_20d_vs_full != null && <span className="ml-1 font-normal text-slate-500">×{formatNumber(reg.vol_ratio_20d_vs_full, 2)}</span>}
                         </span>
                       </div>
                     )}
                     {reg.drawdown_from_52w_high != null && (
                       <div className="flex justify-between"><span className="text-slate-500">距 52 周高点</span><span className={cn('font-medium', reg.drawdown_from_52w_high <= -0.1 ? 'text-red-600' : 'text-slate-600')}>{formatPercent(reg.drawdown_from_52w_high)}</span></div>
                     )}
-                    <p className="text-slate-400">基于 {reg.bars ?? '-'} 根基准 K 线 · 纯标注，不影响评分</p>
+                    <p className="text-slate-500">基于 {reg.bars ?? '-'} 根基准 K 线 · 纯标注，不影响评分</p>
                   </div>
                 )
               })()}
@@ -692,7 +692,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
               <p className="text-xs text-red-600">⚠ 数据陈旧：{synthesis.audit_stale.map((s: any) => s.symbol).join('、')}</p>
             )}
             {synthesis.audit_conflicts?.length > 0 && (
-              <p className="text-xs text-amber-600">⚠ 证据冲突：{synthesis.audit_conflicts.map((c: any) => c.detail).join('；')}</p>
+              <p className="text-xs text-amber-700">⚠ 证据冲突：{synthesis.audit_conflicts.map((c: any) => c.detail).join('；')}</p>
             )}
             {filterEntries(Object.entries(synthesis.by_symbol)).map(([sym, entry]: [string, any]) => {
               const verdict = entry.committee_verdict || 'watch'
@@ -718,7 +718,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                           : [{ claim: entry.thesis, strength: undefined }]
                         ).map((p: any, i: number) => (
                           <li key={i} className="flex items-start gap-2 text-xs text-slate-600 leading-relaxed">
-                            <span className="text-green-500 mt-0.5">▲</span>
+                            <span className="text-green-700 mt-0.5">▲</span>
                             <span className="flex-1">{p.claim}</span>
                             {typeof p.strength === 'number' && (
                               <span className="w-8 h-1 rounded bg-slate-200 shrink-0 mt-1.5 overflow-hidden">
@@ -760,7 +760,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                           : [{ claim: entry.strongest_counter, strength: undefined }]
                         ).map((p: any, i: number) => (
                           <li key={i} className="flex items-start gap-2 text-xs text-slate-600 leading-relaxed">
-                            <span className="text-red-500 mt-0.5">▼</span>
+                            <span className="text-red-600 mt-0.5">▼</span>
                             <span className="flex-1">{p.claim}</span>
                             {typeof p.strength === 'number' && (
                               <span className="w-8 h-1 rounded bg-slate-200 shrink-0 mt-1.5 overflow-hidden">
@@ -785,7 +785,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                     <div className="p-2 bg-blue-50 rounded border border-blue-100">
                       <p className="text-xs text-blue-700 font-medium mb-1">
                         组合经理结论 · {entry.pm.horizon || '期限未声明'}
-                        <span className="ml-2 text-slate-400">({entry.pm.committee_verdict})</span>
+                        <span className="ml-2 text-slate-500">({entry.pm.committee_verdict})</span>
                       </p>
                       <p className="text-xs text-slate-700 leading-relaxed">{entry.pm.thesis}</p>
                       {entry.pm.conditions?.length > 0 && (
@@ -802,11 +802,11 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                     <div className="space-y-1">
                       {Object.entries(entry.analysts).map(([role, view]: [string, any]) => (
                         <div key={role} className="text-xs">
-                          <span className="text-slate-400">
+                          <span className="text-slate-500">
                             {role === 'technical' ? '技术' : role === 'fundamental' ? '基本面' : role === 'valuation' ? '估值' : '事件'} ·
                           </span>
                           <span className="text-slate-600"> {view.view}</span>
-                          <span className="text-slate-400">（引用：{(view.cites || []).join('、')}）</span>
+                          <span className="text-slate-500">（引用：{(view.cites || []).join('、')}）</span>
                         </div>
                       ))}
                     </div>

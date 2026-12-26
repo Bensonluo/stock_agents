@@ -31,11 +31,11 @@ export function SentimentAnalysis({ data }: { data: any }) {
     if (sentiment === null) return { text: '暂无', color: 'text-slate-500', bg: 'bg-slate-100' }
     const s = String(sentiment).toLowerCase()
     if (s.includes('positive') || s.includes('bullish') || s.includes('buy') || s.includes('积极'))
-      return { text: '积极', color: 'text-green-600', bg: 'bg-green-100' }
+      return { text: '积极', color: 'text-green-700', bg: 'bg-green-100' }
     if (s.includes('negative') || s.includes('bearish') || s.includes('sell') || s.includes('消极'))
       return { text: '消极', color: 'text-red-600', bg: 'bg-red-100' }
     if (s.includes('neutral') || s.includes('中性'))
-      return { text: '中性', color: 'text-amber-600', bg: 'bg-amber-100' }
+      return { text: '中性', color: 'text-amber-700', bg: 'bg-amber-100' }
     return { text: '暂无', color: 'text-slate-500', bg: 'bg-slate-100' }
   }
 

@@ -81,7 +81,7 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
             label="委托的代码"
             text={form.symbols}
             onText={(symbols) => update({ symbols })}
-            placeholder={`最多 ${MAX_CUSTOM_SYMBOLS} 个代码,如 AAPL, MSFT`}
+            placeholder={`最多 ${MAX_CUSTOM_SYMBOLS} 个代码，如 AAPL, MSFT`}
           />
         )}
       </fieldset>
@@ -152,54 +152,62 @@ function MandateForm({ catalog, market, mandate, busy, onSave, onRemove }: Manda
         <NumberField
           id="md-target-vol"
           label="目标波动率(年化)"
+          detail="填小数，0.12 即年化 12%。"
           text={form.targetVol}
           onText={(targetVol) => update({ targetVol })}
         />
         <NumberField
           id="md-max-single"
           label="单只上限"
+          detail="填小数，0.25 即一只股票至多占资金的 25%。"
           text={form.maxSingleWeight}
           onText={(maxSingleWeight) => update({ maxSingleWeight })}
         />
         <NumberField
           id="md-max-sector"
           label="行业上限"
+          detail="填小数，0.4 即一个行业至多占资金的 40%。"
           text={form.maxSectorWeight}
           onText={(maxSectorWeight) => update({ maxSectorWeight })}
         />
         <NumberField
           id="md-deadband"
-          label="换手死区 (0.005 = 0.5%)"
+          label="换手死区"
+          detail="填小数，0.005 即 0.5%。"
           text={form.turnoverDeadband}
           onText={(turnoverDeadband) => update({ turnoverDeadband })}
         />
         <NumberField
           id="md-selection-buffer"
-          label="选股缓冲 (0.1 = 10%)"
+          label="选股缓冲"
+          detail="填小数，0.1 即 10%。"
           text={form.selectionBuffer}
           onText={(selectionBuffer) => update({ selectionBuffer })}
         />
         <NumberField
           id="md-soft-dd"
           label="软回撤线"
+          detail="填小数，0.1 即回撤 10%。"
           text={form.softDrawdown}
           onText={(softDrawdown) => update({ softDrawdown })}
         />
         <NumberField
           id="md-hard-dd"
           label="硬回撤线"
+          detail="填小数，0.2 即回撤 20%。"
           text={form.hardDrawdown}
           onText={(hardDrawdown) => update({ hardDrawdown })}
         />
         <NumberField
           id="md-kill-dd"
           label="熔断回撤线"
+          detail="填小数，0.2 即回撤 20%。"
           text={form.maxDrawdownKillSwitch}
           onText={(maxDrawdownKillSwitch) => update({ maxDrawdownKillSwitch })}
         />
       </div>
       <p className="text-xs text-muted-foreground">
-        上限按比例填写:0.25 表示 25%。软回撤线和硬回撤线都留空则关闭分级降风险。开启「按资金适配目标」后,调仓只保留资金买得起整手的股票,并在单只上限内按比例放大它们,使仓位合计仍达到目标的总体重量。选股缓冲让横截面策略在股票排名落在这条带内时继续持有;0 表示只按前 k 名。
+        上限按比例填写：0.25 表示 25%。软回撤线和硬回撤线都留空则关闭分级降风险。开启「按资金适配目标」后，调仓只保留资金买得起整手的股票，并在单只上限内按比例放大它们，使仓位合计仍达到目标的总体重量。选股缓冲让横截面策略在股票排名落在这条带内时继续持有；0 表示只按前 k 名。
       </p>
 
       <div className="flex flex-wrap gap-x-6 gap-y-2">
@@ -266,11 +274,13 @@ function TextField({
 function NumberField({
   id,
   label,
+  detail,
   text,
   onText,
 }: {
   id: string
   label: string
+  detail?: string
   text: string
   onText: (value: string) => void
 }) {
@@ -283,6 +293,7 @@ function NumberField({
         value={text}
         onChange={(e) => onText(e.target.value)}
       />
+      {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
     </div>
   )
 }

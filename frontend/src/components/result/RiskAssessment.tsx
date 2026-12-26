@@ -23,9 +23,9 @@ export function RiskAssessment({ data }: { data: any }) {
   const getRiskInfo = (riskLevel: string | null) => {
     if (riskLevel === null) return null
     const r = String(riskLevel).toLowerCase()
-    if (r.includes('low') || r.includes('低')) return { text: '低风险', color: 'text-green-600', bg: 'bg-green-100', progress: 25 }
-    if (r.includes('high') || r.includes('高')) return { text: '高风险', color: 'text-red-600', bg: 'bg-red-100', progress: 75 }
-    if (r.includes('medium') || r.includes('moderate') || r.includes('中')) return { text: '中等风险', color: 'text-amber-600', bg: 'bg-amber-100', progress: 50 }
+    if (r.includes('low') || r.includes('低')) return { text: '低风险', color: 'text-green-700', bg: 'bg-green-100', bar: 'bg-green-500', progress: 25 }
+    if (r.includes('high') || r.includes('高')) return { text: '高风险', color: 'text-red-700', bg: 'bg-red-100', bar: 'bg-red-500', progress: 75 }
+    if (r.includes('medium') || r.includes('moderate') || r.includes('中')) return { text: '中等风险', color: 'text-amber-700', bg: 'bg-amber-100', bar: 'bg-amber-500', progress: 50 }
     return null
   }
 
@@ -39,7 +39,15 @@ export function RiskAssessment({ data }: { data: any }) {
             {info?.text ?? '暂无'}
           </div>
         </div>
-        {info && <Progress value={info.progress} className="w-24 h-2" />}
+        {info && (
+          <Progress
+            value={info.progress}
+            indicatorClassName={info.bar}
+            className="w-24 h-2"
+            role="img"
+            aria-label={`${info.text} ${info.progress} / 100`}
+          />
+        )}
       </div>
 
       {factors.length > 0 && (

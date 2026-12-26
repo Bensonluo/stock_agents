@@ -36,7 +36,7 @@ describe('metricValueZh', () => {
     expect(metricValueZh('269 of 504 bars')).toBe('269 / 504 根')
     expect(metricValueZh('41 bars')).toBe('41 根')
     expect(metricValueZh('38 bars (12 open at the end)')).toBe('38 根(期末仍有 12 根未修复)')
-    expect(metricValueZh('481 needed, 285 run')).toBe('需要 481 根,已跑 285 根')
+    expect(metricValueZh('481 needed, 285 run')).toBe('需要 481 根，已跑 285 根')
   })
 
   it('shows a number, a ratio and a dated reading as stated', () => {

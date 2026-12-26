@@ -58,11 +58,11 @@ describe('Table', () => {
 
     wide(scroller, { client: 300, scroll: 640 });
     read();
-    expect(container.textContent).toContain('右边还有列,可向左滑动查看');
+    expect(container.textContent).toContain('右边还有列，可向左滑动查看');
 
     wide(scroller, { client: 300, scroll: 640, left: 340 });
     read();
-    expect(container.textContent).toContain('已到最右,向右滑动可回到前面的列');
+    expect(container.textContent).toContain('已到最右，向右滑动可回到前面的列');
     expect(container.textContent).not.toContain('右边还有列');
 
     wide(scroller, { client: 300, scroll: 300, left: 0 });

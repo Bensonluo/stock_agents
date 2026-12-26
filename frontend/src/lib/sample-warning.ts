@@ -13,5 +13,5 @@ export function sampleWarningZh(
   const count = comparison.overlap_observations
   const counted =
     typeof count === 'number' && Number.isFinite(count) && count >= 0 ? `只有 ${count} 个` : '还不多'
-  return `与基准重叠的收益区间${counted},相对风险比率要等记录更长时才趋于稳定。`
+  return `与基准重叠的收益区间${counted}，相对风险比率要等记录更长时才趋于稳定。`
 }

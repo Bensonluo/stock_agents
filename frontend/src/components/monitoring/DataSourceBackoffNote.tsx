@@ -1,6 +1,7 @@
 'use client'
 
 import { backoffLegs, isHeld, secondsUntil, type BackoffLeg } from '@/lib/provider-backoff'
+import { dataSourceZh } from '@/lib/key-vocabulary'
 
 const NOTE_LABEL = '线路退避'
 
@@ -25,16 +26,16 @@ export function DataSourceBackoffNote({ backoff }: { backoff?: unknown }) {
         {legs.map((leg) => (
           <li key={leg.name} className="text-xs">
             <div className="flex items-center justify-between gap-3">
-              <span className="font-mono truncate">{leg.name}</span>
+              <span className="truncate" title={leg.name}>{dataSourceZh(leg.name)}</span>
               <span className="shrink-0 text-muted-foreground">累计跳过 {leg.skipped} 次</span>
             </div>
-            <div className={isHeld(leg) ? 'text-amber-600' : 'text-muted-foreground'}>
+            <div className={isHeld(leg) ? 'text-amber-700' : 'text-muted-foreground'}>
               {backoffLegStatus(leg, now)}
             </div>
           </li>
         ))}
       </ul>
-      <p className="text-[10px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         连续遇到限流或连接错误的线路会被暂停，到期后放行一次探测；期间由后续线路兜底。
       </p>
     </div>

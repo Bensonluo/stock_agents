@@ -91,9 +91,9 @@ const QUIET_DAY: Record<string, unknown> = {
 
 const DATA_LINES = [
   '已加载 300 / 307 只股票的历史行情 · 485 根 · 截至 2026-12-04',
-  '未加载:688000(All providers failed for 688000)、688001(All providers failed for 688001)、688002(All providers failed for 688002)、688003(All providers failed for 688003) (另有 3 个)',
-  '数据源退避:本次加载跳过 309 次 (yfinance-hist 297, akshare-cn-hist 12); 这些股票的历史行情改由后面的数据源提供。',
-  'A 股基本面:财报 280 / 300 只 · 市值 290 / 300 只 · 缺失:600280、600281、600282、600283 (另有 16 个)',
+  '未加载：688000(All providers failed for 688000)、688001(All providers failed for 688001)、688002(All providers failed for 688002)、688003(All providers failed for 688003) (另有 3 个)',
+  '数据源退避：本次加载跳过 309 次（Yahoo 历史行情 297，AkShare A 股历史行情 12）；这些股票的历史行情改由后面的数据源提供。',
+  'A 股基本面：财报 280 / 300 只 · 市值 290 / 300 只 · 缺失：600280、600281、600282、600283 (另有 16 个)',
   '成分股名单未能刷新(source failed (TimeoutError)); 使用的副本已是 30.5 小时前的。',
   '行业分类未能刷新(swsresearch.com unreachable)。',
 ]
@@ -152,7 +152,7 @@ describe('CycleReport', () => {
 
     expect(rowNotes()).toEqual([
       '截至 2026-12-04',
-      '成交 13 笔,0 笔被交易前风控拦下',
+      '成交 13 笔，0 笔被交易前风控拦下',
       ...DATA_LINES,
     ])
   })

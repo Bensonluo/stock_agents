@@ -1,7 +1,7 @@
 'use client'
 
 import { inactiveReasonZh, sleeveNamer } from '@/lib/sleeve-names'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Loader2, Play, RotateCcw, Shield } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,11 +35,16 @@ import { membershipInSignalMeta } from './universe-options'
 import { ResearchLinks } from './ResearchLinks'
 import { RunTrace } from '@/components/paper/RunTrace'
 import { DeviationsView } from '@/components/paper/DeviationsView'
+import { SectionJumps } from '@/components/layout/SectionJumps'
+import { ScrollRegion } from '@/components/ui/scroll-region'
+import { allocationMethodZh } from '@/lib/allocation-method-zh'
+import { ChosenDescriptions } from './ChosenDescriptions'
+import { marketZh, recommendationZh } from '@/lib/key-vocabulary'
 
 const ACCOUNT_MARKETS: ReadonlyArray<{ value: 'us' | 'cn' | 'hk'; label: string }> = [
-  { value: 'us', label: 'US' },
+  { value: 'us', label: '美股' },
   { value: 'cn', label: 'A 股' },
-  { value: 'hk', label: 'HK' },
+  { value: 'hk', label: '港股' },
 ]
 
 const MARKET_CURRENCY: Record<string, string> = { us: 'USD', cn: 'CNY', hk: 'HKD' }
@@ -59,7 +64,7 @@ function todayLocalIso(): string {
 }
 
 function pnlClass(value: number): string {
-  return value >= 0 ? 'text-green-600' : 'text-red-600'
+  return value >= 0 ? 'text-green-700' : 'text-red-600'
 }
 
 export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
@@ -74,6 +79,8 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [lastReport, setLastReport] = useState<OMSRebalanceResponse | null>(null)
+  // The column holding the account's sections; the in-page links read their titles off it.
+  const sectionsRef = useRef<HTMLDivElement>(null)
 
   const [newAcctId, setNewAcctId] = useState('')
   const [newAcctName, setNewAcctName] = useState('')
@@ -245,17 +252,70 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, TARGET_WEIGHT_CHIPS)
 
+  const createForm = (
+          <form onSubmit={handleCreateAccount} className="space-y-3 border-t border-border pt-4">
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              新建模拟盘账户
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                aria-label="账户编号"
+                placeholder="账户编号，如 desk-us-1"
+                value={newAcctId}
+                onChange={(e) => setNewAcctId(e.target.value)}
+              />
+              <select
+                aria-label="市场"
+                value={newAcctMarket}
+                onChange={(e) =>
+                  setNewAcctMarket(e.target.value as (typeof ACCOUNT_MARKETS)[number]['value'])
+                }
+                className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+              >
+                {ACCOUNT_MARKETS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Input
+              aria-label="账户名称"
+              placeholder="账户名称"
+              value={newAcctName}
+              onChange={(e) => setNewAcctName(e.target.value)}
+            />
+            <Input
+              aria-label="初始资金"
+              type="number"
+              min={10000}
+              step={10000}
+              value={newAcctCash}
+              onChange={(e) => setNewAcctCash(e.target.value)}
+            />
+            <Button type="submit" variant="secondary" className="w-full" disabled={busy}>
+                新建账户
+              </Button>
+            </form>
+  )
+
+  // A workspace with no account yet is a first visit: the page says what the
+  // account is for and puts the form where the reader is looking.
+  const firstRun = !loadingAccounts && accounts.length === 0
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card>
+        {/* The account card ends where its content does; stretched, it drew an empty panel
+            beside the long column of the selected account. */}
+        <Card className="self-start">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Shield className="h-4 w-4 text-primary" />
               模拟盘账户
             </CardTitle>
             <CardDescription>
-              每个账户是一套留存下来的订单与成交记录,下单前过一遍风控检查,同一编号的调仓不会重复下单。只做模拟成交,不会发出真实委托。
+              每个账户是一套留存下来的订单与成交记录，下单前过一遍风控检查，同一编号的调仓不会重复下单。只做模拟成交，不会发出真实委托。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -304,7 +364,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                           : 'border-transparent bg-secondary text-secondary-foreground'
                       }`}
                     >
-                      {a.market.toUpperCase()}
+                      {marketZh(a.market)}
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground font-mono">
@@ -313,55 +373,12 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                   </div>
                 </button>
               ))}
-              {!loadingAccounts && accounts.length === 0 && (
-                <p className="text-xs text-muted-foreground">还没有模拟盘账户,在下面新建一个。</p>
+              {firstRun && (
+                <p className="text-xs text-muted-foreground">还没有模拟盘账户，在右侧新建一个。</p>
               )}
             </div>
 
-            <form onSubmit={handleCreateAccount} className="space-y-3 border-t border-border pt-4">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                新建模拟盘账户
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  aria-label="账户编号"
-                  placeholder="账户编号,如 desk-us-1"
-                  value={newAcctId}
-                  onChange={(e) => setNewAcctId(e.target.value)}
-                />
-                <select
-                  aria-label="市场"
-                  value={newAcctMarket}
-                  onChange={(e) =>
-                    setNewAcctMarket(e.target.value as (typeof ACCOUNT_MARKETS)[number]['value'])
-                  }
-                  className="h-10 rounded-md border border-input bg-background px-2 text-sm"
-                >
-                  {ACCOUNT_MARKETS.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Input
-                aria-label="账户名称"
-                placeholder="账户名称"
-                value={newAcctName}
-                onChange={(e) => setNewAcctName(e.target.value)}
-              />
-              <Input
-                aria-label="初始资金"
-                type="number"
-                min={10000}
-                step={10000}
-                value={newAcctCash}
-                onChange={(e) => setNewAcctCash(e.target.value)}
-              />
-              <Button type="submit" variant="secondary" className="w-full" disabled={busy}>
-                新建账户
-              </Button>
-            </form>
+            {!firstRun && createForm}
           </CardContent>
         </Card>
 
@@ -372,6 +389,25 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
             </div>
           )}
 
+          {firstRun && (
+            <Card data-testid="paper-first-run">
+              <CardHeader>
+                <CardTitle className="text-base">先建一个模拟盘账户</CardTitle>
+                <CardDescription>
+                  账户从初始资金起步，按策略给出的目标持仓记账。建好之后：
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
+                  <li>在「每日自动运行」里设一份交易委托，或者手动调仓一次。</li>
+                  <li>每个交易日按最新收盘价估值，更新净值与绩效。</li>
+                  <li>在「持仓差异」里看目标仓位和实际持仓差在哪里。</li>
+                </ol>
+                {createForm}
+              </CardContent>
+            </Card>
+          )}
+
           {activeAccount && detail && (
             <>
               <Card>
@@ -380,8 +416,8 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                     <div>
                       <CardTitle className="text-base">{activeAccount.name}</CardTitle>
                       <CardDescription className="break-words">
-                        账户编号:{activeAccount.account_id} · 市场:{' '}
-                        {activeAccount.market.toUpperCase()}
+                        账户编号：{activeAccount.account_id} · 市场：{' '}
+                        {marketZh(activeAccount.market)}
                       </CardDescription>
                     </div>
                     <Button
@@ -450,7 +486,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                         >
                           {allocationMethods.map((m) => (
                             <option key={m} value={m}>
-                              {m}
+                              {allocationMethodZh(m)}
                             </option>
                           ))}
                         </select>
@@ -481,11 +517,18 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                           )
                         })}
                       </div>
+                      {/* The description each button states on hover is written here too, for a phone. */}
+                      <ChosenDescriptions
+                        label="已选策略的说明"
+                        items={catalog.strategies
+                          .filter((s) => selectedStrategies.includes(s.id))
+                          .map((s) => ({ key: s.id, name: s.name_zh ?? s.name, description: s.description_zh ?? s.description }))}
+                      />
                     </div>
                     <div className="space-y-1.5">
                       {/* Named apart from the mandate editor's buffer on the same page: this one is
                         for the single rebalance the button runs. */}
-                      <Label htmlFor="oms-selection-buffer">调仓选股缓冲 (0.1 = 10%)</Label>
+                      <Label htmlFor="oms-selection-buffer">调仓选股缓冲</Label>
                       <Input
                         id="oms-selection-buffer"
                         type="number"
@@ -495,6 +538,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                         value={selectionBuffer}
                         onChange={(e) => setSelectionBuffer(e.target.value)}
                       />
+                      <p className="text-xs text-muted-foreground">填小数，0.1 即 10%。</p>
                     </div>
                     <FitTargetCheckbox
                       id="oms-fit"
@@ -553,7 +597,11 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                   <ProviderBackoffNote backoff={backoffInSignalMeta(lastReport?.signal_meta)} />
                 </CardContent>
               </Card>
-
+              
+              {/* Keyed per account: switching desks resets the automation state with it. */}
+              <div ref={sectionsRef} className="space-y-6">
+              <SectionJumps scopeRef={sectionsRef} />
+              <div data-section-title="每日自动运行">
               {/* Keyed per account: switching desks resets the automation state with it. */}
               <PaperAutomationCard
                 key={activeAccount.account_id}
@@ -564,34 +612,41 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                 onChanged={() => refreshAccounts(selectedId)}
                 onMandateSaved={applyMandate}
               />
+              </div>
+              <div data-section-title="运行追溯">
 
               <RunTrace key={`trace-${activeAccount.account_id}`} accountId={activeAccount.account_id} />
+              </div>
+              <div data-section-title="持仓差异">
               <DeviationsView key={`deviation-${activeAccount.account_id}`} accountId={activeAccount.account_id} />
+              </div>
 
+              <div data-section-title="实盘表现">
               <PaperPerformanceCard
                 key={`perf-${activeAccount.account_id}`}
                 accountId={activeAccount.account_id}
                 currency={currency}
                 refreshKey={perfRefreshKey}
               />
+              </div>
 
-              <Card>
+              <Card data-section-title="持仓与成交">
                 <CardHeader>
                   <CardTitle className="text-base">当前持仓与成交记录</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-6">
-                  <div className="overflow-x-auto rounded-lg border border-border">
+                  <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/50">
                         <tr>
-                          <th className="px-3 py-2 text-left font-medium">代码</th>
-                          <th className="px-2.5 py-2 text-right font-medium">股数</th>
-                          <th className="px-2.5 py-2 text-right font-medium">T+1 锁定</th>
-                          <th className="px-2.5 py-2 text-right font-medium">成本价</th>
-                          <th className="px-2.5 py-2 text-right font-medium">最新价</th>
-                          <th className="px-2.5 py-2 text-right font-medium">市值</th>
-                          <th className="px-2.5 py-2 text-right font-medium">浮动盈亏</th>
-                          <th className="px-2.5 py-2 font-medium">研究</th>
+                          <th scope="col" className="px-3 py-2 text-left font-medium">代码</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">股数</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">T+1 锁定</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">成本价</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">最新价</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">市值</th>
+                          <th scope="col" className="px-2.5 py-2 text-right font-medium">浮动盈亏</th>
+                          <th scope="col" className="px-2.5 py-2 font-medium">研究</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -621,20 +676,20 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                         )}
                       </tbody>
                     </table>
-                  </div>
+                  </ScrollRegion>
 
                   {navRows.length >= 2 && (
-                    <div className="overflow-x-auto rounded-lg border border-border">
+                    <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
                       <table className="w-full text-xs">
                         <thead className="bg-muted/50">
                           <tr>
-                            <th className="px-3 py-2 text-left font-medium">截至</th>
-                            <th className="px-2.5 py-2 text-right font-medium">权益</th>
-                            <th className="px-2.5 py-2 text-right font-medium">现金</th>
-                            <th className="px-2.5 py-2 text-right font-medium">市值</th>
-                            <th className="px-2.5 py-2 text-right font-medium">回撤</th>
-                            <th className="px-2.5 py-2 text-right font-medium">当日收益</th>
-                            <th className="px-2.5 py-2 text-right font-medium">持仓数</th>
+                            <th scope="col" className="px-3 py-2 text-left font-medium">截至</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-medium">权益</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-medium">现金</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-medium">市值</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-medium">回撤</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-medium">当日收益</th>
+                            <th scope="col" className="px-2.5 py-2 text-right font-medium">持仓数</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -653,7 +708,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                           ))}
                         </tbody>
                       </table>
-                    </div>
+                    </ScrollRegion>
                   )}
 
                   {fillRows.length > 0 && (
@@ -661,17 +716,17 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         最近成交(显示 {fillRows.length} / {detail.fills.length} 笔)
                       </h4>
-                      <div className="overflow-x-auto rounded-lg border border-border">
+                      <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
                         <table className="w-full text-xs">
                           <thead className="bg-muted/50">
                             <tr>
-                              <th className="px-3 py-2 text-left font-medium">调仓</th>
-                              <th className="px-3 py-2 text-left font-medium">代码</th>
-                              <th className="px-2.5 py-2 text-left font-medium">方向</th>
-                              <th className="px-2.5 py-2 text-right font-medium">股数</th>
-                              <th className="px-2.5 py-2 text-right font-medium">成交价</th>
-                              <th className="px-2.5 py-2 text-right font-medium">摩擦</th>
-                              <th className="px-2.5 py-2 text-right font-medium">已实现盈亏</th>
+                              <th scope="col" className="px-3 py-2 text-left font-medium">调仓</th>
+                              <th scope="col" className="px-3 py-2 text-left font-medium">代码</th>
+                              <th scope="col" className="px-2.5 py-2 text-left font-medium">方向</th>
+                              <th scope="col" className="px-2.5 py-2 text-right font-medium">股数</th>
+                              <th scope="col" className="px-2.5 py-2 text-right font-medium">成交价</th>
+                              <th scope="col" className="px-2.5 py-2 text-right font-medium">摩擦</th>
+                              <th scope="col" className="px-2.5 py-2 text-right font-medium">已实现盈亏</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -681,7 +736,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                                   {f.rebalance_id ?? '—'}
                                 </td>
                                 <td className="px-3 py-2 font-medium font-mono">{f.symbol}</td>
-                                <td className="px-2.5 py-2 uppercase font-mono">{f.side}</td>
+                                <td className="px-2.5 py-2">{recommendationZh(f.side)}</td>
                                 <td className="px-2.5 py-2 text-right font-mono">{f.shares}</td>
                                 <td className="px-2.5 py-2 text-right font-mono">{f.fill_price.toFixed(2)}</td>
                                 <td className="px-2.5 py-2 text-right font-mono">
@@ -695,7 +750,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                             ))}
                           </tbody>
                         </table>
-                      </div>
+                      </ScrollRegion>
                     </div>
                   )}
 
@@ -704,17 +759,17 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         公司行为(显示 {actionRows.length} / {detail.corporate_actions?.length ?? actionRows.length} 笔)
                       </h4>
-                      <div className="overflow-x-auto rounded-lg border border-border">
+                      <ScrollRegion className="overflow-x-auto rounded-lg border border-border">
                         <table className="w-full text-xs">
                           <thead className="bg-muted/50">
                             <tr>
-                              <th className="px-3 py-2 text-left font-medium">除权日</th>
-                              <th className="px-3 py-2 text-left font-medium">代码</th>
-                              <th className="px-2.5 py-2 text-left font-medium">类型</th>
-                              <th className="px-2.5 py-2 text-right font-medium">条款</th>
-                              <th className="px-2.5 py-2 text-right font-medium">股数变化</th>
-                              <th className="px-2.5 py-2 text-right font-medium">现金变化</th>
-                              <th className="px-2.5 py-2 text-left font-medium">来源</th>
+                              <th scope="col" className="px-3 py-2 text-left font-medium">除权日</th>
+                              <th scope="col" className="px-3 py-2 text-left font-medium">代码</th>
+                              <th scope="col" className="px-2.5 py-2 text-left font-medium">类型</th>
+                              <th scope="col" className="px-2.5 py-2 text-right font-medium">条款</th>
+                              <th scope="col" className="px-2.5 py-2 text-right font-medium">股数变化</th>
+                              <th scope="col" className="px-2.5 py-2 text-right font-medium">现金变化</th>
+                              <th scope="col" className="px-2.5 py-2 text-left font-medium">来源</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -741,11 +796,12 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                             ))}
                           </tbody>
                         </table>
-                      </div>
+                      </ScrollRegion>
                     </div>
                   )}
                 </CardContent>
               </Card>
+            </div>
             </>
           )}
         </div>

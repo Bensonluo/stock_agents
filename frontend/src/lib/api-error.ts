@@ -38,11 +38,11 @@ export async function apiErrorMessage(response: Response, fallback: string): Pro
   if (response.status === 429) {
     const wait = Number(response.headers.get('retry-after'))
     return Number.isFinite(wait) && wait > 0
-      ? `请求过于频繁,请 ${wait} 秒后再试`
-      : '请求过于频繁,请稍后再试'
+      ? `请求过于频繁，请 ${wait} 秒后再试`
+      : '请求过于频繁，请稍后再试'
   }
   if (response.status === 503) {
-    return '服务器繁忙,请稍后再试'
+    return '服务器繁忙，请稍后再试'
   }
 
   let body: unknown

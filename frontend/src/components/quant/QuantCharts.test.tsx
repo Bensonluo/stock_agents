@@ -29,6 +29,7 @@ vi.mock('recharts', () => {
 })
 
 import {
+  thousandsTick,
   CorrelationMatrixTable,
   DrawdownChart,
   EquityBenchmarkChart,
@@ -43,6 +44,15 @@ const curve = [
 afterEach(() => {
   cleanup()
   drawn.length = 0
+})
+
+describe('thousandsTick', () => {
+  it('keeps the ticks of a narrow range apart, and stays whole over a wide one', () => {
+    expect([999250, 999525, 999800, 1000075, 1000350].map(v => thousandsTick(v, 1100)))
+      .toEqual(['999.3k', '999.5k', '999.8k', '1000.1k', '1000.4k'])
+    expect([0, 250000, 500000, 1000000].map(v => thousandsTick(v, 1000000)))
+      .toEqual(['0k', '250k', '500k', '1000k'])
+  })
 })
 
 describe('QuantCharts', () => {

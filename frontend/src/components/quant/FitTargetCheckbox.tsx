@@ -8,7 +8,7 @@ interface FitTargetCheckboxProps {
 
 // What the switch does, in the words every form that takes it uses.
 export const FIT_TARGET_HINT =
-  '开启后,调仓只保留资金买得起整手的股票,并按比例放大它们,使仓位合计仍达到目标的总体重量。'
+  '开启后，调仓只保留资金买得起整手的股票，并按比例放大它们，使仓位合计仍达到目标的总体重量。'
 
 /**
  * The switch of the capital fit on a form that plans to one target: a backtest in the

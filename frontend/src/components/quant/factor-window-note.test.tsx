@@ -19,8 +19,8 @@ describe('FactorWindowNote', () => {
 
     const note = screen.getByRole('note', { name: '因子历史窗口不足' })
     expect(note.textContent).toContain('因子历史窗口不足 · 本窗口 240 根 bar')
-    expect(note.textContent).toContain('12 月动量 需要 253 根 bar,这里没有取值。')
-    expect(note.textContent).toContain('不参与检验'); expect(note.textContent).toContain('12 月动量 需要 253 根 bar,这里没有取值。')
+    expect(note.textContent).toContain('12 月动量 需要 253 根 bar，这里没有取值。')
+    expect(note.textContent).toContain('不参与检验'); expect(note.textContent).toContain('12 月动量 需要 253 根 bar，这里没有取值。')
   })
 
   it('shows nothing when every factor fits', () => {

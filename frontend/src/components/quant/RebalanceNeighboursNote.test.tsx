@@ -21,12 +21,12 @@ describe('RebalanceNeighboursNote', () => {
 
   it('shows each frequency and where the run sits', () => {
     render(<RebalanceNeighboursNote result={RESULT} />)
-    const note = screen.getByRole('note', { name: 'Rebalance neighbours' })
-    expect(note).toHaveTextContent('this run at Weekly')
-    expect(note).toHaveTextContent('Weekly (this run)')
+    const note = screen.getByRole('note', { name: '调仓频率对照' })
+    expect(note).toHaveTextContent('本次为每周')
+    expect(note).toHaveTextContent('每周（本次）')
     expect(note).toHaveTextContent('1.10')
     expect(note).toHaveTextContent('12.7%')
-    expect(note).toHaveTextContent('Monthly')
-    expect(note).toHaveTextContent("This run's 1.10 is the low end of it.")
+    expect(note).toHaveTextContent('每月')
+    expect(note).toHaveTextContent('本次的 1.10 是其中较低的。')
   })
 })

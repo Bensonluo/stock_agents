@@ -24,14 +24,14 @@ export function ExposureChart({
 }) {
   const reading = buildExposure(points, firstTargetDate)
   if (!reading) {
-    return <p className="text-xs text-muted-foreground">这条曲线没有陈述每根 bar 的现金,不画仓位占比</p>
+    return <p className="text-xs text-muted-foreground">这条曲线没有陈述每根 bar 的现金，不画仓位占比</p>
   }
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         <span className="text-xs text-muted-foreground">
-          每根 bar 收盘时持仓占权益的比例,其余为现金 · 平均 {percent(reading.mean)},最低{' '}
+          每根 bar 收盘时持仓占权益的比例，其余为现金 · 平均 {percent(reading.mean)}，最低{' '}
           {percent(reading.lowest.invested)}
           ({reading.lowest.date})
           {reading.sinceFirstTarget && (
