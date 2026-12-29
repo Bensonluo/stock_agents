@@ -25,8 +25,12 @@ class FixedSampleAnnouncementProvider:
         self.documents = documents
 
     def fetch(self, symbol: str, period: str) -> ProviderResult:
-        found = [d for d in self.documents if d.get("symbol") == symbol and d.get("period") == period]
-        return ProviderResult(found, "available" if found else "unavailable", None if found else "not_found")
+        found = [
+            d for d in self.documents if d.get("symbol") == symbol and d.get("period") == period
+        ]
+        return ProviderResult(
+            found, "available" if found else "unavailable", None if found else "not_found"
+        )
 
 
 class FixedSampleMaterialsProvider:
@@ -35,11 +39,18 @@ class FixedSampleMaterialsProvider:
 
     def search(self, query: str, *, before: datetime) -> ProviderResult:
         found = []
+        missing_time = False
         for document in self.documents:
-            disclosed = datetime.fromisoformat(document["disclosed_at"].replace("Z", "+00:00"))
-            if disclosed <= before and query in document.get("claims", []):
-                found.append(document)
-        return ProviderResult(found, "available" if found else "unavailable", None if found else "not_found")
+            if query not in document.get("claims", []):
+                continue
+            try:
+                disclosed = datetime.fromisoformat(document["disclosed_at"].replace("Z", "+00:00"))
+                if disclosed <= before:
+                    found.append(document)
+            except (KeyError, ValueError, TypeError, AttributeError):
+                missing_time = True
+        reason = "disclosure_time_unavailable" if missing_time else None if found else "not_found"
+        return ProviderResult(found, "available" if found else "unavailable", reason)
 
 
 class UnavailableAnnouncementProvider:

@@ -27,7 +27,7 @@ from app.storage.schema_portfolios import PORTFOLIOS_SCHEMA_SQL
 from app.storage.schema_research import RESEARCH_SCHEMA_SQL
 from app.storage.schema_reviews import REVIEWS_SCHEMA_SQL, migrate_review_columns
 from app.storage.schema_risk import RISK_SCHEMA_SQL
-from app.storage.schema_scheduler import SCHEDULER_SCHEMA_SQL
+from app.storage.schema_scheduler import SCHEDULER_SCHEMA_SQL, migrate_inbox_rule_key
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ EXTRA_SCHEMA_SQL: list[str] = [
 ]
 
 # Python migrations are guarded by PRAGMA table_info and run after schema statements.
-EXTRA_MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [migrate_review_columns]
+EXTRA_MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [migrate_review_columns, migrate_inbox_rule_key]
 
 
 @dataclass

@@ -37,9 +37,9 @@ import { metricLabelZh } from '@/lib/metric-label-zh'
 // carries no selection pressure, so the DSR (and this panel) excludes it.
 const TUNABLE_STRATEGIES = new Set(['sma_crossover', 'rsi_strategy', 'macd_strategy', 'technical_score'])
 
-export function WalkForwardForm() {
+export function WalkForwardForm({ defaultSymbol }: { defaultSymbol?: string } = {}) {
   const [strategies, setStrategies] = useState<StrategiesResponse | null>(null)
-  const [symbol, setSymbol] = useState('')
+  const [symbol, setSymbol] = useState(defaultSymbol ?? '')
   const [strategy, setStrategy] = useState('sma_crossover')
   const [market, setMarket] = useState<'us' | 'cn'>('us')
   const [selectionMetric, setSelectionMetric] = useState<'sharpe' | 'cagr'>('sharpe')

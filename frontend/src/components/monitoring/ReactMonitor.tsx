@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { statusZh } from '@/lib/status'
+import { runLive } from '@/lib/result-mode'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -47,7 +49,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
       const data = await API.getReactProgress(threadId)
       setProgress(data)
       setError(null)
-      if (data.status === 'completed' || data.status === 'failed') {
+      if (!runLive(data.status)) {
         setPolling(false)
       }
     } catch (e) {
@@ -141,7 +143,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
             variant={progress?.status === 'completed' ? 'success' : progress?.status === 'failed' ? 'destructive' : 'default'}
             className="whitespace-nowrap"
           >
-            {progress?.status === 'completed' ? '已完成' : progress?.status === 'failed' ? '失败' : '处理中'}
+            {statusZh(progress?.status || 'processing')}
           </Badge>
         </div>
       </div>
@@ -295,7 +297,7 @@ export function ReactMonitor({ threadId }: { threadId: string }) {
         <Button variant="outline" onClick={() => router.push('/')}>
           新建分析
         </Button>
-        {progress?.status === 'completed' && (
+        {progress && !runLive(progress.status) && (
           <Button onClick={() => router.push(`/result?thread_id=${threadId}&mode=react`)}>
             查看结果
           </Button>

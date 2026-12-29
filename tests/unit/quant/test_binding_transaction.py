@@ -1,5 +1,8 @@
+import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 
 import pandas as pd
 import pytest
@@ -12,23 +15,28 @@ from app.quant.binding.preview import create_preview, effective_day
 from app.quant.data.panel import MarketPanel
 from app.quant.execution.ledger import QuantLedger
 from app.quant.plans.experiments import store_experiment
-from app.quant.plans.service import create_plan
+from app.quant.plans.service import add_version, create_plan
+from app.quant.service import run_backtest_on_panel
 from app.storage.schema_binding import BINDING_SCHEMA_SQL
 from app.storage.schema_plans import PLANS_SCHEMA_SQL
-from tests.unit.quant.test_binding_parity_us import PANEL_US
-from tests.unit.quant.test_paper_backtest_parity import PANEL
+from tests.unit.quant.conftest import synthetic_panel
+
+# A four-bar flat panel has no defined Sharpe and cannot verify a historical run.
+PANEL = synthetic_panel(end="2026-01-30", n_bars=200, market="cn")
+PANEL_US = synthetic_panel(end="2026-01-30", n_bars=200, market="us")
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def setup_plan(tmp_path, archived=True):
+def setup_plan(tmp_path, archived=True, *, universe=None):
     conn = sqlite3.connect(tmp_path / "research.db")
     conn.executescript(PLANS_SCHEMA_SQL + BINDING_SCHEMA_SQL)
     snapshot = {"market": "cn", "panel_fingerprint": panel_fingerprint(PANEL)}
-    result = {"metrics": {}, "input_snapshot": snapshot}
+    result = {**run_backtest_on_panel(PANEL, strategy_ids=["defensive"]), "input_snapshot": snapshot}
     if archived:
         result["input_archive"] = export_panel_archive(PANEL, snapshot)
-    params = {"symbols": list(PANEL.symbols), "strategies": ["defensive"]}
+    selection = {"universe": universe} if universe else {"symbols": list(PANEL.symbols)}
+    params = {**selection, "strategies": ["defensive"]}
     source = store_experiment(conn, "local", "fixed_combination", params, result, NOW)
     plan = create_plan(conn, "local", "plan", source["id"], None, "plan-key", NOW)
     return conn, plan
@@ -58,6 +66,24 @@ def test_preview_recomputes_and_binding_is_atomic_and_idempotent(tmp_path):
     assert reopened.get_mandate(result["account"]["account_id"]).cash_buffer_pct == 0.01
 
 
+def test_preset_binding_can_join_daily_cycle_after_reload(tmp_path):
+    universe = "cn_csi300_leaders"
+    conn, plan = setup_plan(tmp_path, universe=universe)
+    preview = create_preview(conn, "local", request(plan), NOW)
+    assert not preview["recompute"]["blocking"]
+    ledger = QuantLedger(tmp_path / "book.db")
+    account_id = bind(conn, ledger, "local", confirm(preview), NOW)["account"]["account_id"]
+    assert ledger.get_mandate(account_id).panel_key == (universe, (), "2y")
+    # Existing preset bindings could persist an explicit null before the fix.
+    with ledger._connect() as book:
+        book.execute(
+            "UPDATE quant_account_mandates SET config_json=json_set(config_json,'$.symbols',NULL) "
+            "WHERE account_id=?", (account_id,),
+        )
+    reopened = QuantLedger(tmp_path / "book.db")
+    assert reopened.get_mandate(account_id).panel_key == (universe, (), "2y")
+
+
 def test_us_archived_plan_preview_and_binding(tmp_path):
     conn = sqlite3.connect(tmp_path / "research.db")
     conn.executescript(PLANS_SCHEMA_SQL + BINDING_SCHEMA_SQL)
@@ -65,7 +91,7 @@ def test_us_archived_plan_preview_and_binding(tmp_path):
     params = {"symbols": list(PANEL_US.symbols), "strategies": ["defensive"]}
     source = store_experiment(
         conn, "local", "fixed_combination", params,
-        {"metrics": {}, "input_snapshot": snapshot,
+        {**run_backtest_on_panel(PANEL_US, strategy_ids=["defensive"]), "input_snapshot": snapshot,
          "input_archive": export_panel_archive(PANEL_US, snapshot)}, NOW,
     )
     plan = create_plan(conn, "local", "plan", source["id"], None, "plan-key", NOW)
@@ -156,6 +182,23 @@ def test_preview_expires_without_creating_account(tmp_path):
         assert book.execute("SELECT count(*) FROM quant_accounts").fetchone()[0] == 0
 
 
+def test_preview_crossing_market_midnight_rechecks_first_session(tmp_path):
+    conn, plan = setup_plan(tmp_path)
+    before = datetime(2026, 1, 5, 15, 55, tzinfo=UTC)
+    after = before + timedelta(minutes=10)
+    preview = create_preview(conn, "local", request(plan), before)
+    assert preview["first_effective_trading_day"] == "2026-01-06"
+    ledger = QuantLedger(tmp_path / "book.db")
+    with pytest.raises(HTTPException) as error:
+        bind(conn, ledger, "local", confirm(preview), after)
+    assert error.value.status_code == 409 and error.value.detail["code"] == "preview_stale"
+    assert ledger.list_accounts() == []
+    updated = error.value.detail["latest"]
+    assert updated["first_effective_trading_day"] == "2026-01-07"
+    result = bind(conn, ledger, "local", confirm(updated), after)
+    assert result["binding"]["first_effective_trading_day"] == "2026-01-07"
+
+
 def test_walkforward_draft_has_no_fixed_run_and_cannot_bind(tmp_path):
     conn = sqlite3.connect(tmp_path / "research.db")
     conn.executescript(PLANS_SCHEMA_SQL + BINDING_SCHEMA_SQL)
@@ -202,3 +245,66 @@ def test_a_day_beyond_the_recorded_holidays_is_unknown_even_when_the_panel_carri
     assert effective_day("cn", panel, datetime(2026, 12, 18, 8, tzinfo=UTC)) == (
         "2026-12-21", "exchange_calendar"
     )
+
+
+@pytest.mark.parametrize("fault", [
+    "missing", "sharpe", "total_return", "max_drawdown", "panel", "archive", "factor_rule",
+])
+def test_incomplete_or_divergent_evidence_cannot_create_a_mandate(tmp_path, fault):
+    conn, plan = setup_plan(tmp_path)
+    version = plan["versions"][0]
+    experiment_id = version["experiment_id"]
+    record = json.loads(conn.execute("SELECT payload FROM quant_experiments WHERE id=?",
+                                     (experiment_id,)).fetchone()[0])
+    if fault == "missing":
+        del record["results_summary"]["sharpe"]
+    elif fault == "panel":
+        record["inputs"]["panel_fingerprint"] = "other-panel"
+    elif fault == "archive":
+        record["inputs"]["archive"]["base64"] = "corrupt"
+    elif fault == "factor_rule":
+        conn.execute("UPDATE quant_plan_versions SET params=? WHERE id=?",
+                     (json.dumps({**version["params"], "factor_rule": "reversal_5d"}), version["id"]))
+    else:
+        record["results_summary"][fault] = str(float(record["results_summary"][fault]) + 0.00001)
+    conn.execute("UPDATE quant_experiments SET payload=? WHERE id=?", (json.dumps(record), experiment_id))
+    preview = create_preview(conn, "local", request(plan), NOW)
+    assert preview["recompute"]["blocking"]
+    assert preview["recompute"]["same_input"]["status"] == "unavailable"
+    ledger = QuantLedger(tmp_path / "book.db")
+    with pytest.raises(HTTPException):
+        bind(conn, ledger, "local", confirm(preview), NOW)
+    assert ledger.list_accounts() == []
+
+
+def test_new_draft_invalidates_preview_while_original_binding_does_not_migrate(tmp_path):
+    conn, plan = setup_plan(tmp_path)
+    preview = create_preview(conn, "local", request(plan), NOW)
+    conn.commit()
+    add_version(conn, "local", plan["id"], 1, {**plan["versions"][0]["params"],
+                                                "rebalance_freq": "weekly"}, NOW)
+    ledger = QuantLedger(tmp_path / "book.db")
+    with pytest.raises(HTTPException) as exc:
+        bind(conn, ledger, "local", confirm(preview), NOW)
+    assert exc.value.detail["code"] == "preview_stale"
+    assert ledger.list_accounts() == []
+
+
+def test_simultaneous_confirmations_of_one_preview_use_one_account(tmp_path):
+    conn, plan = setup_plan(tmp_path)
+    preview = create_preview(conn, "local", request(plan), NOW)
+    conn.commit()
+    ledger = QuantLedger(tmp_path / "book.db")
+    gate = Barrier(2)
+
+    def submit(key):
+        with sqlite3.connect(tmp_path / "research.db") as reader:
+            gate.wait(timeout=10)
+            return bind(reader, ledger, "local", {**confirm(preview), "idempotency_key": key}, NOW)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.map(submit, ["one", "two"])
+    assert a == b
+    with ledger._connect() as book:
+        assert book.execute("SELECT COUNT(*) FROM quant_account_mandates").fetchone()[0] == 1
+        assert book.execute("SELECT COUNT(*) FROM quant_accounts").fetchone()[0] == 1

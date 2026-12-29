@@ -10,7 +10,7 @@ import type { InboxItem, Workbench } from '@/lib/workbench-api'
 const item = (n: number): InboxItem => ({ id: `${n}`, kind: 'review', status: 'open', rank: 1, group_key: `${n}`, watch_item_id: `watch-${n}`, market: 'CN', symbol: '600519', title: `待办 ${n}`, summary: '变化', occurred_at: '2026-01-01', visible_at: '2026-01-01', snoozed_until: null, affected_count: 1, check_id: null, review_id: null, conditions: [], data_problem: null, actions: [] })
 const sample = (): Workbench => ({ workspace: { mode: 'single', writable: true }, empty: false, tracking: { count: 10, last_successful_check_at: '2026-01-01', checked: 8, total: 10 }, first_screen: { todos: Array.from({ length: 8 }, (_, i) => item(i)), data_problems: { count: 1, earliest: item(7) } }, recent: { reports: [{ thread_id: 'react-1', symbol: 'AAPL', action: 'hold', created_at: '2026-01-01' }], watch_items: [] }, examples: { questions: ['问题一', '问题二', '问题三'], fictional_example: { symbol: 'DEMO', title: '示例', note: '说明' } } })
 function respond(value: unknown) { vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => value })) }
-beforeEach(() => { nav.query = ''; nav.replace.mockReset(); nav.push.mockReset(); vi.unstubAllGlobals() })
+beforeEach(() => { window.history.replaceState(null, ''); nav.query = ''; nav.replace.mockReset(); nav.push.mockReset(); vi.unstubAllGlobals() })
 describe('工作台', () => {
   it('shows examples for an empty workspace', async () => {
     respond({ ...sample(), empty: true })
@@ -19,11 +19,11 @@ describe('工作台', () => {
     const question = screen.getByRole('link', { name: '问题一' })
     expect(question).toHaveAttribute('href', `/research?q=${encodeURIComponent('问题一')}`)
   })
-  it('shows partial coverage, five ordered todos, data problems and report links', async () => {
+  it('shows partial coverage, three ordered todos, data problems and report links', async () => {
     respond(sample()); render(<HomePage />)
     expect(await screen.findByText('已检查 8/10，2 项待补查')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '待办 0' })).toHaveAttribute('href', '/watchlist/watch-0')
-    expect(screen.queryByRole('link', { name: '待办 5' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '待办 3' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /AAPL/ })).toHaveAttribute('href', '/result?thread_id=react-1')
     expect(screen.getByText(/数据问题：1 项/)).toBeInTheDocument()
   })
@@ -53,14 +53,23 @@ describe('工作台', () => {
     respond(sample()); render(<HomePage />)
     await screen.findByText('已检查 8/10，2 项待补查')
     const controls = Array.from(document.querySelectorAll<HTMLElement>('a, input, button'))
-    expect(controls.slice(0, 5).map(element => element.textContent)).toEqual(['待办 0', '待办 1', '待办 2', '待办 3', '待办 4'])
-    expect(controls[5]).toHaveTextContent('查看全部待办')
+    expect(controls.slice(0, 3).map(element => element.textContent)).toEqual(['待办 0', '待办 1', '待办 2'])
+    expect(controls[3]).toHaveTextContent('查看全部待办')
     const input = screen.getByLabelText('股票代码')
     input.focus()
     expect(input).toHaveFocus()
     fireEvent.change(input, { target: { value: '600519' } })
-    fireEvent.click(screen.getByRole('button', { name: '开始研究' }))
+    fireEvent.click(screen.getByRole('button', { name: '填写研究问题' }))
     expect(nav.push).toHaveBeenCalledWith('/research?symbols=600519')
+  })
+  it('keeps leading zeros and the question even if the workbench is offline', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    render(<HomePage />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('工作台加载失败')
+    expect(screen.getByRole('link', {name:'体验一次财报复查'})).toHaveAttribute('href', '/demo/research')
+    fireEvent.change(screen.getByLabelText('股票代码'), { target: {value: '600519、00700'} })
+    const link = screen.getByRole('link', {name:'收入增长来自哪里？'})
+    expect(decodeURIComponent(link.getAttribute('href')!)).toBe('/research?q=收入增长来自哪里？&symbols=600519、00700')
   })
   it('forwards legacy symbols and other parameters without running research', async () => {
     nav.query = 'symbols=600519&foo=bar'; render(<HomePage />)

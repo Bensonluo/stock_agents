@@ -1,10 +1,11 @@
 """Versioned research records backed by the history database."""
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
+from app.services.research.inbox import VISIBLE_TASK, _sync_status, watch_tasks
 from app.storage.research_store import (
     all_rows,
     encode,
@@ -33,7 +34,11 @@ def _snapshot(conn, thread_id, symbol):
     decision = snap.get("decisions", {}).get(symbol) or {}
     if not decision:
         return None
-    return {"action": decision.get("action"), "confidence": decision.get("confidence"), "observed_at": snap.get("observed_at"), "formula_version": snap.get("formula_version")}
+    from app.services.research.report_evidence import frozen_report
+
+    return {"action": decision.get("action"), "confidence": decision.get("confidence"),
+            "observed_at": snap.get("observed_at"), "formula_version": snap.get("formula_version"),
+            "report_version": frozen_report(thread_id)["version"]}
 
 
 def _current(conn, item_id, ws):
@@ -48,6 +53,9 @@ def _rule(conn, ws, item_id, thesis_id, data, now):
     conn.execute("UPDATE research_rule_versions SET effective_to=? WHERE workspace_id=? AND watch_item_id=? AND effective_to IS NULL", (now, ws, item_id))
     rule_id = uid()
     kind = data["kind"]
+    if data.get("metric") == "gross_margin_sq":
+        from app.analysis.fundamental.single_quarter import BASIS
+        data = {**data, "unit": "ratio", "basis": BASIS}
     conn.execute("INSERT INTO research_rule_versions (id,workspace_id,watch_item_id,thesis_version_id,version,kind,metric,operator,threshold,unit,basis,target_period,deadline_at,note,parent_version,effective_from,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (rule_id, ws, item_id, thesis_id, version, kind, data.get("metric"), data.get("operator"), data.get("threshold"), data.get("unit"), data.get("basis"), data.get("target_period"), data.get("deadline_at") or data.get("due_at"), data.get("note"), version - 1 if previous else None, now, now))
     return require(conn, "research_rule_versions", rule_id, ws)
 
@@ -136,18 +144,23 @@ def list_items(symbol=None, status=None, *, now):
     if not ws:
         return []
     with transaction() as conn:
+        _sync_status(conn, ws, now)
         items = all_rows(conn, "SELECT * FROM research_watch_items WHERE workspace_id=? AND (? IS NULL OR symbol=?) AND (? IS NULL OR status=?) ORDER BY created_at DESC,id DESC", (ws, symbol, symbol, status, status))
         for item in items:
             item["latest_thesis"], item["latest_rule"] = _current(conn, item["id"], ws)
-            item["last_check"] = one(conn, "SELECT * FROM research_check_results WHERE workspace_id=? AND watch_item_id=? ORDER BY checked_at DESC,id DESC LIMIT 1", (ws, item["id"]))
-            item["open_reviews"] = conn.execute("SELECT count(*) FROM research_check_results c WHERE c.workspace_id=? AND c.watch_item_id=? AND c.outcome='not_met' AND c.superseded_by IS NULL AND NOT EXISTS (SELECT 1 FROM research_review_events r WHERE r.workspace_id=c.workspace_id AND r.check_id=c.id AND r.action IN ('maintain','revise','end')) AND NOT EXISTS (SELECT 1 FROM research_review_events r WHERE r.workspace_id=c.workspace_id AND r.check_id=c.id AND r.action='snooze' AND r.snooze_until>? AND r.id=(SELECT id FROM research_review_events WHERE workspace_id=c.workspace_id AND check_id=c.id ORDER BY created_at DESC,rowid DESC LIMIT 1))", (ws, item["id"], stamp(now))).fetchone()[0]
+            item["last_check"] = one(conn, "SELECT * FROM research_check_results WHERE workspace_id=? AND watch_item_id=? ORDER BY checked_at DESC,rowid DESC LIMIT 1", (ws, item["id"]))
+            item["open_reviews"] = conn.execute(
+                f"SELECT count(*) FROM research_inbox i WHERE workspace_id=? AND watch_item_id=? AND {VISIBLE_TASK} "
+                "AND kind IN ('review','manual_due') AND status='open'", (ws, item["id"])
+            ).fetchone()[0]
         return items
 
 
-def detail(item_id):
+def detail(item_id, *, now=None):
     ws = workspace()
     with transaction() as conn:
         item = require(conn, "research_watch_items", item_id, ws)
+        _sync_status(conn, ws, now or datetime.now(UTC))
         thesis, rule = _current(conn, item_id, ws)
         theses = all_rows(conn, "SELECT * FROM research_thesis_versions WHERE workspace_id=? AND watch_item_id=? ORDER BY version", (ws, item_id))
         checks = all_rows(conn, "SELECT * FROM research_check_results WHERE workspace_id=? AND watch_item_id=? ORDER BY checked_at", (ws, item_id))
@@ -162,7 +175,7 @@ def detail(item_id):
                 source_thesis = next((t for t in reversed(theses) if t["source_thread_id"] == thread_id), None)
                 snapshot = source_thesis.get("source_snapshot") if source_thesis else None
                 reports.append({"thread_id": thread_id, "created_at": report["created_at"], "action": snapshot.get("action") if snapshot else None, "source": "react" if thread_id.startswith("react-") else "pipeline"})
-        return {"watch_item": item, "thesis": thesis, "rule": rule, "theses": theses, "checks": checks, "reviews": reviews, "reports": reports}
+        return {"watch_item": item, "thesis": thesis, "rule": rule, "theses": theses, "checks": checks, "reviews": reviews, "reports": reports, "tasks": watch_tasks(conn, ws, item_id)}
 
 
 def set_status(item_id, status, now):

@@ -16,7 +16,7 @@ export function readingValue(value: unknown, unit: unknown, difference = false):
   if ((typeof value !== 'number' && typeof value !== 'string') || value === '') return rawReading(value)
   const number = Number(value)
   if (!Number.isFinite(number)) return rawReading(value)
-  if (unit === 'ratio') return `${(number * 100).toFixed(1)}${difference ? ' 个百分点' : '%'}`
+  if (unit === 'ratio') return `${(number * 100).toFixed(Math.min(10, Math.max(1, (String(value).split('.')[1]?.length ?? 0) - 2)))}${difference ? ' 个百分点' : '%'}`
   if (unit === 'amount' || unit === 'currency' || unit === 'CNY' || unit === 'USD') return number.toLocaleString('en-US', { maximumFractionDigits: 20 })
   return rawReading(value)
 }

@@ -70,7 +70,10 @@ def test_changed_code_and_dependency_are_reported(archived, monkeypatch):
     from app.quant.backtest import walkforward_repro as repro
 
     _, payload = archived
-    original = repro.code_info()
+    # Supply both revisions explicitly so this also tests source distributions
+    # where Git metadata is unavailable and real revisions cannot be compared.
+    original = {"version": "first", "dirty": False, "source": "git", "reason": None}
+    payload = rewrite(payload, lambda m: m["reproducibility"].update(code=original))
     monkeypatch.setattr(repro, "code_info", lambda: {**original, "version": "other"})
     original_dependencies = repro.dependency_info()
     monkeypatch.setattr(

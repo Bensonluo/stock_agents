@@ -36,7 +36,7 @@ def timeline(symbol: str | None = None, thesis_id: str | None = None,
 @router.get("/reviews/monthly")
 def monthly(month: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")):
     try:
-        return stock_review.monthly(month, now=now())
+        return stock_review.monthly(month, now=now(), ledger_factory=get_quant_ledger)
     except ValueError:
         raise HTTPException(422, detail="Invalid month") from None
 
@@ -51,9 +51,14 @@ def reconciliation(account_id: str, start: date | None = Query(default=None, ali
     )
 
 
+def get_review_history():
+    """Install an authorized async per-symbol reader as a dependency override."""
+    return None
+
+
 @router.get("/reviews/{check_id}")
-async def detail(check_id: str):
-    return await stock_review.detail(check_id, now=now())
+async def detail(check_id: str, history=Depends(get_review_history)):
+    return await stock_review.detail(check_id, now=now(), fetch_history=history)
 
 
 @router.get("/preferences")

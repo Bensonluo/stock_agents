@@ -52,7 +52,8 @@ class TestBullBearDebate:
         }
         debate = bull_bear_debate("FAKE", packet)
 
-        assert debate["invalidation"] == "风险警示:Profit without cash."
+        assert debate["invalidation"] == "下一期财报披露后，复查原有财务风险是否仍然存在。"
+        assert debate["invalidation"] not in [point["claim"] for point in debate["bear_points"]]
         assert any(point["severity"] == "critical" for point in debate["bear_points"])
 
     def test_empty_packet_yields_no_direction(self) -> None:

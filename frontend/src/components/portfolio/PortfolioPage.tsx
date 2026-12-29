@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PieChart, RotateCcw } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -56,19 +57,37 @@ function RiskCard({ title, risk }: { title: string; risk: Risk }) {
   </section>
 }
 
-export default function PortfolioPage() {
+export default function PortfolioPage({ portfolioId, limitId }: { portfolioId?: string | null; limitId?: string | null }) {
+  const selection = useRef(0)
+  const [loaded, setLoaded] = useState(false)
   const [books, setBooks] = useState<Book[]>([]), [selected, setSelected] = useState<Book | null>(null)
-  const [kind, setKind] = useState<Book['kind']>('watchlist'), [name, setName] = useState(''), [market, setMarket] = useState('us'), [currency, setCurrency] = useState('USD')
+  const [kind, setKind] = useState<Book['kind']>(portfolioId ? 'observation' : 'watchlist'), [name, setName] = useState(''), [market, setMarket] = useState('us'), [currency, setCurrency] = useState('USD')
   const [rows, setRows] = useState<Position[]>([]), [symbol, setSymbol] = useState(''), [weight, setWeight] = useState('0.1'), [funding, setFunding] = useState('cash'), [sector, setSector] = useState(''), [shock, setShock] = useState('-0.1')
   const [preview, setPreview] = useState<Preview | null>(null), [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<{code:string;field:string}[]>([])
   const [writable, setWritable] = useState<boolean | null>(null)
-  async function refresh() { const result = await portfolioRequest<{items:Book[]}>('/portfolios'); setBooks(result.items) }
+  async function refresh() { const result = await portfolioRequest<{items:Book[]}>('/portfolios'); setBooks(result.items); setLoaded(true) }
   function failed(e: unknown) { const detail = e as { code?: string; refusals?: {code:string;field:string}[] }; setFieldErrors(detail.refusals || []); setError(detail.code ? reasonZh(detail.code) : detail.refusals ? '' : loadErrorZh(e, '请求失败，请稍后重试。')) }
   useEffect(() => { refresh().catch(failed) }, [])
   // A workspace state that does not read leaves no notice; only a stated refusal is shown.
   useEffect(() => { research.workspace().then(state => setWritable(state?.writable ?? null)).catch(() => setWritable(null)) }, [])
-  async function choose(book: Book) { try { const result = await portfolioRequest<Book>(`/portfolios/${encodeURIComponent(book.id)}`); setSelected(result); setRows(result.kind === 'observation' ? result.positions || [] : []); setPreview(null) } catch (e) { failed(e) } }
+  const choose = useCallback(async (book: Book) => {
+    const request = ++selection.current
+    try {
+      const result = await portfolioRequest<Book>(`/portfolios/${encodeURIComponent(book.id)}`)
+      if (request !== selection.current || result.id !== book.id || result.kind !== book.kind) return
+      setSelected(result)
+      setRows(result.kind === 'observation' ? result.positions || [] : [])
+      setPreview(null)
+      setError('')
+    } catch (e) {
+      if (request === selection.current) failed(e)
+    }
+  }, [])
+  const target = books.find(b => b.kind === 'observation' && b.id === portfolioId)
+  useEffect(() => {
+    if (target && selection.current === 0) void choose(target)
+  }, [target, choose])
   async function create() { try { const result = await portfolioRequest<Book>('/portfolios', 'POST', { name, market, currency, expected_version: 0, idempotency_key: key() }); await refresh(); await choose(result) } catch (e) { failed(e) } }
   async function save() { if (!selected) return; try { const result = await portfolioRequest<Book>(`/portfolios/${selected.id}/positions`, 'PUT', { positions: rows, expected_version: selected.version, idempotency_key: key() }); setSelected(result); setFieldErrors([]); setError('') } catch (e) { failed(e) } }
   async function run() { if (!selected) return; try { const result = await portfolioRequest<Preview>(`/portfolios/${selected.id}/scenario`, 'POST', { add: symbol ? { symbol, weight, funding } : null, stress: sector ? [{sector, shock}] : [], window_days: 120, expected_version: selected.version, idempotency_key: key() }); setPreview(result); setFieldErrors(result.refusals); setError('') } catch (e) { failed(e) } }
@@ -78,10 +97,13 @@ export default function PortfolioPage() {
   return <div className="container max-w-5xl min-w-0 space-y-6 px-4 py-6">
     <DocumentTitle title="我的组合" /><PageHeader eyebrow="投研" title="我的组合" description="自选、观察组合与模拟持仓，以及在加入新持仓前试算组合风险的变化。" icon={PieChart} />
 
-    {writable === false && <ReadOnlyNotice what="组合不能新建，持仓不能保存" />}
+    {loaded && (portfolioId || limitId) && !target && <Notice tone="info">
+      提醒对应的观察组合已删除或当前不可访问。<Link className="underline" href="/inbox">返回待办</Link>
+    </Notice>}
+    {writable === false && <ReadOnlyNotice from="portfolio" what="组合不能新建，持仓不能保存" />}
 
     <div className="flex flex-wrap gap-2" role="group" aria-label="组合类型">
-      {(Object.keys(kindLabel) as Book['kind'][]).map(k => <button key={k} type="button" onClick={() => { setKind(k); setSelected(null); setPreview(null) }} aria-pressed={kind === k} className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${kind === k ? 'border-blue-600 bg-blue-50 text-blue-700 shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'}`}>{kindLabel[k]}</button>)}
+      {(Object.keys(kindLabel) as Book['kind'][]).map(k => <button key={k} type="button" onClick={() => { selection.current++; setKind(k); setSelected(null); setPreview(null) }} aria-pressed={kind === k} className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${kind === k ? 'border-blue-600 bg-blue-50 text-blue-700 shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'}`}>{kindLabel[k]}</button>)}
     </div>
 
     {error && (
@@ -122,7 +144,7 @@ export default function PortfolioPage() {
       </CardContent>
     </Card>
 
-    {selected?.kind === 'observation' && <RiskLimitsCard portfolioId={selected.id} />}
+    {selected?.kind === 'observation' && <RiskLimitsCard key={selected.id} portfolioId={selected.id} targetLimit={selected.id === target?.id ? limitId : null} />}
 
     {selected?.kind === 'watchlist' && <Card className="border-slate-200/80 shadow-sm">
       <CardHeader className="space-y-1 p-5 pb-3">

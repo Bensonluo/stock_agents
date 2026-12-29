@@ -1,6 +1,6 @@
 """Point-in-time evaluation of user-confirmed research rules."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Protocol
 
@@ -44,6 +44,12 @@ def evaluate(rule_version, evidence, *, now, lineage_versions, watch_created_at)
     version_disclosed = _time(evidence["disclosed_at"])
     if version_disclosed > now:
         return result("expired_unverifiable" if expired else "waiting_disclosure", "revision_not_yet_visible")
+    precision = evidence.get("first_disclosed_at_precision", evidence.get("disclosed_at_precision"))
+    if precision == "date" and any(
+        disclosed - timedelta(days=1) <= _time(v["effective_from"]) < disclosed
+        for v in lineage_versions
+    ):
+        return result("basis_conflict", "ambiguous_disclosure_time")
     versions = [v for v in lineage_versions if _time(v["effective_from"]) <= disclosed]
     if _time(watch_created_at) > disclosed or not versions:
         return result("watched_after_disclosure", "after_disclosure")

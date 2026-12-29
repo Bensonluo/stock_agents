@@ -7,3 +7,5 @@ logs/
 # Never send documentation in a build context.
 docs
 **/docs
+acceptance-evidence
+**/acceptance-evidence

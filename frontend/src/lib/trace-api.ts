@@ -12,6 +12,8 @@ export type Deviation = {
   status: 'explained' | 'pending_review'
 }
 export type RunTraceRecord = {
+  plan_version?: number | null
+  explanations?: Deviation[]
   cycle_date: string
   kind: string
   status: string

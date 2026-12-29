@@ -4,12 +4,10 @@ import { describe, expect, it } from 'vitest'
 import { ReadOnlyNotice } from './ReadOnlyNotice'
 
 describe('ReadOnlyNotice', () => {
-  it('states what cannot be added and keeps the setting behind a disclosure', () => {
+  it('states what cannot be added and explains the scope without exposing deployment settings', () => {
     render(<ReadOnlyNotice what="跟踪不能新增" />)
     expect(screen.getByRole('status')).toHaveTextContent('当前环境不保存个人记录：跟踪不能新增，已有的研究报告不受影响。')
-    const details = screen.getByText('如何开启个人记录').closest('details')
-    expect(details).not.toBeNull()
-    expect(details).not.toHaveAttribute('open')
-    expect(details).toHaveTextContent('RESEARCH_WORKSPACE_MODE')
+    expect(screen.getByRole('status')).toHaveTextContent('本次体验')
+    expect(screen.getByRole('status')).not.toHaveTextContent(/RESEARCH_WORKSPACE_MODE|\.env/)
   })
 })

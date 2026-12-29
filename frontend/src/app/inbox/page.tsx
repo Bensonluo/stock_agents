@@ -54,7 +54,7 @@ function InboxContents() {
   }
   return <div className="container max-w-5xl min-w-0 space-y-6 px-4 py-6">
     <DocumentTitle title="待办" /><PageHeader eyebrow="投研" title="待办" description="按状态和类型查看跟踪变化与数据问题。" icon={ListTodo} />
-    {workspace && !workspace.writable && <ReadOnlyNotice what="待办的状态不能更改" />}
+    {workspace && !workspace.writable && <ReadOnlyNotice from="inbox" what="待办的状态不能更改" />}
     <Card className="border-slate-200/80 shadow-sm">
       <CardContent className="flex flex-wrap items-end gap-4 p-4">
         <div className="w-40 space-y-1.5">

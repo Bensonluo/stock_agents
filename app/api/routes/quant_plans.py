@@ -3,10 +3,11 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, ValidationError
 
 from app.api.routes.quant import QuantBacktestRequest
+from app.quant.plans.comparison import compare_versions
 from app.quant.plans.experiments import get_experiment
 from app.quant.plans.service import PlanError, add_version, copy_plan, create_plan, get_plan
 from app.storage.database import get_database
@@ -97,14 +98,20 @@ def plans_copy(plan_id: str, req: CopyPlan):
 @router.post("/plans/{plan_id}/versions")
 def plans_version(plan_id: str, req: CreateVersion):
     ws = workspace(write=True)
-    if "factor_rule" not in req.params:
-        try:
-            QuantBacktestRequest.model_validate(req.params)
-        except ValidationError as exc:
-            raise HTTPException(422, detail={"code": "invalid_plan_params"}) from exc
+    controls = {"plan_version_id", "expected_plan_version", "idempotency_key"}
+    if set(req.params) - (set(QuantBacktestRequest.model_fields) - controls):
+        raise HTTPException(422, detail={"code": "unsupported_plan_params"})
+    try:
+        parsed = QuantBacktestRequest.model_validate(req.params)
+    except ValidationError as exc:
+        raise HTTPException(422, detail={"code": "invalid_plan_params"}) from exc
+    if (bool(parsed.symbols) == bool(parsed.universe)
+            or (parsed.soft_drawdown is None) != (parsed.hard_drawdown is None)):
+        raise HTTPException(422, detail={"code": "invalid_plan_params"})
+    params = parsed.model_dump(exclude=controls)
     try:
         with get_database()._get_connection() as conn:
-            return add_version(conn, ws, plan_id, req.expected_version, req.params,
+            return add_version(conn, ws, plan_id, req.expected_version, params,
                                datetime.now(UTC), req.idempotency_key)
     except PlanError as exc:
         raise _error(exc) from exc
@@ -119,7 +126,28 @@ def plans_compare(plan_id: str, versions: str):
         right = next(item for item in plan["versions"] if item["version"] == b)
     except (ValueError, StopIteration) as exc:
         raise HTTPException(422, detail={"code": "invalid_versions"}) from exc
-    keys = set(left["params"]) | set(right["params"])
-    return {"versions": [a, b], "differences": {key: {"before": left["params"].get(key),
-            "after": right["params"].get(key)} for key in sorted(keys)
-            if left["params"].get(key) != right["params"].get(key)}}
+    return compare_versions(left, right)
+
+
+@router.get("/plan-archives")
+def plan_archives(q: str = Query("", max_length=120), offset: int = Query(0, ge=0)):
+    """Only identities and dates for the local experiment picker, never panel bytes."""
+    ws = workspace()
+    if not ws:
+        return {"items": [], "has_more": False}
+    with get_database()._get_connection() as conn:
+        rows = conn.execute(
+            """SELECT p.name, p.id, v.version, e.id,
+                      json_extract(e.payload, '$.comparison_basis.start'),
+                      json_extract(e.payload, '$.comparison_basis.end')
+               FROM quant_plan_versions v
+               JOIN quant_plans p ON p.id=v.plan_id AND p.workspace_id=v.workspace_id
+               JOIN quant_experiments e ON e.id=v.experiment_id AND e.workspace_id=v.workspace_id
+               WHERE v.workspace_id=? AND e.kind='fixed_combination'
+                 AND json_extract(e.payload, '$.view_only')=0
+                 AND instr(lower(p.name || ' V' || v.version), lower(?)) > 0
+               ORDER BY v.created_at DESC, v.id DESC LIMIT 21 OFFSET ?""",
+            (ws, q.strip(), offset),
+        ).fetchall()
+    return {"items": [dict(zip(("name", "plan_id", "version", "experiment_id", "start", "end"),
+                               row, strict=True)) for row in rows[:20]], "has_more": len(rows) > 20}

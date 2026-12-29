@@ -36,9 +36,9 @@ import { ScrollRegion } from '@/components/ui/scroll-region'
 // calibrate (its single "entry" is bar zero — time itself, not a signal).
 const TUNABLE_STRATEGIES = new Set(['sma_crossover', 'rsi_strategy', 'macd_strategy', 'technical_score'])
 
-export function CalibrationForm() {
+export function CalibrationForm({ defaultSymbol }: { defaultSymbol?: string } = {}) {
   const [strategies, setStrategies] = useState<StrategiesResponse | null>(null)
-  const [symbol, setSymbol] = useState('')
+  const [symbol, setSymbol] = useState(defaultSymbol ?? '')
   const [strategy, setStrategy] = useState('sma_crossover')
   // The form opens on the last 3 years ending today, so a run on the defaults reads the latest bars.
   const [range] = useState(() => recentRange(3))

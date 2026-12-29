@@ -1,20 +1,20 @@
 {
   "watch_item": {
-    "id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
+    "id": "sample-record-1",
     "market": "CN",
     "symbol": "600000",
     "status": "active",
-    "source_thread_id": "react-acceptance",
+    "source_thread_id": "react-sample",
     "created_at": "2026-10-01T09:00:00+00:00",
     "updated_at": "2026-10-01T09:00:00+00:00"
   },
   "thesis": {
-    "id": "a44dc95270f44d2f9bb8336fcafcf0c6",
-    "watch_item_id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
+    "id": "sample-record-2",
+    "watch_item_id": "sample-record-1",
     "version": 1,
     "statement": "单季毛利率达到 30%",
     "counter_evidence": [],
-    "source_thread_id": "react-acceptance",
+    "source_thread_id": "react-sample",
     "source_snapshot": {
       "action": "hold",
       "confidence": 0.6,
@@ -31,16 +31,16 @@
     "plan_id": null
   },
   "rule": {
-    "id": "a83fccad99f8449bbbe6ab9293d0173c",
-    "watch_item_id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
-    "thesis_version_id": "a44dc95270f44d2f9bb8336fcafcf0c6",
+    "id": "sample-record-3",
+    "watch_item_id": "sample-record-1",
+    "thesis_version_id": "sample-record-2",
     "version": 1,
     "kind": "metric",
     "metric": "gross_margin_sq",
     "operator": ">=",
     "threshold": "0.30",
-    "unit": null,
-    "basis": null,
+    "unit": "ratio",
+    "basis": "单季 (营业收入 − 营业成本) / 单季营业收入",
     "target_period": "2026Q3",
     "deadline_at": null,
     "note": null,
@@ -52,12 +52,12 @@
   },
   "theses": [
     {
-      "id": "a44dc95270f44d2f9bb8336fcafcf0c6",
-      "watch_item_id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
+      "id": "sample-record-2",
+      "watch_item_id": "sample-record-1",
       "version": 1,
       "statement": "单季毛利率达到 30%",
       "counter_evidence": [],
-      "source_thread_id": "react-acceptance",
+      "source_thread_id": "react-sample",
       "source_snapshot": {
         "action": "hold",
         "confidence": 0.6,
@@ -76,9 +76,9 @@
   ],
   "checks": [
     {
-      "id": "5e248550060a40069ed6822254164df0",
-      "watch_item_id": "b1817afa4c6f49b7aba5a4d7c9f2ab2c",
-      "rule_version_id": "a83fccad99f8449bbbe6ab9293d0173c",
+      "id": "sample-record-4",
+      "watch_item_id": "sample-record-1",
+      "rule_version_id": "sample-record-3",
       "target_period": "2026Q3",
       "revision": "fixed_sample:600000:2026Q3:initial|fixed_sample:600000:2026Q2:initial",
       "outcome": "not_met",
@@ -134,10 +134,38 @@
   "reviews": [],
   "reports": [
     {
-      "thread_id": "react-acceptance",
+      "thread_id": "react-sample",
       "created_at": "2026-10-01T09:00:00+00:00",
       "action": "hold",
       "source": "react"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "sample-task-q3",
+      "kind": "review",
+      "status": "open",
+      "check_id": "sample-record-4",
+      "version": 1,
+      "actions": [
+        "snooze",
+        "note",
+        "maintain",
+        "revise",
+        "end"
+      ],
+      "outcome": "not_met",
+      "rule_id": "sample-record-3",
+      "target_period": "2026Q3",
+      "value": "0.284",
+      "difference": "-0.016",
+      "revision": "fixed_sample:600000:2026Q3:initial|fixed_sample:600000:2026Q2:initial",
+      "rule": {
+        "operator": ">=",
+        "threshold": "0.30",
+        "metric": "gross_margin_sq",
+        "version": 1
+      }
     }
   ]
 }

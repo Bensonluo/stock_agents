@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { fetchOrUnreachable } from '@/lib/api-error'
-import { resultHref } from '@/lib/result-mode'
+import { resultHref, runLive } from '@/lib/result-mode'
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -55,7 +55,7 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
       const data = await res.json()
       setWorkflow(data)
       setError(null)
-      if (data.status === 'completed' || data.status === 'failed') setPolling(false)
+      if (!runLive(data.status)) setPolling(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : '未知错误')
     }
@@ -269,7 +269,7 @@ export function PipelineMonitor({ threadId }: { threadId: string }) {
 
       <div className="flex justify-center gap-4">
         <Button variant="outline" onClick={() => router.push('/')}>新建分析</Button>
-        {workflow?.status === 'completed' && (
+        {workflow && !runLive(workflow.status) && (
           <Button onClick={() => router.push(`/result?thread_id=${threadId}`)}>查看结果</Button>
         )}
       </div>

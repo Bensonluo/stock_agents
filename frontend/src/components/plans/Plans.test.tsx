@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PlanDetail } from './PlanDetail'
 import { SavePlan } from './SavePlan'
@@ -7,7 +7,7 @@ import { SavePlan } from './SavePlan'
 const v1 = { id: 'v1', version: 1, params: { rebalance_freq: 'monthly' }, source_experiment_id: 'e1', experiment_id: 'e1', performance: { total_return: 0.1 }, source: { id: 'e1', kind: 'fixed_combination', market: 'us', membership: null, limitations: null, view_only: true }, diff_from_previous: {} }
 const v2 = { ...v1, id: 'v2', version: 2, params: { rebalance_freq: 'weekly' }, experiment_id: null, performance: null }
 const plan = { id: 'p1', name: '我的方案', current_version: 2, versions: [v1, v2] }
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 it('shows the draft without the earlier performance and compares the cadence', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, json: async () => url.includes('/compare') ? { differences: { rebalance_freq: { before: 'monthly', after: 'weekly' } } } : plan })))
@@ -92,4 +92,59 @@ it('associates each candidate name label with its own input', () => {
   fireEvent.change(inputs[1], { target: { value: '第二个方案' } })
   expect(inputs[0].value).toBe('')
   expect(inputs[1].value).toBe('第二个方案')
+})
+
+it('keeps the quick result on cancel, then runs a new archived version with the original inputs', async () => {
+  const only = { ...plan, current_version: 1, versions: [v1] }
+  const draft = { ...v2, params: { ...v1.params, export_inputs: true } }
+  const done = { ...draft, experiment_id: 'archived', experiment: { ...v1.source, view_only: false } }
+  let completed = false
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => ({
+    ok: true, json: async () => {
+      if (url.endsWith('/versions')) return { ...plan, versions: [v1, draft] }
+      if (url.endsWith('/backtest')) { completed = true; return { experiment_id: 'archived' } }
+      return completed ? { ...plan, versions: [v1, done] } : only
+    },
+  }))
+  vi.stubGlobal('fetch', fetcher)
+  vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  render(<PlanDetail id="p1" />)
+  const button = await screen.findByRole('button', { name: '另存并重跑，准备模拟' })
+  fireEvent.click(button)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  fireEvent.click(button)
+  await screen.findByRole('button', { name: '用于模拟跟踪' })
+  expect(fetcher).toHaveBeenCalledTimes(4)
+  expect(JSON.parse(fetcher.mock.calls[1][1]!.body as string)).toMatchObject({
+    expected_version: 1, params: { rebalance_freq: 'monthly', export_inputs: true },
+  })
+  expect(JSON.parse(fetcher.mock.calls[2][1]!.body as string)).toMatchObject({
+    plan_version_id: 'v2', expected_plan_version: 2, export_inputs: true,
+  })
+  expect(v1.params).toEqual({ rebalance_freq: 'monthly' })
+})
+
+it('discards a late V1/V2 comparison after switching to V3 and clears on swap', async () => {
+  const versions = [v1, v2, { ...v2, id: 'v3', version: 3 }]
+  let release!: (value: unknown) => void
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+    ok: true, json: async () => {
+      if (url.endsWith('1,2')) return new Promise((resolve) => { release = resolve })
+      if (url.endsWith('1,3')) return { versions: [1, 3], differences: { current: { before: 'v1', after: 'v3' } } }
+      return { ...plan, versions, current_version: 3 }
+    },
+  })))
+  render(<PlanDetail id="p1" />)
+  const select = await screen.findByLabelText('查看版本')
+  fireEvent.change(select, { target: { value: '2' } })
+  fireEvent.click(screen.getByRole('button', { name: '比较版本' }))
+  await waitFor(() => expect(release).toBeDefined())
+  fireEvent.change(select, { target: { value: '3' } })
+  fireEvent.click(screen.getByRole('button', { name: '比较版本' }))
+  await screen.findByText('current')
+  await act(async () => release({ versions: [1, 2], differences: { stale: { before: 1, after: 2 } } }))
+  expect(screen.queryByText('stale')).toBeNull()
+  expect(screen.getByText('current')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '交换左右' }))
+  expect(screen.queryByText('current')).toBeNull()
 })

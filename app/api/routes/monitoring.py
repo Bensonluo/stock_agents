@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 
 from app.monitoring import AlertSeverity, get_monitor
 from app.resilience import get_circuit_breaker_registry, get_retry_manager, get_time_limiter
+from app.services.research.report_access import require_run
 from app.tools.data.provider_backoff import provider_backoff_snapshot
 from app.tools.data.provider_health import provider_health_snapshot
 from app.utils.logging import get_logger
@@ -287,6 +288,7 @@ async def get_workflow_logs(
     Returns:
         List of workflow logs
     """
+    require_run(thread_id)
     monitor = get_monitor()
 
     # Get all events

@@ -5,6 +5,7 @@ import { RotateCcw } from 'lucide-react'
 import { Notice } from '@/components/ui/notice'
 import { Button } from '@/components/ui/button'
 import { fetchTraces, type RunTraceRecord } from '@/lib/trace-api'
+import { DeviationTable } from './DeviationsView'
 import { loadErrorZh } from '@/lib/api-error'
 
 // The runs listed before the rest is folded away; a day's trace reads to thousands of pixels otherwise.
@@ -51,17 +52,21 @@ export function TraceTimeline({ traces }: { traces: RunTraceRecord[] }) {
   const [showAll, setShowAll] = useState(false)
   const shown = showAll ? traces : traces.slice(0, TRACES_SHOWN)
   const rest = traces.length - shown.length
-  return <section aria-label="运行追溯"><h3>运行追溯</h3>
+  return <section aria-label="运行追溯" className="rounded-lg border bg-card p-5 text-sm"><h3 className="mb-3 text-base font-semibold">运行追溯</h3>
     {traces.length === 0 && <p>暂无运行记录</p>}
     {shown.map((trace) => (
       // One line says which run it is; the eight stages open on request.
-      <details key={`${trace.cycle_date}-${trace.kind}`} className="mb-2">
-        <summary className="cursor-pointer">
-          {trace.cycle_date} · {trace.kind === 'manual' ? '手动调仓' : '自动运行'} · 重跑 {trace.rerun_count} 次
+      <details key={`${trace.cycle_date}-${trace.kind}`} className="mb-2 rounded-md border bg-background p-3">
+        <summary className="cursor-pointer font-medium">
+          {trace.plan_version && `V${trace.plan_version} · `}{trace.cycle_date} · {trace.kind === 'manual' ? '手动调仓' : '自动运行'} · 重跑 {trace.rerun_count} 次
         </summary>
         {trace.status === 'paused' && <p>仍按收盘估值；允许手动调仓，不允许自动调仓</p>}
         {trace.time_precision === 'date_only' && <p>行情仅提供日期，未提供开盘与收盘的具体时间。</p>}
         {trace.status === 'incomplete' && <p>待排查：运行记录未完整写入。</p>}
+        {!!trace.explanations?.length && <div className="my-3">
+          <DeviationTable rows={trace.explanations.slice(0, 20)} />
+          {trace.explanations.length > 20 && <p>显示前 20 个标的，按代码排序。按日期查询可看完整持仓差异。</p>}
+        </div>}
         <ol className="mt-2 space-y-1">{STAGES.map(([label, read]) => <Stage key={label} label={label} value={read(trace)} />)}</ol>
       </details>
     ))}

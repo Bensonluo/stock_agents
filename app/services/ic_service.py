@@ -52,6 +52,7 @@ from app.analysis.ic import (
     newey_west_t_stat,
     regime_trend_of_result,
 )
+from app.services.research.report_access import completed_history
 from app.storage.database import AnalysisRecord, get_database
 from app.tools.data.fetcher import fetch_historical
 from app.utils.logging import get_logger
@@ -190,7 +191,7 @@ def _resolve_inputs(
     fetch_history: HistoryFetcher | None,
 ) -> tuple[list[AnalysisRecord], HistoryFetcher]:
     if records is None:
-        records = get_database().list_records(status="completed", limit=limit)
+        records = completed_history(get_database(), limit)
         fetch_history = _cached_default_fetch
     elif fetch_history is None:
         # Pre-fetched records but no fetcher (offline tests): keep the

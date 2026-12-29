@@ -4,10 +4,12 @@ import json
 
 from fastapi import HTTPException
 
+from app.services.research.report_access import require_run
 from app.storage.database import get_database
 
 
 def prefill(thread_id, symbol, *, now):
+    require_run(thread_id)
     record = get_database().get_record(thread_id)
     if record is None:
         raise HTTPException(404, detail="Report not found")

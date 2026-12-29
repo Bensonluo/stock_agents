@@ -1,15 +1,13 @@
 """Point-in-time evidence providers for research checks."""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal, Protocol
-from zoneinfo import ZoneInfo
 
-from app.analysis.fundamental.single_quarter import build_evidence_records
+from app.analysis.fundamental.single_quarter import build_evidence_records, disclosure_moment
 from app.tools.data.cn_quarterly import AkShareQuarterlyProvider, QuarterlyProvider
 
-SHANGHAI = ZoneInfo("Asia/Shanghai")
 NOT_COMPARABLE = {"source_conflict", "revision_conflict", "unit_mismatch", "scope_mismatch"}
 
 
@@ -18,29 +16,12 @@ class ProviderResult:
     evidence: list[dict]
     status: Literal["ok", "unavailable", "error"]
     reason: str | None = None
+    unobtained_periods: tuple[str, ...] = ()
 
 
 class EvidenceProvider(Protocol):
     def latest(self, symbol: str, *, at: datetime) -> ProviderResult: ...
     def availability(self, symbol: str) -> Literal["available", "unavailable"]: ...
-
-
-def disclosure_moment(value: str | None) -> tuple[str | None, str | None]:
-    """The instant a disclosure time states, and the precision it was stated at.
-
-    An announcement date alone does not say when in its day the statement became
-    public, so it reads as visible only from the start of the following day in
-    the source's own zone (an A-share announcement: Asia/Shanghai); a time
-    without a zone is read as UTC as before.
-    """
-    if not value:
-        return None, None
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if "T" not in value:
-        following = datetime.combine(parsed.date() + timedelta(days=1), time.min, tzinfo=SHANGHAI)
-        return following.astimezone(UTC).isoformat(), "date"
-    aware = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
-    return aware.astimezone(UTC).isoformat(), "instant"
 
 
 def _time(value: str) -> datetime:
@@ -111,6 +92,7 @@ class QuarterlyEvidenceProvider:
             return ProviderResult([], result.status, result.reason or "provider_unavailable")
         records = build_evidence_records(result, now=at)
         first: dict[str, str] = {}
+        precisions = {}
         # The latest reading of each period that was visible when it was read.
         visible: dict[str, dict] = {}
         periods: set[str] = set()
@@ -122,8 +104,10 @@ class QuarterlyEvidenceProvider:
             periods.add(period)
             if record["disclosed_at"] and period not in first:
                 first[period] = record["disclosed_at"]
+                precisions[period] = record["disclosed_at_precision"]
             record["target_period"] = period
             record["first_disclosed_at"] = first.get(period)
+            record["first_disclosed_at_precision"] = precisions.get(period)
             record["revision"] = record["source_ref"]
             record["conflict"] = record["quality_status"] in NOT_COMPARABLE
             year, quarter = int(period[:4]), int(period[-1])
@@ -141,7 +125,15 @@ class QuarterlyEvidenceProvider:
                         for key in ("unit", "currency", "scope")
                     },
                 }
-        return ProviderResult(records, "ok")
+        # An already announced statement may still be missing from our store.
+        # Report its absence, without returning values from the future receipt.
+        unavailable = set()
+        for row in result.statements:
+            disclosed, _ = disclosure_moment(row.disclosed_at)
+            if disclosed and _time(disclosed) <= at and row.period not in visible:
+                if row.obtained_at or row.raw_fields.get("obtained_at"):
+                    unavailable.add(row.period)
+        return ProviderResult(records, "ok", unobtained_periods=tuple(sorted(unavailable)))
 
 
 REGISTRY: dict[str, EvidenceProvider] = {

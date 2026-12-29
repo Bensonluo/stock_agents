@@ -23,7 +23,7 @@ export function PlanList() {
   if (loading) return <PageSkeleton cards={0} rows={3} />
   // A shelf nothing can be added to carries no invitation to add.
   if (!plans.length) return workspace && !workspace.writable
-    ? <EmptyState icon={FolderKanban} title="暂无方案。" description="当前环境不保存个人记录，这里不会出现方案。" />
+    ? <EmptyState icon={FolderKanban} title="暂无方案。" description="当前环境不保存个人记录，这里不会出现方案。" action={<Link href="/demo/strategy?from=plans" className="text-sm text-primary underline">查看合成策略示例</Link>} />
     : <EmptyState icon={FolderKanban} title="暂无方案。" description="跑完一次组合回测或滚动前推检验后，可以在结果里保存为方案。" action={<Link href="/quant" className="text-sm font-medium text-blue-700 underline underline-offset-4">去选股策略</Link>} />
   return <Card className="border-slate-200/80 shadow-sm">
     <CardHeader className="p-5 pb-4">

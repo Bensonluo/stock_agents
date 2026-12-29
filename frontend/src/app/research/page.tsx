@@ -4,6 +4,9 @@ import { fetchOrUnreachable } from '@/lib/api-error'
 import Link from 'next/link'
 import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { runHref, runComplete } from '@/lib/result-mode'
+import { statusZh } from '@/lib/status'
+import { ReportComparison } from '@/components/tracking/ReportComparison'
 import { symbolsFromSearch } from '@/lib/research-links'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -37,6 +40,7 @@ const splitSymbols = (value: string): string[] =>
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + '/api'
 
 interface HistoryItem {
+  can_delete?: boolean
   id: number
   thread_id: string
   symbols: string[]
@@ -74,9 +78,14 @@ const EXAMPLE_QUERIES = [
 export default function HomePage() {
   return (
     <Suspense>
-      <HomeWorkbench />
+      <ResearchForm />
     </Suspense>
   )
+}
+
+function ResearchForm() {
+  const params = useSearchParams()
+  return <HomeWorkbench key={params.toString()} />
 }
 
 function HomeWorkbench() {
@@ -210,15 +219,6 @@ function HomeWorkbench() {
       setOpeningDelete(null)
     }
   }
-  const viewHistory = (threadId: string) => {
-    const isReact = threadId.startsWith('react-')
-    if (isReact) {
-      router.push(`/result?thread_id=${threadId}&mode=react`)
-    } else {
-      router.push(`/result?thread_id=${threadId}`)
-    }
-  }
-
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'completed': return <CheckCircle2 className="h-4 w-4 text-green-500" />
@@ -453,7 +453,7 @@ function HomeWorkbench() {
                         <div
                           key={item.thread_id}
                           className="flex items-center justify-between p-4 rounded-lg border hover:bg-slate-50 cursor-pointer transition-colors"
-                          onClick={() => viewHistory(item.thread_id)}
+                          onClick={() => router.push(runHref(item))}
                         >
                           <div className="flex items-center gap-4 flex-1 min-w-0">
                             {getStatusIcon(item.status)}
@@ -463,9 +463,7 @@ function HomeWorkbench() {
                                   {item.symbols.join(', ')}
                                 </span>
                                 <Badge variant="outline" className={getStatusColor(item.status)}>
-                                  {item.status === 'completed' ? '已完成' :
-                                   item.status === 'failed' ? '失败' :
-                                   item.status === 'running' ? '运行中' : '待处理'}
+                                  {statusZh(item.status)}
                                 </Badge>
                                 {isReact && (
                                   <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
@@ -488,8 +486,10 @@ function HomeWorkbench() {
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
-                            {/* Named for screen readers: the record, not the run id. */}
-                            <Button
+                            {runComplete(item.status) && <div onClick={event => event.stopPropagation()}>
+                              {item.symbols.map(symbol => <ReportComparison key={symbol} threadId={item.thread_id} symbol={symbol} />)}
+                            </div>}
+                            {item.can_delete !== false && <Button
                               id={deleteTriggerId(item.thread_id)}
                               variant="ghost"
                               size="icon"
@@ -503,7 +503,7 @@ function HomeWorkbench() {
                               ) : (
                                 <Trash2 aria-hidden className="h-4 w-4" />
                               )}
-                            </Button>
+                            </Button>}
                             <ChevronRight className="h-4 w-4 text-muted-foreground" />
                           </div>
                         </div>

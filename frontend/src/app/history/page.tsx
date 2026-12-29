@@ -15,6 +15,8 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { API, type HistoryListItem, type HistoryStatsResponse } from '@/lib/utils'
 import { loadErrorZh } from '@/lib/api-error'
 import { Notice } from '@/components/ui/notice'
+import { runComplete, runHref, runLive } from '@/lib/result-mode'
+import { ReportComparison } from '@/components/tracking/ReportComparison'
 import { statusZh } from '@/lib/status'
 import { request } from '@/lib/research-api'
 import { useSlashToFocus } from '@/lib/search-shortcut'
@@ -137,13 +139,6 @@ export default function HistoryPage() {
     { key: 'completed', name: '已完成', count: stats?.completed ?? 0 },
     { key: 'failed', name: '失败', count: stats?.failed ?? 0 },
   ].filter((chip) => !chip.key || chip.count > 0)
-
-  // react- 前缀的记录走 ReAct 视图(与首页 viewHistory 同一判别)，否则
-  // /result 按管线视图渲染 ReAct 数据——形状对不上。
-  const resultHref = (threadId: string) =>
-    threadId.startsWith('react-')
-      ? `/result?thread_id=${threadId}&mode=react`
-      : `/result?thread_id=${threadId}`
 
   const handleDelete = async (threadId: string) => {
     if (deleting || openingDelete) return
@@ -281,22 +276,18 @@ export default function HistoryPage() {
                     </span>
                   </div>
                 </div>
-                {item.status === 'completed' ? (
-                  // A page of filled buttons each claimed to be the one action to take;
-                  // the list's own action is the quiet one.
-                  <Button asChild size="sm" variant="outline" className="shrink-0">
-                    <Link href={resultHref(item.thread_id)}>
+                <div className="shrink-0 space-y-1">
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={runHref(item)}>
                       <FileText className="mr-1.5 h-4 w-4" />
-                      查看报告
-                      {/* Named for screen readers: twenty links otherwise read the same. */}
+                      {runLive(item.status) ? '查看进度' : runComplete(item.status) ? '查看报告' : '查看状态'}
                       <span className="sr-only">：{recordName(item)}</span>
                     </Link>
                   </Button>
-                ) : (
-                  <span className="text-xs text-muted-foreground shrink-0">—</span>
-                )}
-                {/* Named for screen readers: the record, not the run id beside its link. */}
-                <Button
+                  {runComplete(item.status) && item.symbols.map(symbol =>
+                    <ReportComparison key={symbol} symbol={symbol} threadId={item.thread_id} />)}
+                </div>
+                {item.can_delete !== false && <Button
                   variant="ghost"
                   size="icon"
                   className="shrink-0 text-muted-foreground hover:text-red-500"
@@ -311,7 +302,7 @@ export default function HistoryPage() {
                   ) : (
                     <Trash2 aria-hidden className="h-4 w-4" />
                   )}
-                </Button>
+                </Button>}
               </CardContent>
             </Card>
           ))}

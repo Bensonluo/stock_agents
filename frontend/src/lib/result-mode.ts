@@ -17,3 +17,10 @@ export function monitorHref(threadId: string) {
   if (resultMode(threadId, null) === 'react') params.set('mode', 'react')
   return `/monitoring?${params.toString()}`
 }
+
+export const runLive = (status?: string) =>
+  ['running', 'processing', 'pending', 'queued', 'loading'].includes(status || '')
+export const runComplete = (status?: string) =>
+  ['completed', 'partial', 'degraded'].includes(status || '')
+export const runHref = (run: {thread_id: string; status: string}) =>
+  (runLive(run.status) ? monitorHref : resultHref)(run.thread_id)

@@ -9,13 +9,11 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
-from app.services.research import checks, records
+from app.services.research import checks, records, review_actions
 from app.storage.research_store import (
     all_rows,
     require,
-    stamp,
     transaction,
-    uid,
     workspace,
     workspace_context,
 )
@@ -123,8 +121,13 @@ class ReviewInput(BaseModel):
 @router.post("/prefill")
 def report_prefill(body: PrefillInput):
     from app.services.research.prefill import prefill
+    from app.services.research.providers import REGISTRY
 
-    return prefill(body.thread_id, body.symbol, now=now())
+    data = prefill(body.thread_id, body.symbol, now=now())
+    provider = REGISTRY.get("gross_margin_sq")
+    if provider and body.symbol.isdigit() and len(body.symbol) == 6:
+        data["margin_source"] = provider.availability(body.symbol)
+    return data
 
 
 @router.get("/timeline")
@@ -162,6 +165,17 @@ def timeline(symbol: str | None = None, watch_item_id: str | None = None, cursor
             "WHERE r.workspace_id=? AND (? IS NULL OR w.symbol=?) AND (? IS NULL OR w.id=?)", params
         ).fetchall()
         items.extend({"id": r["id"], "kind": "review", "at": r["at"], "symbol": r["symbol"], "summary": r["summary"], "ref_id": r["id"]} for r in rows)
+        completed = conn.execute(
+            """SELECT i.id,w.symbol,i.payload FROM research_inbox i
+               JOIN research_watch_items w ON w.id=i.watch_item_id AND w.workspace_id=i.workspace_id
+               WHERE i.workspace_id=? AND (? IS NULL OR w.symbol=?) AND (? IS NULL OR w.id=?)
+               AND i.kind='manual_due' AND i.status='done'""", params
+        )
+        for row in completed:
+            review = json.loads(row["payload"]).get("review")
+            if review:
+                items.append({"id": row["id"], "kind": "review", "at": review["created_at"],
+                              "symbol": row["symbol"], "summary": review["reason"], "ref_id": row["id"]})
         report_rows = conn.execute(
             "SELECT DISTINCT h.thread_id,h.created_at,w.symbol FROM research_watch_items w "
             "LEFT JOIN research_thesis_versions t ON t.watch_item_id=w.id AND t.workspace_id=w.workspace_id "
@@ -196,7 +210,7 @@ def list_watch(symbol: str | None = None, status: str | None = None):
 
 @router.get("/watch-items/{item_id}")
 def get_watch(item_id: str):
-    return records.detail(item_id)
+    return records.detail(item_id, now=now())
 
 
 @router.post("/watch-items/{item_id}/status")
@@ -238,7 +252,7 @@ def trial(rule_id: str, body: TrialInput):
                 raise HTTPException(422, detail="Invalid threshold") from None
             rule["threshold"] = body.threshold
         result, evidence = _evaluate(conn, rule, item, now(), trial=True)
-        return {"trial": {"outcome": result["outcome"], "value": evidence.get("value") if evidence else None, "difference": result["difference"], "applies_to_period": evidence.get("target_period") if evidence else rule.get("target_period")}}
+        return {"trial": {"reason": result["reason"], "outcome": result["outcome"], "value": evidence.get("value") if evidence else None, "difference": result["difference"], "applies_to_period": evidence.get("target_period") if evidence else rule.get("target_period")}}
 
 
 @router.post("/rules/{rule_id}/check")
@@ -266,26 +280,18 @@ def recheck_watch(item_id: str):
 
 @router.post("/reviews/{check_id}/resolve")
 def resolve(check_id: str, body: ReviewInput):
-    ws = workspace(True)
-    at = stamp(now())
-    with transaction() as conn:
-        check_result = require(conn, "research_check_results", check_id, ws)
-        item = require(conn, "research_watch_items", check_result["watch_item_id"], ws)
-        if check_result["outcome"] != "not_met" or check_result["superseded_by"] is not None:
-            raise HTTPException(409, detail={"code": "review_not_open"})
-        if conn.execute("SELECT 1 FROM research_review_events WHERE workspace_id=? AND check_id=? AND action IN ('maintain','revise','end')", (ws, check_id)).fetchone():
-            raise HTTPException(409, detail={"code": "review_not_open"})
-        thesis, rule = records._current(conn, item["id"], ws)
-        if thesis is None or body.item_version != thesis["version"]:
-            raise HTTPException(409, detail={"code": "stale_version", "latest": {"thesis": thesis, "rule": rule}})
-        review_id = uid()
-        conn.execute("INSERT INTO research_review_events VALUES (?,?,?,?,?,?,?,?,?)", (review_id, ws, check_id, body.action, body.reason, body.item_version, stamp(body.snooze_until) if body.snooze_until else at, at, stamp(body.snooze_until) if body.snooze_until else None))
-        if body.action == "revise" and body.new_rule:
-            rule = records._rule(conn, ws, item["id"], thesis["id"], body.new_rule.model_dump(mode="json"), at)
-        if body.action == "end":
-            conn.execute("UPDATE research_watch_items SET status='archived',updated_at=? WHERE id=? AND workspace_id=?", (at, item["id"], ws))
-        if body.action in ("maintain", "revise", "end"):
-            from app.services.research.events import record_event
+    return review_actions.resolve_check(check_id, body, now())
 
-            record_event(conn, ws, "review_completed", review_id, "user", datetime.fromisoformat(at), body.action)
-        return {"review": require(conn, "research_review_events", review_id, ws), "thesis": thesis, "rule": rule}
+
+class TaskInput(BaseModel):
+    expected_version: int = Field(ge=1)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+    action: Literal["snooze", "note", "maintain", "revise", "end", "confirm", "complete", "next"]
+    reason: str | None = Field(default=None, max_length=4000)
+    snooze_until: datetime | None = None
+    new_rule: RuleInput | None = None
+
+
+@router.post("/inbox/{item_id}/resolve")
+def resolve_task(item_id: str, body: TaskInput):
+    return review_actions.resolve_task(item_id, body, now())

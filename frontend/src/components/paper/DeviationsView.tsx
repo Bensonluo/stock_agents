@@ -15,7 +15,7 @@ const reasons: Record<string, string> = {
   suspended: '停牌', price_limit_up: '涨停限制', price_limit_down: '跌停限制',
   missing_limit_reference: '缺少涨跌幅参考价', t_plus_one_lock: 'T+1 锁定',
   no_open_price: '缺少开盘价', risk_gate: '风控拒绝', manual_intervention: '手动干预',
-  unexplained: '原因未明',
+  unexplained: '原因未明', capital_fit: '资金适配', turnover_deadband: '换手死区',
 }
 
 // The backend states a reason as a code with an English detail. The code is named above;
@@ -54,8 +54,8 @@ function detailZh(code: string, detail: string): string {
 const weightReading = (weight: string | null) => (weight == null || weight === '' ? '—' : formatPercent(Number(weight)))
 
 export function DeviationTable({ rows }: { rows: Deviation[] }) {
-  return <section aria-label="持仓差异"><h3>持仓差异</h3>
-    {rows.length === 0 ? <p>暂无差异记录</p> : <ScrollRegion className="overflow-x-auto max-w-full"><table><thead><tr><th scope="col">代码</th><th scope="col">目标权重</th><th scope="col">分配股数</th><th scope="col">实际持有</th><th scope="col">原因</th></tr></thead>
+  return <section aria-label="持仓差异" className="min-w-0 rounded-lg border bg-card p-3 text-sm"><h3 className="mb-2 font-semibold">持仓差异</h3>
+    {rows.length === 0 ? <p>暂无差异记录</p> : <ScrollRegion className="overflow-x-auto max-w-full"><table className="w-full text-left text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:whitespace-nowrap [&_th]:bg-muted [&_th]:px-2 [&_th]:py-2"><thead><tr><th scope="col">代码</th><th scope="col">目标权重</th><th scope="col">分配股数</th><th scope="col">实际持有</th><th scope="col">原因</th></tr></thead>
       <tbody>{rows.map((row) => <tr key={row.symbol}><td>{row.symbol}</td><td>{weightReading(row.target_weight)}</td><td>{row.allocated_shares ?? '—'}</td><td>{row.final_shares ?? '—'}</td><td className="min-w-[14rem]">{row.status === 'pending_review' && <span className="mr-1 text-amber-700">待排查</span>}
           {row.reasons.length === 0 && '—'}
           {row.reasons.map((reason, index) => <div key={`${reason.code}-${index}`}>
@@ -87,7 +87,7 @@ export function DeviationsView({ accountId }: { accountId: string }) {
     return <Notice tone="error" role="alert" action={<Button type="button" variant="outline" size="sm" onClick={() => setAttempt((n) => n + 1)}><RotateCcw className="h-4 w-4 mr-1.5" aria-hidden />重试</Button>}>{error}</Notice>
   }
   // The first read is still on its way: an empty list is not stated yet.
-  if (!reached) return <section aria-label="持仓差异"><h3>持仓差异</h3><p role="status">正在读取…</p></section>
+  if (!reached) return <section aria-label="持仓差异" className="min-w-0 rounded-lg border bg-card p-3 text-sm"><h3 className="mb-2 font-semibold">持仓差异</h3><p role="status">正在读取…</p></section>
   return <>
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span>查询日期</span>

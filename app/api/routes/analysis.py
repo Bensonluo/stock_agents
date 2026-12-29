@@ -14,6 +14,9 @@ from app.api.rate_limit import rate_limit
 from app.config import get_settings
 from app.monitoring.workflow_status import PIPELINE_AGENTS
 from app.orchestration.state import AgentState
+from app.services.research.report_access import grant_run, require_run
+from app.services.research.report_evidence import frozen_report, project
+from app.storage.database import get_database
 from app.utils.logging import get_logger
 from app.utils.validators import validate_stock_symbol, validate_symbol_count
 
@@ -175,6 +178,7 @@ async def analyze_stocks(
     )
 
     try:
+        grant_run(thread_id)
         # Store initial workflow status
         _store_workflow(
             thread_id,
@@ -215,6 +219,7 @@ async def get_workflow_status(thread_id: str) -> WorkflowStatusResponse:
         Workflow status response
     """
     # Check if workflow exists
+    require_run(thread_id)
     workflow = workflows.get(thread_id)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
@@ -248,30 +253,26 @@ async def get_analysis_result(thread_id: str):
         Full analysis results
     """
     # Check workflow status
+    require_run(thread_id)
     workflow = workflows.get(thread_id)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
 
-    if workflow["status"] == "running":
+    if workflow["status"] in ("running", "pending", "processing"):
         raise HTTPException(
             status_code=202,
             detail="Analysis still in progress",
         )
 
-    if workflow.get("error"):
-        raise HTTPException(
-            status_code=500,
-            detail=workflow["error"],
-        )
-
-    result = workflow.get("result")
-    if not result:
-        raise HTTPException(
-            status_code=404,
-            detail="Result not available",
-        )
-
-    return result
+    result = workflow.get("result") or {}
+    request = workflow.get("request") or {}
+    status = workflow.get("status", "unknown")
+    record = get_database().get_record(thread_id)
+    reading = frozen_report(thread_id, record=record) if record else project(
+        thread_id, result, status=status, query=request.get("query"), symbols=request.get("symbols"),
+    )
+    return {**result, "reading": reading, "status": status, "error": workflow.get("error"),
+            "query": reading["query"], "symbols": reading["symbols"]}
 
 
 @router.post("/analyze/sync", dependencies=[Depends(rate_limit("analysis"))])
@@ -302,6 +303,7 @@ async def analyze_stocks_sync(request: StockAnalysisRequest) -> AnalysisResultRe
     # for the inline run and returned on any exit path.
     with analysis_slot():
         try:
+            grant_run(thread_id)
             result = await _execute_workflow_impl(
                 thread_id,
                 request.query,

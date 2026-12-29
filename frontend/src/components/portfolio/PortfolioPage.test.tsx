@@ -88,3 +88,14 @@ it('states a read-only workspace before the reader fills in a new book', async (
   fireEvent.click(screen.getByRole('button', { name: '模拟持仓' }))
   expect(screen.getByText(/还没有模拟持仓。模拟盘里有了账户/)).toBeTruthy()
 })
+
+it('opens only the linked observation book and offers a return for an unavailable book', async () => {
+  const view=render(<PortfolioPage portfolioId="one" limitId="limit-1" />)
+  expect(await screen.findByRole('button',{name:'试算'})).toBeVisible()
+  expect(api.portfolioRequest).toHaveBeenCalledWith('/portfolios/one')
+  view.unmount()
+  render(<PortfolioPage portfolioId="deleted" limitId="limit-1" />)
+  expect(await screen.findByText(/观察组合已删除或当前不可访问/)).toBeVisible()
+  expect(screen.getByRole('link',{name:'返回待办'})).toHaveAttribute('href','/inbox')
+  expect(api.portfolioRequest).not.toHaveBeenCalledWith('/portfolios/deleted')
+})

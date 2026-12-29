@@ -216,6 +216,7 @@ export interface SectorNeutralizationSummary {
 }
 
 export interface FactorEvalResponse {
+  experiment_id?: string | null
   data_meta: QuantDataMeta
   tearsheets: Record<string, FactorTearsheet>
   correlation_matrix: Record<string, Record<string, number | null>>
@@ -301,6 +302,7 @@ export interface SleeveSummary {
 }
 
 export interface QuantBacktestResponse {
+  experiment_id?: string | null
   data_meta: QuantDataMeta
   equity_curve: EquityPoint[]
   metrics: Record<string, number | null>
@@ -537,6 +539,7 @@ export interface WalkForwardInputSnapshot {
 }
 
 export interface WalkForwardResponse {
+  experiment_id?: string | null
   data_meta: QuantDataMeta
   folds: WalkForwardFold[]
   input_snapshot?: WalkForwardInputSnapshot

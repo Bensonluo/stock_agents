@@ -28,7 +28,8 @@ it('shows missing price and change as unavailable but preserves real zero', () =
   expect(screen.queryByText('$-')).not.toBeInTheDocument()
   expect(screen.queryByText('+-%')).not.toBeInTheDocument()
   rerender(<MarketOverview data={overview(info({ current_price: 0, change_percent: 0 }))} />)
-  expect(screen.getByText('$0.00')).toBeInTheDocument()
+  expect(screen.getByText('¥0.00')).toBeInTheDocument()
+  expect(screen.queryByText('$0.00')).not.toBeInTheDocument()
   expect(screen.getByText('+0.00%')).toBeInTheDocument()
 })
 

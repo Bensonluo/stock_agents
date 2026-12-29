@@ -27,6 +27,13 @@ from app.services.ic_service import (
     evaluate_regime_conditional_ic,
     evaluate_topk_portfolio,
 )
+from app.services.research.report_access import (
+    completed_history,
+    require_run,
+    shared_visit,
+    visible_history,
+)
+from app.services.research.report_evidence import project
 from app.storage.database import AnalysisRecord, get_database
 from app.tools.data.directional_history import fetch_directional_history, replay_window_end
 from app.tools.data.exchange_sessions import SUPPORTED_WINDOWS
@@ -50,6 +57,7 @@ class HistoryListItem(BaseModel):
     updated_at: str
     execution_time: float
 
+    can_delete: bool = True
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -62,6 +70,7 @@ class HistoryDetail(BaseModel):
     query: str
     status: str
     result: dict
+    reading: dict
     created_at: str
     updated_at: str
     execution_time: float
@@ -98,6 +107,7 @@ def record_to_list_item(record: AnalysisRecord) -> HistoryListItem:
         symbols = []
 
     return HistoryListItem(
+        can_delete=not shared_visit(),
         id=record.id,
         thread_id=record.thread_id,
         symbols=symbols,
@@ -128,6 +138,7 @@ def record_to_detail(record: AnalysisRecord) -> HistoryDetail:
         query=record.query or "",
         status=record.status,
         result=result,
+        reading=project(record.thread_id, result, status=record.status, query=record.query, symbols=symbols),
         created_at=record.created_at,
         updated_at=record.updated_at,
         execution_time=record.execution_time or 0.0,
@@ -162,8 +173,7 @@ async def list_history(
     offset = (page - 1) * page_size
 
     # 获取记录
-    records = db.list_records(limit=page_size, offset=offset, status=status)
-    total = db.count_records(status=status)
+    records, total = visible_history(db, limit=page_size, offset=offset, status=status)
 
     # 转换为响应格式
     items = [record_to_list_item(r) for r in records]
@@ -192,11 +202,11 @@ async def get_history_stats():
     db = get_database()
 
     return HistoryStatsResponse(
-        total_analyses=db.count_records(),
-        completed=db.count_records(status="completed"),
-        failed=db.count_records(status="failed"),
-        pending=db.count_records(status="pending"),
-        running=db.count_records(status="running"),
+        total_analyses=visible_history(db)[1],
+        completed=visible_history(db, status="completed")[1],
+        failed=visible_history(db, status="failed")[1],
+        pending=visible_history(db, status="pending")[1],
+        running=visible_history(db, status="running")[1],
     )
 
 
@@ -218,7 +228,7 @@ async def search_history(
     logger.info(f"[History API] 搜索: keyword={keyword}, limit={limit}")
 
     db = get_database()
-    records = db.search_records(keyword=keyword, limit=limit)
+    records, _ = visible_history(db, keyword=keyword, limit=limit)
     items = [record_to_list_item(r) for r in records]
 
     logger.info(f"[History API] 搜索到 {len(items)} 条记录")
@@ -331,7 +341,7 @@ async def strict_direction_replay(
             "observations": [],
         }
 
-    records = get_database().list_records(status="completed", limit=limit)
+    records = completed_history(get_database(), limit)
     now = datetime.now(UTC)
     # A record observed before the calendar's range is left out on its own; the
     # price request still starts at the earliest observation inside it.
@@ -457,6 +467,9 @@ async def topk_portfolio(
 async def get_history_dependents(thread_id: str):
     from app.services.research.events import dependents
 
+    require_run(thread_id)
+    if shared_visit():
+        raise HTTPException(403, "公共环境仅可查看报告")
     return dependents(thread_id)
 
 
@@ -474,6 +487,7 @@ async def get_history_detail(thread_id: str):
     logger.info(f"[History API] 获取详情: thread_id={thread_id}")
 
     db = get_database()
+    require_run(thread_id)
     record = db.get_record(thread_id)
 
     if not record:
@@ -499,7 +513,16 @@ async def delete_history(thread_id: str, mode: Literal["cancel", "report_only", 
 
     from app.services.research.events import delete_report
 
+    if shared_visit():
+        raise HTTPException(403, "公共环境无法删除报告")
     result = delete_report(thread_id, mode)
+    if mode != "cancel":
+        from app.api.routes import agent, analysis, report_questions
+
+        report_questions.forget_report(thread_id)
+        agent._results.pop(thread_id, None)
+        agent._progress_states.pop(thread_id, None)
+        analysis.workflows.pop(thread_id, None)
     if mode is None:
         return {"success": True, "message": "记录已删除", "thread_id": thread_id}
     return result

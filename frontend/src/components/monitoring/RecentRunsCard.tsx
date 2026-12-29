@@ -8,10 +8,9 @@ import { Notice } from '@/components/ui/notice'
 import { Button } from '@/components/ui/button'
 import { API, type HistoryListItem } from '@/lib/utils'
 import { statusZh } from '@/lib/status'
-import { monitorHref, resultHref } from '@/lib/result-mode'
+import { runHref, runLive } from '@/lib/result-mode'
 
 const RECENT_RUNS = 8
-const LIVE_STATUSES = new Set(['running', 'pending', 'loading'])
 const STATUS_CLS: Record<string, string> = {
   completed: 'text-emerald-700 bg-emerald-50',
   running: 'text-blue-700 bg-blue-50',
@@ -41,16 +40,10 @@ const runWhen = (iso: string) => {
 
 const toRun = (item: HistoryListItem): Run => ({
   ...item,
-  live: LIVE_STATUSES.has(item.status) ? 0 : 1,
+  live: runLive(item.status) ? 0 : 1,
   label: runLabel(item),
   when: runWhen(item.updated_at || item.created_at),
 })
-
-/* A run still in progress opens its monitor; one that has ended opens the
- * report it left, since its live state is gone once it settles. */
-const FINISHED = new Set(['completed', 'degraded', 'failed'])
-
-const runHref = (run: Run) => (FINISHED.has(run.status) ? resultHref : monitorHref)(run.thread_id)
 
 export function RecentRunsCard() {
   const [runs, setRuns] = useState<Run[] | null>(null)

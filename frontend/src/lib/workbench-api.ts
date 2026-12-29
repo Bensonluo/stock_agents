@@ -19,7 +19,8 @@ export interface InboxItem {
   affected_count: number
   check_id: string | null
   review_id: string | null
-  conditions: { rule_id: string; target_period: string; outcome: string; value: string | null; difference: string | null }[]
+  version?: number
+  conditions: { rule?: {metric?: string;unit?: string} | null; id?: string; version?: number; actions?: string[]; status?: string; kind?: string; check_id?: string | null; rule_id: string; target_period: string; outcome: string; value: string | null; difference: string | null }[]
   data_problem: { code: string; since: string; detail: string } | null
   actions: string[]
   evidence?: { portfolio_id?: string; limit_id?: string; positions?: unknown[] }
@@ -43,5 +44,5 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const getWorkbench = () => request<Workbench>('/workbench')
 export const getInbox = (query: string) => request<Inbox>(`/inbox?${query}`)
 const post = <T>(path: string, body: object) => request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-export const snoozeItem = (id: string, until: string) => post<{ item: InboxItem }>(`/inbox/${encodeURIComponent(id)}/snooze`, { until })
+export const snoozeItem = (id: string, until: string, expected_version?: number) => post<{ item: InboxItem }>(`/inbox/${encodeURIComponent(id)}/snooze`, { until, expected_version })
 export const recheckItem = (id: string) => post<unknown>(`/watch-items/${encodeURIComponent(id)}/recheck`, {})

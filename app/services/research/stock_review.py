@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from app.services.directional_replay_v2 import evaluate_direction_v2
 from app.services.research import rules
 from app.services.research.events import record_event
+from app.services.research.inbox import _sync_status, watch_tasks
 from app.storage.database import AnalysisRecord
 from app.storage.research_store import all_rows, encode, one, require, stamp, transaction, workspace
 
@@ -79,6 +80,20 @@ def timeline(*, now, symbol=None, thesis_id=None, plan_id=None, kind=None,
         rows = all_rows(conn, "SELECT t.*,w.symbol FROM research_thesis_versions t "
                         "JOIN research_watch_items w ON w.id=t.watch_item_id AND w.workspace_id=t.workspace_id "
                         "WHERE t.workspace_id=?", (ws,))
+        reviews = all_rows(conn, """
+            SELECT e.id,e.created_at,e.reason,w.symbol,t.id thesis_id,t.plan_id,w.id watch_id,e.check_id
+            FROM research_review_events e JOIN research_check_results c
+            ON c.id=e.check_id AND c.workspace_id=e.workspace_id JOIN research_rule_versions r
+            ON r.id=c.rule_version_id AND r.workspace_id=e.workspace_id JOIN research_thesis_versions t
+            ON t.id=r.thesis_version_id AND t.workspace_id=e.workspace_id JOIN research_watch_items w
+            ON w.id=t.watch_item_id AND w.workspace_id=e.workspace_id WHERE e.workspace_id=?
+            UNION ALL
+            SELECT i.id,json_extract(i.payload,'$.review.created_at'),json_extract(i.payload,'$.review.reason'),
+                   w.symbol,t.id,t.plan_id,w.id,NULL
+            FROM research_inbox i JOIN research_rule_versions r ON r.id=i.rule_version_id AND r.workspace_id=i.workspace_id
+            JOIN research_thesis_versions t ON t.id=r.thesis_version_id AND t.workspace_id=i.workspace_id
+            JOIN research_watch_items w ON w.id=t.watch_item_id AND w.workspace_id=i.workspace_id
+            WHERE i.workspace_id=? AND i.kind='manual_due' AND i.status='done'""", (ws, ws))
         checks = all_rows(conn, "SELECT c.*,w.symbol,r.thesis_version_id,t.plan_id FROM research_check_results c "
                           "JOIN research_watch_items w ON w.id=c.watch_item_id AND w.workspace_id=c.workspace_id "
                           "JOIN research_rule_versions r ON r.id=c.rule_version_id AND r.workspace_id=c.workspace_id "
@@ -99,6 +114,12 @@ def timeline(*, now, symbol=None, thesis_id=None, plan_id=None, kind=None,
         items.append({"id": r["id"], "kind": "adopted" if r["version"] == 1 else "revision", "at": r["created_at"], "symbol": r["symbol"], "summary": r["statement"], "href": link})
         for index, counter in enumerate(r["counter_evidence"]):
             items.append({"id": f"{r['id']}:{index}", "kind": "counter_evidence", "at": r["created_at"], "symbol": r["symbol"], "summary": counter, "href": link})
+    for r in reviews:
+        if (not r["created_at"] or (symbol and r["symbol"] != symbol) or (thesis_id and r["thesis_id"] != thesis_id)
+                or (plan_id and r.get("plan_id") != plan_id)):
+            continue
+        href = f"/reviews/{r['check_id']}" if r["check_id"] else f"/watchlist/{r['watch_id']}"
+        items.append({"id": r["id"], "kind": "review", "at": r["created_at"], "symbol": r["symbol"], "summary": r["reason"] or "暂缓", "href": href})
     for r in checks:
         if ((symbol and r["symbol"] != symbol) or (thesis_id and r["thesis_version_id"] != thesis_id)
                 or (plan_id and r.get("plan_id") != plan_id)):
@@ -114,29 +135,9 @@ def timeline(*, now, symbol=None, thesis_id=None, plan_id=None, kind=None,
     return {"items": page, "next_cursor": next_cursor}
 
 
-def monthly(month, *, now):
-    ws = workspace()
-    if not ws:
-        return {"month": month, "items": []}
-    start = date.fromisoformat(month + "-01")
-    end = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
-    with transaction() as conn:
-        rows = all_rows(conn, "SELECT t.*,w.symbol FROM research_thesis_versions t "
-                        "JOIN research_watch_items w ON w.id=t.watch_item_id AND w.workspace_id=t.workspace_id "
-                        "WHERE t.workspace_id=? AND t.version>1 AND t.created_at>=? AND t.created_at<? "
-                        "ORDER BY t.created_at DESC", (ws, start.isoformat(), end.isoformat()))
-    seen = set()
-    result = []
-    for r in rows:
-        if r["watch_item_id"] in seen:
-            continue
-        seen.add(r["watch_item_id"])
-        result.append({"symbol": r["symbol"], "statement": r["statement"], "at": r["created_at"],
-                       "sample_scope": {"watch_items": 1}, "counter_evidence": r["counter_evidence"],
-                       "href": f"/watchlist/{r['watch_item_id']}"})
-        if len(result) == 3:
-            break
-    return {"month": month, "items": result}
+def monthly(month, *, now, ledger_factory=None):
+    from app.services.research.monthly import monthly as summarize
+    return summarize(month, now=now, ledger_factory=ledger_factory)
 
 
 def _dimension(status, reason, **fields):
@@ -191,6 +192,11 @@ async def detail(check_id, *, now, fetch_history=None, action=None, observed_at=
         while corrected.get("superseded_by") and corrected["superseded_by"] not in seen:
             seen.add(corrected["superseded_by"])
             corrected = require(conn, "research_check_results", corrected["superseded_by"], ws)
+        _sync_status(conn, ws, now)
+        task = next((x for x in watch_tasks(conn, ws, item["id"]) if x["check_id"] == check_id), None)
+        actions = all_rows(conn, "SELECT action,reason,created_at FROM research_review_events WHERE workspace_id=? AND check_id=? ORDER BY created_at DESC LIMIT 20", (ws, check_id))
+        if not actions and task and task.get("review"):
+            actions.append(task["review"])
         plan = None
         if old_thesis.get("plan_id"):
             plan = one(conn, "SELECT v.version,v.experiment_id,e.kind,e.payload FROM quant_plan_versions v "
@@ -249,6 +255,8 @@ async def detail(check_id, *, now, fetch_history=None, action=None, observed_at=
                 window = {"start": stock_window[0][0][0], "end": stock_window[0][-1][0]}
                 relative = _dimension("available", None, benchmark=benchmark_name, window=window,
                                       data_quality="matched_currency_and_dates", sample_count=1,
+                                      stock_return=str(stock_window[1]),
+                                      benchmark_return=str(benchmark_window[1]),
                                       excess_return=str(stock_window[1] - benchmark_window[1]),
                                       currency=stock["currency"], return_basis=stock["return_basis"])
             elif isinstance(benchmark, dict) and benchmark.get("status") != "unavailable":
@@ -297,8 +305,13 @@ async def detail(check_id, *, now, fetch_history=None, action=None, observed_at=
         elif len(matches) > 1:
             execution = _dimension("unavailable", "multiple_active_bindings")
     readings = {"visible_then": business(check, old_rule, old_thesis),
+                "corrected_original": business(corrected, old_rule, old_thesis),
                 "as_corrected": corrected_business}
     return {"check_id": check_id, "symbol": item["symbol"], "readings": readings,
-            "version_dimensions": {"visible_then": visible_market, "as_corrected": corrected_market},
+            "task": task if item["status"] == "active" else None,
+            "can_continue": latest_rule["id"] == old_rule["id"] and not latest_rule["paused"],
+            "thesis_id": old_thesis["id"], "actions": actions,
+            "superseded_by": corrected["id"] if corrected["id"] != check_id else None,
+            "version_dimensions": {"visible_then": visible_market, "corrected_original": visible_market, "as_corrected": corrected_market},
             "dimensions": {**visible_market, "strategy": strategy,
                            "execution": execution}}

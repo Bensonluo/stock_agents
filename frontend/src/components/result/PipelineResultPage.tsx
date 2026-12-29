@@ -1,5 +1,8 @@
 'use client'
 
+import { ReportBrief, RunState } from './ReportBrief'
+import { monitorHref, runComplete, runLive } from '@/lib/result-mode'
+import { type Reading, missingFromPartial, quotePrice, quoteCurrency } from './report-reading'
 import { fetchOrUnreachable } from '@/lib/api-error'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
@@ -11,7 +14,7 @@ import { weightReasonZh } from '@/lib/weight-reason-zh'
 import { useWorkspace, WorkspaceNotice } from '@/components/tracking/Workspace'
 import { WatchThesisDialog } from '@/components/tracking/WatchThesisDialog'
 import {
-  formatNumber, formatPercent, formatCurrency, currencyForSymbol,
+  formatNumber, formatPercent,
 } from '@/lib/format'
 import type { AnalysisResult } from './types'
 import { MarketOverview } from './MarketOverview'
@@ -139,7 +142,7 @@ const AGENT_ICONS: Record<string, any> = {
 // onSymbols hands the run's symbols to the page, which names the tab with them.
 export function PipelineResultPage({ threadId, onSymbols }: { threadId: string | null; onSymbols?: (symbols: string[]) => void }) {
   const router = useRouter()
-  const [result, setResult] = useState<AnalysisResult | null>(null)
+  const [result, setResult] = useState<(AnalysisResult & { reading?: Reading; status?: string; error?: string }) | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   // Whether asking again can change the answer: a failed read can, a record
@@ -163,49 +166,54 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
       setLoading(false)
       return
     }
+    let cancelled = false
     setLoading(true)
-
+    setError(null)
+    setHistoryDate(null)
     const fetchResult = async () => {
       try {
         const res = await fetchOrUnreachable(`${API_BASE}/analysis/result/${threadId}`)
-        if (res.status === 404) {
-          // The in-memory workflow cache is lost on restart; the history
-          // archive stores the same result shape. Fall back before giving up.
-          const hres = await fetchOrUnreachable(`${API_BASE}/history/${threadId}`)
-          if (hres.ok) {
-            const hdata = await hres.json()
-            const archived = hdata?.result
-            if (archived && typeof archived === 'object' && Object.keys(archived).length > 0) {
-              if (archived.error) {
-                setError(`该次分析运行失败（历史记录）— ${archived.error}`)
-                setRetryable(false)
-              } else {
-                setResult(archived as AnalysisResult)
-                setHistoryDate(hdata.created_at ?? null)
-              }
-              return
-            }
+        let data
+        if (res.status === 202) {
+          data = { status: 'running' }
+        } else if (res.status === 404) {
+          const archive = await fetchOrUnreachable(`${API_BASE}/history/${threadId}`)
+          if (archive.status === 404) {
+            if (!cancelled) { setError('未找到分析结果'); setRetryable(false) }
+            return
           }
-          setError('未找到分析结果')
-          setRetryable(false)
-          return
+          if (!archive.ok) throw new Error(`HTTP ${archive.status}`)
+          const stored = await archive.json()
+          if (cancelled) return
+          if (stored.result?.error && !stored.status) {
+            setError(`该次分析运行失败（历史记录）— ${stored.result.error}`)
+            setRetryable(false)
+            return
+          }
+          data = { ...stored.result, status: stored.status || stored.result?.status, reading: stored.reading,
+            symbols: stored.symbols ?? stored.result?.symbols, query: stored.query || stored.result?.query }
+          setHistoryDate(stored.created_at ?? null)
+        } else {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          data = await res.json()
         }
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`)
-        }
-        const data = await res.json()
+        if (cancelled) return
         setResult(data)
-        setError(null)
       } catch (e) {
+        if (cancelled) return
         setError(e instanceof Error ? e.message : '未知错误')
         setRetryable(true)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
-
     fetchResult()
+    return () => { cancelled = true }
   }, [threadId, revision])
+
+  useEffect(() => {
+    if (!loading && !error && threadId && runLive(result?.status)) router.push(monitorHref(threadId))
+  }, [router, result?.status, threadId, loading, error])
 
   const nestedDecisions = decisionMap(result?.decision?.decisions)
   const topDecisions = decisionMap(recordOf(result).decisions)
@@ -213,8 +221,11 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
   const symbols = Array.from(new Set([
     ...Object.keys(nestedDecisions), ...Object.keys(topDecisions), ...Object.keys(reportDecisions),
   ]))
-  const allDecisions = symbols.map((symbol) =>
-    readDecision(symbol, nestedDecisions[symbol] || topDecisions[symbol] || reportDecisions[symbol]))
+  const allDecisions = symbols.filter(s => !missingFromPartial(result?.reading, s)).map(symbol => {
+    const row = readDecision(symbol, nestedDecisions[symbol] || topDecisions[symbol] || reportDecisions[symbol])
+    if (result?.reading) row.confidence = result.reading.by_symbol[symbol]?.strength
+    return row
+  })
   const decision = allDecisions[0] || null
   const primary = decision && nestedDecisions[decision.symbol]
   const conflict = Boolean(primary && decision && [topDecisions[decision.symbol], reportDecisions[decision.symbol]]
@@ -284,8 +295,12 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
     return <ReportLoadFailure message="未指定分析结果" />
   }
 
+  if (result.status && !runComplete(result.status)) {
+    return <RunState threadId={threadId || ''} status={result.status} reason={result.error} symbols={result.symbols} query={result.query} />
+  }
+  const currency = (s: string) => quoteCurrency(s, result.report?.sections?.overview?.market_summary?.[s]?.currency, result.reading?.by_symbol[s])
   const missingDecision = (d: NonNullable<typeof decision>) =>
-    actionKind(d.action) === 'unknown' ||
+    result.reading?.by_symbol[d.symbol]?.audit === 'blocked' || actionKind(d.action) === 'unknown' ||
     d.decision_status === 'insufficient_data' ||
     (!d.decision_status && (d.score === null || d.rationale?.startsWith('Decision engine error')))
   const decisionMissing = decision ? missingDecision(decision) : false
@@ -351,37 +366,18 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
         </div>
       </header>
 
-      {result.execution_metadata?.agent_timings &&
-        Object.keys(result.execution_metadata.agent_timings).length > 0 && (
-          <div className="max-w-6xl mx-auto px-4 pt-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-            <span className="font-medium text-slate-600">耗时分解</span>
-            {Object.entries(result.execution_metadata.agent_timings)
-              .sort((a, b) => b[1] - a[1])
-              .map(([name, secs]) => (
-                <span
-                  key={name}
-                  className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-slate-600"
-                  title={`${name} 阶段耗时`}
-                >
-                  {name} {secs.toFixed(1)}s
-                </span>
-              ))}
-          </div>
-        )}
-
       <div ref={mainRef} className="max-w-6xl mx-auto px-4 py-6 space-y-6">
         <SectionJumps scopeRef={mainRef} />
-        <WorkspaceNotice {...workspaceState} />
+        {result.reading && <ReportBrief view={result.reading} report={result.report} writable={workspaceState.workspace?.writable} onWatch={setWatchSymbol} />}
+        <div className="no-print"><WorkspaceNotice {...workspaceState} /></div>
         {watchSymbol && <WatchThesisDialog symbol={watchSymbol} threadId={threadId} onClose={() => setWatchSymbol(null)} />}
         {!decision && result.symbols?.map(symbol => <button key={symbol} disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(symbol)}>关注这条判断 · {symbol}</button>)}
         {isMultiSymbol && !portfolio && allDecisions.slice(1).map(d => <button key={d.symbol} className="no-print underline" disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(d.symbol)}>关注这条判断 · {d.symbol}</button>)}
         {result.report && 'executive_summary' in result.report && typeof result.report.executive_summary === 'string' && (
-          <Card className="print-keep">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">执行摘要</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm text-slate-700">{result.report.executive_summary}</CardContent>
-          </Card>
+          <details className="text-sm text-slate-700 print:hidden">
+            <summary className="cursor-pointer">原始存档 · 旧版执行摘要，仅供回看</summary>
+            {result.report.executive_summary}
+          </details>
         )}
         {/* 组合概览 — 多标的 run 的顶层视角（portfolio_summary 首个消费方） */}
         {isMultiSymbol && portfolio && (
@@ -584,7 +580,7 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
                       <DollarSign className="h-5 w-5 text-slate-500" />
                       <div>
                         <p className="text-xs text-slate-500">当前价格</p>
-                        <p className="text-lg font-semibold">{formatCurrency(decision.price_targets.current, currencyForSymbol(decision.symbol))}</p>
+                        <p className="text-lg font-semibold">{quotePrice(decision.price_targets.current, currency(decision.symbol))}</p>
                       </div>
                     </div>
                   )}
@@ -593,7 +589,7 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
                       <Target className="h-5 w-5 text-green-500" />
                       <div>
                         <p className="text-xs text-slate-500">目标价</p>
-                        <p className="text-lg font-semibold text-green-700">{formatCurrency(decision.price_targets.target, currencyForSymbol(decision.symbol))}</p>
+                        <p className="text-lg font-semibold text-green-700">{quotePrice(decision.price_targets.target, currency(decision.symbol))}</p>
                       </div>
                     </div>
                   )}
@@ -602,7 +598,7 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
                       <Shield className="h-5 w-5 text-red-500" />
                       <div>
                         <p className="text-xs text-slate-500">止损价</p>
-                        <p className="text-lg font-semibold text-red-600">{formatCurrency(decision.price_targets.stop_loss, currencyForSymbol(decision.symbol))}</p>
+                        <p className="text-lg font-semibold text-red-600">{quotePrice(decision.price_targets.stop_loss, currency(decision.symbol))}</p>
                       </div>
                     </div>
                   )}
@@ -634,7 +630,7 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <MarketOverview data={result.report.sections.overview} />
+                  <MarketOverview data={result.report.sections.overview} reading={result.reading} />
                 </CardContent>
               </Card>
             )}
@@ -734,7 +730,26 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
           </div>
 
           {/* 右侧：执行状态（打印时隐藏——运营面板不进报告） */}
-          <div className="space-y-4 no-print">
+          <details className="space-y-4 no-print"><summary className="cursor-pointer font-medium">研究过程</summary>
+      {result.execution_metadata?.agent_timings &&
+        Object.keys(result.execution_metadata.agent_timings).length > 0 && (
+          <div className="max-w-6xl mx-auto px-4 pt-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+            <span className="font-medium text-slate-600">耗时分解</span>
+            {Object.entries(result.execution_metadata.agent_timings)
+              .sort((a, b) => b[1] - a[1])
+              .map(([name, secs]) => (
+                <span
+                  key={name}
+                  className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-slate-600"
+                  title={`${name} 阶段耗时`}
+                >
+                  {name} {secs.toFixed(1)}s
+                </span>
+              ))}
+          </div>
+        )}
+
+
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">执行状态</CardTitle>
@@ -790,7 +805,7 @@ export function PipelineResultPage({ threadId, onSymbols }: { threadId: string |
                 开始新分析
               </Button>
             </div>
-          </div>
+          </details>
         </div>
       </div>
       <BackToTop />

@@ -93,6 +93,17 @@ RESEARCH_RULES: list[tuple[re.Pattern[str], Callable[[re.Match[str]], str]]] = [
         re.compile(r"最强的多方信号\((?P<ref>[^)]+)\)掉头。"),
         lambda m: f"The strongest bull signal ({m['ref']}) turns.",
     ),
+    # Future review checks are distinct from observations in the bear case.
+    (re.compile(r"下一次收盘后，复查日线趋势是否继续下行。"),
+     lambda m: "After the next close, check whether the daily trend is still falling."),
+    (re.compile(r"下一期财报披露后，复查原有财务风险是否仍然存在。"),
+     lambda m: "At the next filing, check whether the financial risk persists."),
+    (re.compile(r"下一次更新盈利假设后，复查估值区间是否仍低于当时市价。"),
+     lambda m: "When earnings estimates change, check the valuation range against the market price."),
+    (re.compile(r"下次更新新闻样本后，复查负面情绪是否持续。"),
+     lambda m: "When the news sample updates, check whether sentiment remains negative."),
+    (re.compile(r"下一次风险评估时，复查相同压力情景下的回撤是否扩大。"),
+     lambda m: "At the next risk review, compare drawdowns under the same stress scenario."),
     # Mirrored invalidation conditions.
     (
         re.compile(r"技术面趋势转为下跌\(情绪跌破零轴\)。"),

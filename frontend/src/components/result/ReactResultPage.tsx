@@ -8,6 +8,10 @@ import { Button } from '@/components/ui/button'
 import { API } from '@/lib/utils'
 import type { ReactResultResponse } from '@/lib/utils'
 import { toolLabel } from '@/lib/tool-names'
+import { RunState } from './ReportBrief'
+import { type Reading } from './report-reading'
+import { monitorHref, runComplete, runLive } from '@/lib/result-mode'
+import { statusZh } from '@/lib/status'
 import { ReactReport } from './ReactReport'
 import { ReportSkeleton } from './ReportSkeleton'
 import { ReportLoadFailure } from './ReportLoadFailure'
@@ -22,7 +26,7 @@ import {
 // onSymbols hands the run's symbols to the page, which names the tab with them.
 export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onSymbols?: (symbols: string[]) => void }) {
   const router = useRouter()
-  const [result, setResult] = useState<ReactResultResponse | null>(null)
+  const [result, setResult] = useState<(ReactResultResponse & { reading?: Reading }) | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
@@ -36,7 +40,15 @@ export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onS
   const handleCopy = async () => {
     if (!result?.answer) return
     try {
-      await navigator.clipboard.writeText(result.answer)
+      const view = result.reading
+      const metadata = view ? [
+        view.symbols.join('、') + ' · ' + (view.observed_at || '时间未知') + ' · ' + view.version,
+        ...view.symbols.map(s => {
+          const item = view.by_symbol[s]
+          return [s, item.currency || '币种未确认', item.as_of || '截止未知', item.audit, ...item.gaps, ...item.evidence.slice(0, 3).map(e => e.ref)].join(' · ')
+        }), '原始存档（原文未更新）',
+      ].join('\n') + '\n' : ''
+      await navigator.clipboard.writeText(metadata + result.answer)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
@@ -45,20 +57,27 @@ export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onS
   }
 
   useEffect(() => {
+    let cancelled = false
     setLoading(true)
     setError(null)
     const fetchResult = async () => {
       try {
         const data = await API.getReactResult(threadId)
+        if (cancelled) return
         setResult(data)
       } catch (e) {
-        setError(e instanceof Error ? e.message : '未知错误')
+        if (!cancelled) setError(e instanceof Error ? e.message : '未知错误')
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
     fetchResult()
+    return () => { cancelled = true }
   }, [threadId, revision])
+
+  useEffect(() => {
+    if (!loading && !error && threadId && runLive(result?.status)) router.push(monitorHref(threadId))
+  }, [router, result?.status, threadId, loading, error])
 
   useEffect(() => {
     if (result?.symbols?.length) onSymbols?.(result.symbols)
@@ -82,6 +101,9 @@ export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onS
     return <ReportLoadFailure message={error || '未找到结果'} onRetry={() => setRevision(value => value + 1)} />
   }
 
+  if (result.status && !runComplete(result.status)) {
+    return <RunState threadId={threadId} status={result.status} reason={result.answer} symbols={result.symbols} query={result.query} />
+  }
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
       <header className="bg-white border-b sticky top-0 z-10">
@@ -94,7 +116,7 @@ export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onS
             <div>
               <h1 className="text-2xl font-bold text-slate-900">智能体研究报告</h1>
               {resultContext && (
-                <p className="text-sm text-slate-500 truncate max-w-md" title={resultContext}>
+                <p className="text-sm text-slate-500 truncate max-w-[65vw] sm:max-w-md" title={resultContext}>
                   {resultContext}
                 </p>
               )}
@@ -130,7 +152,7 @@ export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onS
               <Printer className="h-3.5 w-3.5 mr-1.5" />
               导出 PDF
             </Button>
-            <Badge variant="success">已完成</Badge>
+            <Badge variant={result.status === 'completed' ? 'success' : 'outline'}>{statusZh(result.status || 'unknown')}</Badge>
           </div>
         </div>
       </header>
@@ -143,14 +165,14 @@ export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onS
             {/* No border or padding in print: the page margin frames the report and no
                 trailing edge of the card can spill onto an extra blank page. */}
             <Card className="print-break print:border-0 print:bg-transparent print:shadow-none print:rounded-none">
-              <CardContent className="p-6 md:p-8 print:p-0">
-                <ReactReport answer={result.answer} report={result.report} threadId={threadId} symbols={result.symbols ?? []} />
+              <CardContent className="p-3 md:p-6 print:p-0">
+                <ReactReport reading={result.reading} answer={result.answer} report={result.report} threadId={threadId} symbols={result.symbols ?? []} />
               </CardContent>
             </Card>
           </div>
 
           {/* Sidebar: Metadata (打印/导出 PDF 时隐藏——运营信息不进报告) */}
-          <div className="space-y-4 no-print">
+          <details className="space-y-4 no-print"><summary className="cursor-pointer font-medium">研究过程</summary>
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
@@ -202,7 +224,7 @@ export function ReactResultPage({ threadId, onSymbols }: { threadId: string; onS
                 开始新分析
               </Button>
             </div>
-          </div>
+          </details>
         </div>
       </div>
       <BackToTop />

@@ -1,11 +1,12 @@
 'use client'
 
+import { type Reading, missingFromPartial, quoteCurrency, quotePrice } from './report-reading'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/format'
 
 // 市场概览组件
-export function MarketOverview({ data }: { data: any }) {
+export function MarketOverview({ data, reading }: { data: any; reading?: Reading }) {
   if (!data || typeof data !== 'object') return <p className="text-slate-500">暂无数据</p>
 
   const symbols = data.symbols_analyzed || []
@@ -20,7 +21,7 @@ export function MarketOverview({ data }: { data: any }) {
 
       {data.market_summary && (
         <div className="space-y-3">
-          {Object.entries(data.market_summary).map(([symbol, info]: [string, any]) => (
+          {Object.entries(data.market_summary).filter(([s]) => !missingFromPartial(reading, s)).map(([symbol, info]: [string, any]) => (
             <div key={symbol} className="p-3 bg-slate-50 rounded-lg">
               <div className="flex items-center justify-between mb-2">
                 <span className="font-medium">{info.company_name || symbol}</span>
@@ -29,7 +30,7 @@ export function MarketOverview({ data }: { data: any }) {
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
                   <span className="text-slate-500">当前价格</span>
-                  <p className="font-semibold">{typeof info.current_price === 'number' && Number.isFinite(info.current_price) ? `$${info.current_price.toFixed(2)}` : '暂无'}</p>
+                  <p className="font-semibold">{typeof info.current_price === 'number' && Number.isFinite(info.current_price) ? quotePrice(reading?.by_symbol[symbol] ? reading.by_symbol[symbol].price : info.current_price, quoteCurrency(symbol, info.currency, reading?.by_symbol[symbol])) : '暂无'}</p>
                 </div>
                 <div>
                   <span className="text-slate-500">涨跌幅</span>

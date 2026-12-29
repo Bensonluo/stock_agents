@@ -37,6 +37,7 @@ class CumulativeStatement:
     raw_fields: dict[str, Any] = field(default_factory=dict)
     disclosure_precision: str = "date_only"
     revision_of: str | None = None
+    obtained_at: str | None = None
 
     @property
     def period(self) -> str:

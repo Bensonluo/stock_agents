@@ -342,6 +342,9 @@ export const API = {
 
   getReactResult: async (threadId: string) => {
     const response = await fetchOrUnreachable(`${API_BASE_URL}/api/agent/result/${threadId}`)
+    if (response.status === 202) {
+      return { status: 'processing', answer: '', report: null, iterations: 0, tools_used: [], cost: 0 } as ReactResultResponse
+    }
     if (!response.ok) {
       throw new Error(await apiErrorMessage(response, 'Failed to get result'))
     }
@@ -781,6 +784,7 @@ export type {
 // ---- 历史记录（SQLite 持久化）----
 
 export interface HistoryListItem {
+  can_delete?: boolean
   id: number
   thread_id: string
   symbols: string[]
@@ -846,6 +850,7 @@ export interface ReactProgressResponse {
 }
 
 export interface ReactResultResponse {
+  status?: string
   answer: string
   report: Record<string, any> | null
   iterations: number

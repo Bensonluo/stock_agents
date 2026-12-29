@@ -17,6 +17,8 @@ from app.api.rate_limit import rate_limit
 from app.config import get_settings
 from app.react_agent.react_agent import ReActAgent
 from app.services.report_service import ReportService
+from app.services.research.report_access import grant_run, require_run
+from app.services.research.report_evidence import project
 from app.storage.database import AnalysisRecord, get_database
 from app.tools.data.fetcher import fetch_stock_data
 from app.tools.registry import TOOL_NAMES_ZH
@@ -74,6 +76,8 @@ class AnalyzeResponse(BaseModel):
 
 
 class ResultResponse(BaseModel):
+    status: str = "unknown"
+    reading: dict = Field(default_factory=dict)
     answer: str
     report: dict | None
     iterations: int
@@ -113,6 +117,7 @@ async def analyze(request: AnalyzeRequest, background_tasks: BackgroundTasks):
     release = reserve_analysis_slot()
     try:
         thread_id = f"react-{uuid.uuid4()}"
+        grant_run(thread_id)
         background_tasks.add_task(
             _run_guarded_analysis,
             thread_id=thread_id,
@@ -130,6 +135,7 @@ async def analyze(request: AnalyzeRequest, background_tasks: BackgroundTasks):
 @router.get("/progress/{thread_id}", response_model=ProgressResponse)
 async def get_progress(thread_id: str):
     """Get the progress of a running ReAct analysis."""
+    require_run(thread_id)
     progress = _progress_states.get(thread_id)
     if progress:
         return ProgressResponse(**progress)
@@ -138,7 +144,7 @@ async def get_progress(thread_id: str):
     try:
         db = get_database()
         record = db.get_record(thread_id)
-        if record and record.status in ("completed", "failed"):
+        if record:
             stored = json.loads(record.result) if record.result else {}
             return ProgressResponse(
                 thread_id=thread_id,
@@ -147,9 +153,9 @@ async def get_progress(thread_id: str):
                 max_iterations=15,
                 tools_used=stored.get("tools_used", []),
                 tool_call_history=[],
-                current_step="completed" if record.status == "completed" else "failed",
+                current_step=record.status,
                 started_at=record.created_at,
-                completed_at=record.updated_at,
+                completed_at=None if record.status in ("processing", "running", "pending") else record.updated_at,
                 query=record.query or None,
                 symbols=_record_symbols(record.symbols),
             )
@@ -266,51 +272,30 @@ def _build_executive_summary(parsed: dict, query: str, symbols: list[str]) -> st
 
 @router.get("/result/{thread_id}", response_model=ResultResponse)
 async def get_result(thread_id: str):
-    """Get the result of an analysis. Falls back to database if not in memory."""
+    """Read the frozen run, including failures. No live enrichment on GET."""
+    require_run(thread_id)
     result = _results.get(thread_id)
-    if result:
-        answer = result.get("answer", "")
-        symbols = (
-            (result.get("metadata") or {}).get("symbols")
-            if isinstance(result.get("metadata"), dict)
-            else None
-        )
-        if not symbols:
-            symbols = _symbols_from_answer(answer)
-        if symbols:
-            answer = await _enrich_overview(answer, symbols)
-            result = {**result, "answer": answer}
-        return ResultResponse(**result)
-
-    # Fallback: load from database (survives server restart)
-    try:
-        db = get_database()
-        record = db.get_record(thread_id)
-        if record and record.result:
-            stored = json.loads(record.result)
-            answer = stored.get("answer", "")
-            symbols = (
-                (stored.get("metadata") or {}).get("symbols", [])
-                if isinstance(stored.get("metadata"), dict)
-                else []
-            )
-            if not symbols:
-                symbols = _symbols_from_answer(answer)
-            if symbols:
-                answer = await _enrich_overview(answer, symbols)
-            return ResultResponse(
-                answer=answer,
-                report=stored.get("report"),
-                iterations=stored.get("iterations", 0),
-                tools_used=stored.get("tools_used", []),
-                cost=stored.get("cost", 0),
-                query=record.query or None,
-                symbols=_stored_symbols(record.symbols),
-            )
-    except Exception as e:
-        logger.warning(f"DB fallback failed for {thread_id}: {e}")
-
-    raise HTTPException(status_code=404, detail="Analysis not found or still processing")
+    state = _progress_states.get(thread_id) or {}
+    if result is None:
+        record = get_database().get_record(thread_id)
+        if not record:
+            if state.get("status") in ("running", "processing", "pending"):
+                raise HTTPException(202, "Analysis still in progress")
+            raise HTTPException(404, "Analysis not found")
+        try:
+            stored = json.loads(record.result or "{}")
+        except ValueError:
+            stored = {}
+        result = {**(stored if isinstance(stored, dict) else {}), "status": record.status,
+                  "query": record.query or None, "symbols": _stored_symbols(record.symbols)}
+    status = result.get("status") or state.get("status") or "unknown"
+    return ResultResponse(
+        status=status, reading=project(thread_id, result, status=status),
+        answer=result.get("answer") or result.get("error") or "",
+        report=result.get("report"), iterations=result.get("iterations", 0),
+        tools_used=result.get("tools_used", []), cost=result.get("cost", 0),
+        query=result.get("query"), symbols=result.get("symbols"),
+    )
 
 
 def _stored_symbols(raw: str) -> list[str] | None:
@@ -364,6 +349,7 @@ def _save_to_db(thread_id: str, query: str, symbols: list[str], result: dict, st
             )
             if snapshot is not None:
                 result_data["decision_snapshot"] = snapshot
+                result["decision_snapshot"] = snapshot
 
         record = db.get_record(thread_id)
         if record:

@@ -37,6 +37,6 @@ export function WorkspaceNotice({ workspace, error, retry }: WorkspaceState) {
         {error}
       </Notice>
     )
-  if (workspace && !workspace.writable) return <ReadOnlyNotice what="跟踪、待办、方案和组合都不能新增" />
+  if (workspace && !workspace.writable) return <ReadOnlyNotice from="watchlist" what="跟踪、待办、方案和组合都不能新增" />
   return null
 }

@@ -1,4 +1,5 @@
 const labels: Record<string, string> = {
+  review: '复查记录', ambiguous_disclosure_time: '公告只有日期，无法确定当时适用条件',
   system_judgment: '系统原判断', adopted: '用户采纳的理由', counter_evidence: '未采纳的反例', revision: '后续修订', check: '自动检查',
   available: '可核对', unavailable: '暂无法核对', not_applicable: '不适用', met: '预期达到', not_met: '预期未达',
   ok: '正常',

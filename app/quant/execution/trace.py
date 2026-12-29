@@ -15,7 +15,7 @@ REASON_CODES = frozenset({
     "lot_below_min", "min_trade_notional", "cash_short", "suspended",
     "price_limit_up", "price_limit_down", "missing_limit_reference",
     "t_plus_one_lock", "no_open_price", "risk_gate", "manual_intervention",
-    "unexplained",
+    "unexplained", "capital_fit", "turnover_deadband",
 })
 
 
@@ -90,18 +90,32 @@ def execution_snapshot(
         reasons = []
         if symbol in (blocked_reasons or {}):
             reasons.append(blocked_reasons[symbol])
-        # A target the cash buffer cut before any order was drawn: the difference
-        # between what the target asked and what the rules let it hold is cash
-        # set aside, not a rounding.
-        constrained = (plan.constrained_target or {}).get(symbol)
-        if constrained is not None and weight > float(constrained) + 1e-12:
+        # Use the recorded stages of the planner. A capital-fit exclusion or
+        # a deadband can also lower the final target without consuming cash.
+        prior = float(targets.get(symbol, 0))
+        capped = (plan.cash_capped_target or {}).get(symbol, prior)
+        fitted = (plan.capital_fitted_target or {}).get(symbol, capped)
+        constrained = (plan.constrained_target or {}).get(symbol, fitted)
+        if prior > capped + 1e-12:
             reasons.append({
                 "code": "cash_short",
-                "detail": f"Target cut to {constrained} by the cash buffer "
-                          f"{getattr(rules, 'cash_buffer_pct', None)}",
+                "detail": f"Target cut to {capped} by the cash buffer {rules.cash_buffer_pct}",
             })
+        if fitted + 1e-12 < capped and px and px > 0:
+            lots = int(capped * plan.equity / px) // plan.lot_size
+            notional = lots * plan.lot_size * px
+            if lots == 0:
+                reasons.append({"code": "lot_below_min", "detail": f"Lot size {plan.lot_size}"})
+            elif notional < rules.min_trade_notional and fitted == 0:
+                reasons.append({"code": "min_trade_notional",
+                                "detail": f"整手金额 {notional:.2f} 低于最低金额 {rules.min_trade_notional:.2f}"})
+            else:
+                reasons.append({"code": "capital_fit", "detail": f"按资金和单票上限调整至 {fitted:.2%}"})
+        if abs(constrained - fitted) > 1e-12:
+            reasons.append({"code": "turnover_deadband", "detail": f"换手死区 {rules.turnover_deadband:.2%}"})
         if symbol in blocked:
-            reasons.append({"code": "min_trade_notional", "detail": str(asdict(blocked[symbol]))})
+            reasons.append({"code": "min_trade_notional",
+                            "detail": f"订单金额 {blocked[symbol].notional:.2f} 低于最低金额 {rules.min_trade_notional:.2f}"})
         if symbol in rejected:
             violations = list(rejected[symbol].violations)
             for violation in violations:

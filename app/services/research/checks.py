@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from app.services.research import providers, rules
 from app.services.research.events import record_event
+from app.services.research.inbox import sync_inbox
 from app.storage.research_store import (
     all_rows,
     encode,
@@ -18,7 +19,7 @@ from app.storage.research_store import (
     workspace,
 )
 
-AFTER_CHECK: list[Callable] = []
+AFTER_CHECK: list[Callable] = [sync_inbox]
 PRICE_PERFORMANCE = {"status": "unavailable", "reason": "quotes_not_connected"}
 
 
@@ -60,7 +61,16 @@ def evaluate_rule(rule, item, versions, *, now, registry=None, trial=False):
         # revision it is: the check waits rather than judge by a value nobody
         # can have seen.
         visible = [e for e in candidates if e.get("disclosed_at") and _time(e["disclosed_at"]) <= now]
-        evidence = visible[-1] if visible else None
+        available = [
+            e for e in visible if not e.get("obtained_at")
+            or _time(e["disclosed_at"]) <= _time(e["obtained_at"]) <= now
+        ]
+        if not available and (visible or target in getattr(result, "unobtained_periods", ())):
+            return {"outcome": "insufficient_data", "reason": "not_obtained", "difference": None}, None
+        evidence = max(available, key=lambda e: _time(e["disclosed_at"]), default=None)
+        if evidence:
+            # At the same instant prefer the final linked revision or conflict.
+            evidence = next(e for e in reversed(available) if e["disclosed_at"] == evidence["disclosed_at"])
         waiting = [e for e in candidates if e not in visible]
     lineage = [{**rule, "effective_from": item["created_at"]}] if trial else versions
     result = rules.evaluate(rule, evidence, now=now, lineage_versions=lineage, watch_created_at=item["created_at"])
@@ -111,7 +121,7 @@ def run_check(rule_version_id, *, now, registry=None, guard=None):
             eligible = [v for v in versions if _time(v["effective_from"]) <= disclosed]
             if eligible:
                 applied = max(eligible, key=lambda v: (v["effective_from"], v["version"]))
-        existing = one(conn, "SELECT * FROM research_check_results WHERE workspace_id=? AND watch_item_id=? AND rule_version_id=? AND target_period IS ? AND revision IS ? AND outcome=? AND reason IS ? ORDER BY checked_at DESC LIMIT 1", (ws, item["id"], applied["id"], period, revision, result["outcome"], result["reason"]))
+        existing = one(conn, "SELECT * FROM research_check_results WHERE workspace_id=? AND watch_item_id=? AND rule_version_id=? AND target_period IS ? AND revision IS ? AND outcome=? AND reason IS ? AND superseded_by IS NULL ORDER BY checked_at DESC LIMIT 1", (ws, item["id"], applied["id"], period, revision, result["outcome"], result["reason"]))
         if existing:
             check = existing
         else:
@@ -123,13 +133,19 @@ def run_check(rule_version_id, *, now, registry=None, guard=None):
             previous = one(conn, "SELECT * FROM research_check_results WHERE workspace_id=? AND watch_item_id=? AND target_period IS ? AND id<>? AND superseded_by IS NULL ORDER BY checked_at DESC,rowid DESC LIMIT 1", (ws, item["id"], period, check_id))
             if previous:
                 conn.execute("UPDATE research_check_results SET superseded_by=? WHERE id=? AND workspace_id=?", (check_id, previous["id"], ws))
-                if previous["outcome"] == result["outcome"]:
-                    closed = one(conn, "SELECT * FROM research_review_events WHERE workspace_id=? AND check_id=? AND action IN ('maintain','revise','end') ORDER BY created_at DESC LIMIT 1", (ws, previous["id"]))
-                    if closed:
-                        conn.execute("INSERT INTO research_review_events VALUES (?,?,?,?,?,?,?,?,?)", (uid(), ws, check_id, closed["action"], closed["reason"], closed["item_version"], closed["effective_at"], closed["created_at"], None))
             record_event(conn, ws, "check_completed", check_id, "provider", now, result["outcome"])
-            if evidence:
-                record_event(conn, ws, "update_visible", check_id, "provider", now, result["outcome"])
+            if evidence and result["outcome"] in ("met", "not_met"):
+                # Restoring a previously visible verdict after a provider gap
+                # must not trigger a second notification or restart its timer.
+                prior = conn.execute(
+                    """SELECT outcome FROM research_check_results
+                       WHERE workspace_id=? AND watch_item_id=? AND rule_version_id=?
+                         AND target_period IS ? AND id<>? AND outcome IN ('met','not_met')
+                       ORDER BY checked_at DESC,rowid DESC LIMIT 1""",
+                    (ws, item["id"], applied["id"], period, check_id),
+                ).fetchone()
+                if not prior or prior["outcome"] != result["outcome"]:
+                    record_event(conn, ws, "update_visible", check_id, "provider", now, result["outcome"])
             check = require(conn, "research_check_results", check_id, ws)
         check["price_performance"] = dict(PRICE_PERFORMANCE)
         check["deduplicated"] = existing is not None

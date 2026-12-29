@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { CalendarRange, History, RotateCcw, SlidersHorizontal } from 'lucide-react'
-import { reviews, type MonthlyItem, type Preferences, type PreferenceResponse, type TimelineItem } from '@/lib/reviews-api'
+import { reviews, type MonthlyReport, type Preferences, type PreferenceResponse, type TimelineItem } from '@/lib/reviews-api'
+import { MonthlyBreakdown, OutcomeNote } from './MonthlyBreakdown'
 import { reviewZh } from '@/lib/reviews-zh'
 import { loadErrorZh } from '@/lib/api-error'
 import { LIST_SEPARATORS } from '@/lib/parse'
@@ -52,8 +53,9 @@ export function ReviewsIndex() {
   const [params, setParams] = useState<URLSearchParams | null>(null)
   const [items, setItems] = useState<TimelineItem[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7))
-  const [summary, setSummary] = useState<MonthlyItem[]>([])
+  const [month, setMonth] = useState(new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Shanghai'}).slice(0,7))
+  const [report, setReport] = useState<MonthlyReport>({items:[]})
+  const summary = report.items
   const [timelineState, setTimelineState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [monthlyState, setMonthlyState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [moreError, setMoreError] = useState('')
@@ -92,7 +94,7 @@ export function ReviewsIndex() {
     setMonthlyState('loading')
     reviews.monthly(month).then(x => {
       if (monthlyGeneration.current !== generation) return
-      setSummary(x.items); setMonthlyState('ready')
+      setReport(x); setMonthlyState('ready')
     }).catch(() => { if (monthlyGeneration.current === generation) setMonthlyState('error') })
     return () => { if (current.current === generation) current.current++ }
   }, [month, reloadKey])
@@ -114,7 +116,7 @@ export function ReviewsIndex() {
   }
   const [savedNote, setSavedNote] = useState('')
   const [clearAsking, setClearAsking] = useState<string | null>(null)
-  const save = async () => { try { const p = await reviews.save({ horizons: splitList(draft.horizons), metrics: splitList(draft.metrics), topics: splitList(draft.topics) }, prefs.version); setPrefs(p); setError(''); setSavedNote('偏好已保存') } catch { setError('保存失败，记录可能已变化，请刷新后重试') } }
+  const save = async () => { try { const p = await reviews.save({ horizons: splitList(draft.horizons), metrics: splitList(draft.metrics), topics: splitList(draft.topics) }, prefs.version); setPrefs(p); setError(''); setSavedNote('偏好已保存'); retry() } catch { setError('保存失败，记录可能已变化，请刷新后重试') } }
   const clear = async () => {
     // Clearing removes what the reader saved, so it asks first and names what goes.
     const saved = prefs.preferences
@@ -126,14 +128,14 @@ export function ReviewsIndex() {
     if (draftCount > 0) { setClearAsking(`清空尚未保存的 ${draftCount} 项？`); return }
     await clearConfirmed() }
   const clearConfirmed = async () => { setClearAsking(null)
-    try { const p = await reviews.clear(prefs.version); setPrefs(p); setDraft({ horizons: '', metrics: '', topics: '' }); setError(''); setSavedNote('已清除偏好') } catch { setError('清除失败，记录可能已变化，请刷新后重试') } }
+    try { const p = await reviews.clear(prefs.version); setPrefs(p); setDraft({ horizons: '', metrics: '', topics: '' }); setError(''); setSavedNote('已清除偏好'); retry() } catch { setError('清除失败，记录可能已变化，请刷新后重试') } }
   // A state that does not read leaves the form in place; only a stated refusal closes it.
   const { workspace } = useWorkspace()
   const writable = workspace?.writable ?? true
   // Whether the timeline's own filters narrowed it, as the address states them.
   const timelineFiltered = TIMELINE_FILTER_KEYS.some(key => params?.get(key))
   return <div className="min-w-0 space-y-6">
-    {workspace && !workspace.writable && <ReadOnlyNotice what="复盘偏好不能保存" />}
+    {workspace && !workspace.writable && <ReadOnlyNotice from="reviews" what="复盘偏好不能保存" />}
     {error && (
       <Notice
         tone="error"
@@ -195,13 +197,15 @@ export function ReviewsIndex() {
           <MonthPicker value={month} onChange={(value) => { monthlyGeneration.current++; setMonth(value) }} />
         </div>
       </CardHeader>
-      <CardContent className="p-5 pt-0">
+      <CardContent className="space-y-3 p-5 pt-0">
+        {monthlyState === 'ready' && <MonthlyBreakdown report={report}/>}
         {monthlyState === 'loading' ? <p role="status" className="text-sm text-muted-foreground">正在加载月度摘要…</p>
           : monthlyState === 'error' ? <Notice tone="error" role="alert" action={<Button type="button" variant="outline" size="sm" onClick={retry}><RotateCcw className="h-3.5 w-3.5" />重试</Button>}>加载月度摘要失败</Notice>
           : summary.length === 0
           ? <EmptyState icon={CalendarRange} title="这个月还没有摘要条目。" />
-          : <ul className="space-y-2">{summary.map(item => <li key={`${item.symbol}-${item.at}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm break-words">
+          : <ul className="space-y-2">{summary.map(item => <li key={item.href+item.at} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm break-words">
               <p className="text-slate-700"><Link href={item.href} className="text-blue-700 hover:underline">{item.symbol} · {item.statement}</Link> · 范围：{item.sample_scope.watch_items} 项 · 反例：{item.counter_evidence.join('；') || '暂无'}</p>
+              <OutcomeNote item={item} />
             </li>)}</ul>}
       </CardContent>
     </Card>

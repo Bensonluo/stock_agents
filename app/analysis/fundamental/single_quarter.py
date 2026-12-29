@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from app.tools.data.cn_quarterly import CumulativeStatement, ProviderResult
 from app.utils.serialization import to_serializable
@@ -79,6 +80,50 @@ def item_key_conflict(key: tuple[str, str, str], prior_key: tuple[str, str, str]
     return key in conflicting or (quarter > 1 and prior_key in conflicting)
 
 
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def disclosure_moment(value: str | None) -> tuple[str | None, str | None]:
+    """The instant a disclosure time states, and the precision it was stated at.
+
+    An announcement date alone does not say when in its day the statement became
+    public, so it reads as visible only from the start of the following day in
+    the source's own zone (an A-share announcement: Asia/Shanghai); a time
+    without a zone is read as UTC as before.
+    """
+    if not value:
+        return None, None
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if "T" not in value:
+        following = datetime.combine(parsed.date() + timedelta(days=1), time.min, tzinfo=SHANGHAI)
+        return following.astimezone(UTC).isoformat(), "date"
+    aware = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+    return aware.astimezone(UTC).isoformat(), "instant"
+
+
+def _visible_order(statements, now):
+    # Effective publication order precedes both revision application and the
+    # period cutoff. Undated archives keep their event sequence for display.
+    events = []
+    for index, row in enumerate(statements):
+        disclosed, _ = disclosure_moment(row.disclosed_at)
+        obtained = row.obtained_at or row.raw_fields.get("obtained_at")
+        if obtained:
+            observed = datetime.fromisoformat(str(obtained).replace("Z", "+00:00"))
+            observed = observed if observed.tzinfo else observed.replace(tzinfo=UTC)
+            if observed > now:
+                continue
+        if disclosed:
+            published = datetime.fromisoformat(disclosed)
+            if published > now or (obtained and observed < published):
+                continue
+            order = (published, row.period, row.source, bool(row.revision_of), row.revision or "", 0)
+        else:
+            order = (datetime.min.replace(tzinfo=UTC), "", "", False, "", index)
+        events.append((order, row))
+    return [row for _, row in sorted(events, key=lambda pair: pair[0])]
+
+
 def build_evidence_records(result: ProviderResult, *, now: datetime, latest_n: int = 4) -> list[dict]:
     """Build append-only records in provider event order, including linked corrections.
 
@@ -89,13 +134,14 @@ def build_evidence_records(result: ProviderResult, *, now: datetime, latest_n: i
         raise ValueError("now must be timezone-aware")
     if latest_n <= 0 or result.status != "ok" or not result.statements:
         return []
-    periods = sorted({s.period for s in result.statements})[-latest_n:]
+    statements = _visible_order(result.statements, now)
+    periods = sorted({s.period for s in statements})[-latest_n:]
     current: dict[tuple[str, str, str], CumulativeStatement] = {}
     conflicting: set[tuple[str, str, str]] = set()
     previous_reading: dict[tuple[str, str, str], tuple[str, Decimal | None]] = {}
     records: list[dict] = []
     obtained = now.astimezone(UTC).isoformat()
-    for s in result.statements:
+    for s in statements:
         key = (s.source, s.symbol, s.period)
         old = current.get(key)
         if old == s:
@@ -108,7 +154,7 @@ def build_evidence_records(result: ProviderResult, *, now: datetime, latest_n: i
             current[key] = s
             conflicting.discard(key)
         affected = [s]
-        if not conflict and old is not None and s.quarter < 4:
+        if s.quarter < 4 and (old is not None or s.disclosed_at):
             next_period = f"{s.fiscal_year}Q{s.quarter + 1}"
             dependent = current.get((s.source, s.symbol, next_period))
             if dependent:
@@ -148,7 +194,7 @@ def build_evidence_records(result: ProviderResult, *, now: datetime, latest_n: i
             change = (value - earlier[1]) * 100 if revision_of and value is not None and earlier[1] is not None else None
             disclosed_at = item.disclosed_at
             if previous:
-                disclosed_at = max(disclosed_at, previous.disclosed_at) if disclosed_at and previous.disclosed_at else None
+                disclosed_at = max(disclosed_at, previous.disclosed_at, key=lambda d: disclosure_moment(d)[0]) if disclosed_at and previous.disclosed_at else None
             records.append({"metric": "gross_margin_sq", "period": item.period, "value": _text(value),
                 "unit": "ratio", "basis": BASIS, "disclosed_at": disclosed_at,
                 "obtained_at": obtained, "revision_of": revision_of,
@@ -157,7 +203,9 @@ def build_evidence_records(result: ProviderResult, *, now: datetime, latest_n: i
                 "raw_fields": {"revenue_sq": _text(reading.revenue), "cost_sq": _text(reading.cost),
                     "currency": item.currency, "unit": item.unit, "scope": item.scope,
                     "source": item.source, "cumulative_periods": list(reading.inputs),
-                    "revision": item.revision, "cumulative_raw_fields": _raw_fields(item.raw_fields),
+                    "obtained_at": item.obtained_at, "previous_obtained_at": previous.obtained_at if previous else None,
+                    "revision": item.revision, "previous_revision": previous.revision if previous else None,
+                    "cumulative_raw_fields": _raw_fields(item.raw_fields),
                     "previous_raw_fields": _raw_fields(previous.raw_fields) if previous else None},
                 "source_ref": ref})
             if not revision_conflict:

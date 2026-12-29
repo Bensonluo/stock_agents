@@ -12,7 +12,7 @@ import { Card, CardContent } from '@/components/ui/card'
 const MISSING_RUN = 'Analysis not found or still processing'
 
 export function ReportLoadFailure({ message, onRetry }: { message: string; onRetry?: () => void }) {
-  const missing = message === MISSING_RUN || /未找到|未指定/.test(message)
+  const missing = message === MISSING_RUN || message === 'Analysis not found' || /未找到|未指定/.test(message)
   return (
     // Sits inside the layout's main; a missing record is a fact, not a fault, so it is not drawn as one.
     <div className="p-6">

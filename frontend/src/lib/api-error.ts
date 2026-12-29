@@ -76,7 +76,9 @@ export const BACKEND_UNREACHABLE = '连接不上后端服务，请确认服务�
  */
 export async function fetchOrUnreachable(input: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(input, init)
+    // The visitor cookie is only needed by report reads, runs and follow-ups.
+    const report = /\/api\/(?:agent|analysis|history|monitor|monitoring|research\/reports)(?:[/?]|$)/.test(input.split('?')[0])
+    return await fetch(input, report ? { credentials: 'include', ...init } : init)
   } catch (error) {
     if (error instanceof TypeError) throw new Error(BACKEND_UNREACHABLE)
     throw error

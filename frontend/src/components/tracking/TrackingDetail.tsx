@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
+import { AutomationActions } from '@/components/automation/AutomationActions'
+import { ReviewActions } from './ReviewActions'
+import { ReportComparison } from './ReportComparison'
 import { Archive, BellRing, ClipboardCheck, FileText, Pause, Play, RefreshCw } from 'lucide-react'
 import { decimalValid, isoDate, request, research, ResearchError, type Detail, type RuleInput } from '@/lib/research-api'
 import { metricExplanation, reportHref, researchZh } from '@/lib/research-zh'
@@ -23,7 +26,7 @@ const percent = (v: string | null | undefined) => {
   const digits = Math.min(8, Math.max(1, (v.split('.')[1]?.length ?? 0) - 2))
   return `${(Number(v) * 100).toFixed(digits)}%`
 }
-const points = (v: string | null | undefined) => v != null && Number.isFinite(Number(v)) ? `${(Number(v) * 100).toFixed(1)} 个百分点` : '未提供'
+const points = (v: string | null | undefined) => v != null && Number.isFinite(Number(v)) ? `${(Number(v) * 100).toFixed(Math.min(8, Math.max(1, (v.split('.')[1]?.length ?? 0) - 2)))} 个百分点` : '未提供'
 const previousReasons = {
   first_quarter_of_record: '记录里没有上一季度的数值',
   not_visible_at_check: '上一季度的数值在检查时尚未可见',
@@ -79,15 +82,17 @@ export function TrackingDetail({ id }: { id: string }) {
   }
   const check = data?.checks.reduce<typeof data.checks[number] | undefined>((latest, item) => !latest || item.checked_at > latest.checked_at ? item : latest, undefined)
   const previous = data?.checks.filter(item => check && item.id !== check.id && item.rule_version_id === check.rule_version_id && item.target_period === previousQuarter(check.target_period) && !item.superseded_by && item.evidence?.value != null).sort((a, b) => b.checked_at.localeCompare(a.checked_at))[0]
-  const periodChange = check?.evidence?.value != null && previous?.evidence?.value != null ? String(Number(check.evidence.value) - Number(previous.evidence.value)) : null
+  const periodChange = check?.evidence?.value != null && previous?.evidence?.value != null ? String(Number((Number(check.evidence.value) - Number(previous.evidence.value)).toPrecision(12))) : null
   const evidence = check?.evidence
   const previousReading = evidence?.previous_quarter_difference != null
     ? `${points(evidence.previous_quarter_difference)}${evidence.previous_quarter ? `（${evidence.previous_quarter.period}：${percent(evidence.previous_quarter.value)}）` : ''}`
     : evidence?.previous_quarter_unavailable
       ? `未提供（${previousReasons[evidence.previous_quarter_unavailable]}）`
       : points(evidence && ('previous_quarter_difference' in evidence || 'previous_quarter_unavailable' in evidence) ? null : periodChange)
+  const latestReport = data?.reports.reduce<typeof data.reports[number] | undefined>((latest,report)=>
+    !latest || Date.parse(report.created_at)>Date.parse(latest.created_at) ? report : latest,undefined)
   const reviewCheck = data?.checks.filter(item => item.outcome === 'not_met' && !item.superseded_by && !data.reviews.some(r => r.check_id === item.id && ['maintain', 'revise', 'end'].includes(r.action))).sort((a, b) => b.checked_at.localeCompare(a.checked_at))[0]
-  const activeReview = Boolean(reviewCheck)
+  const activeReview = !data?.tasks && Boolean(reviewCheck)
   const snooze = reviewCheck && data?.reviews.filter(r => r.check_id === reviewCheck.id && r.action === 'snooze').at(-1)
   const snoozeAt = snooze ? new Date(snooze.effective_at).getTime() : 0
   const snoozed = snoozeAt > clock
@@ -111,7 +116,7 @@ export function TrackingDetail({ id }: { id: string }) {
   const runTrial = async () => {
     if (!data?.rule) return
     if (!decimalValid(threshold)) { setError('基准值须为有效十进制数。'); return }
-    try { const value = await request<{ trial: { outcome: string; value: string | null; difference: string | null } }>(`/research/rules/${encodeURIComponent(data.rule.id)}/trial`, { threshold: threshold.trim() }); setTrial(`${researchZh(value.trial.outcome)} · 值 ${percent(value.trial.value)} · 差额 ${points(value.trial.difference)}`) } catch (e) { setError(e instanceof Error ? e.message : '试算失败') }
+    try { const value = await request<{ trial: { outcome: string; reason?: string; value: string | null; difference: string | null } }>(`/research/rules/${encodeURIComponent(data.rule.id)}/trial`, { threshold: threshold.trim() }); setTrial(`${researchZh(value.trial.outcome)} ${value.trial.reason ? researchZh(value.trial.reason) : ''} · 值 ${percent(value.trial.value)} · 差额 ${points(value.trial.difference)}`) } catch (e) { setError(e instanceof Error ? e.message : '试算失败') }
   }
   return <div className="min-w-0 space-y-5"><WorkspaceNotice {...state} />{state.workspace?.writable && data && <>
     <Card className="border-slate-200/80 shadow-sm">
@@ -147,12 +152,14 @@ export function TrackingDetail({ id }: { id: string }) {
       </CardHeader>
       <CardContent className="space-y-3 p-5 pt-0">
         <p className="text-sm leading-relaxed text-slate-800 break-words">{data.thesis?.statement || '未填写理由'}</p>
-        <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700 break-words">条件：{researchZh(data.rule?.metric)} {data.rule?.operator} {percent(data.rule?.threshold)} · 报告期 {data.rule?.target_period || '下次披露'}</p>
-        {data.rule && !data.rule.target_period && <p className="text-xs leading-relaxed text-muted-foreground">条件按一个报告期生效：该期披露并核对后进入复查，更正观察期结束后不再自动检查；要继续跟踪下一期，请在复查里用“修订”建立新的条件。</p>}
+        {data.rule?.kind === 'manual' ? <p>人工复查 · {data.rule.note} · {data.rule.deadline_at ?? '未设置日期'}</p> : <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700 break-words">条件：{researchZh(data.rule?.metric)} {data.rule?.operator} {percent(data.rule?.threshold)} · 报告期 {data.rule?.target_period || '下次披露'}</p>}
+        {data.rule && data.rule.kind !== 'manual' && !data.rule.target_period && <p className="text-xs leading-relaxed text-muted-foreground">条件按一个报告期生效：该期披露并核对后进入复查，更正观察期结束后不再自动检查；要继续跟踪下一期，请在复查里用“修订”建立新的条件。</p>}
         <div className="space-y-1.5 border-t border-slate-100 pt-3">
           <h3 className="text-xs font-medium text-slate-500">版本历史</h3>
           <ul className="space-y-1 text-xs text-slate-600">{data.theses.map(t => <li key={`${t.id}-${t.version}`} className="break-words">版本 {t.version}：{t.statement}</li>)}</ul>
         </div>
+        {data.thesis?.statement && <AutomationActions thesisId={data.thesis.id} symbol={data.watch_item.symbol} statement={data.thesis.statement} period={data.rule?.target_period} />}
+        {latestReport && <ReportComparison threadId={latestReport.thread_id} symbol={data.watch_item.symbol} />}
         {data.reports.length > 0 && <div className="flex flex-wrap gap-3">{data.reports.map(r => <Link key={r.thread_id} href={reportHref(r.thread_id)} className="text-sm text-blue-700 hover:underline">查看原报告 </Link>)}</div>}
         {data.thesis && <details className="rounded-lg border border-slate-200 bg-slate-50/60" onToggle={e => setRiskTagsOpen(e.currentTarget.open)}>
           <summary className="cursor-pointer list-none px-3 py-2.5 text-sm font-medium text-slate-700 hover:text-slate-900">共同风险标签</summary>
@@ -179,7 +186,7 @@ export function TrackingDetail({ id }: { id: string }) {
       </FactCard>
     </div>
 
-    {data.rule && <Card className="border-slate-200/80 shadow-sm">
+    {data.rule && data.rule.kind !== 'manual' && data.watch_item.status === 'active' && <Card className="border-slate-200/80 shadow-sm">
       <CardHeader className="p-5 pb-3">
         <CardTitle className="flex items-center gap-2 text-base"><ClipboardCheck className="h-4 w-4 text-blue-600" />检查与试算</CardTitle>
         <CardDescription>试算只改变预览，不修改档案。</CardDescription>
@@ -197,6 +204,10 @@ export function TrackingDetail({ id }: { id: string }) {
       </CardContent>
     </Card>}
 
+    {data.tasks?.map(task => <div key={task.id + task.version}>
+      {task.review && <p className="text-sm">{task.kind === 'manual_due' ? '人工复查记录' : '沿用原复查记录'} · {task.review.reason}</p>}
+      {data.watch_item.status === 'active' && <ReviewActions task={task} reload={load} canContinue={data.rule?.id === task.rule_id} />}
+    </div>)}
     {activeReview && !snoozed && <Card className="border-blue-200 bg-blue-50/30 shadow-sm">
       <CardHeader className="p-5 pb-3">
         <CardTitle className="flex items-center gap-2 text-base"><BellRing className="h-4 w-4 text-blue-600" />复查</CardTitle>
@@ -228,7 +239,7 @@ export function TrackingDetail({ id }: { id: string }) {
         </div>}
       </CardContent>
     </Card>}
-    {snoozed && <Notice tone="info" role="status">已稍后再看，至 {snooze?.effective_at}</Notice>}
+    {!data.tasks && snoozed && <Notice tone="info" role="status">已稍后再看，至 {snooze?.effective_at}</Notice>}
     {conflict != null && <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
       <p className="font-medium">版本冲突，请比较最新版本和您的输入后重试。</p>
       <p>您的基准值：{threshold}，原因：{reason}</p>

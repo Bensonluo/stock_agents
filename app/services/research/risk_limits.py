@@ -1,12 +1,14 @@
 """Versioned risk limits and transactional breach episodes."""
 
 import json
-from datetime import datetime
+import math
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 import pandas as pd
 from fastapi import HTTPException
 
+from app.research.auditor import STALE_AFTER_DAYS
 from app.services.portfolio import service as portfolio_service
 from app.services.portfolio.risk_preview import compare_risk
 from app.storage import portfolio_store
@@ -42,8 +44,6 @@ def list_limits(portfolio_id, *, now):
         limits = all_rows(conn, 'SELECT id,portfolio_id,metric,scope,threshold,version,created_at FROM research_risk_limits WHERE workspace_id=? AND portfolio_id=? AND deleted_at IS NULL ORDER BY created_at,id', (ws, portfolio_id))
         for item in limits:
             item['episodes'] = all_rows(conn, 'SELECT id,opened_at,recovered_at,last_value,priced_as_of,reminder_item_id,evidence FROM research_risk_episodes WHERE workspace_id=? AND limit_id=? ORDER BY opened_at,id', (ws, item['id']))
-            for episode in item['episodes']:
-                episode['evidence'] = json.loads(episode['evidence'])
         return limits
 
 
@@ -57,6 +57,12 @@ def update_limit(limit_id, threshold, expected_version, *, now, delete=False):
         if item['version'] != expected_version:
             raise HTTPException(409, detail={'code': 'stale_version', 'latest': item})
         if delete:
+            # A deleted limit is no longer actionable. Never invent a recovery
+            # observation for its episode, which remains in the audit trail.
+            conn.execute("""UPDATE research_inbox SET status='done', snoozed_until=NULL,
+                         payload=json_set(payload,'$.summary','对应风险上限已删除，未确认恢复')
+                         WHERE workspace_id=? AND kind='risk_limit' AND rule_version_id=?
+                         AND status != 'done'""", (ws,limit_id))
             conn.execute('UPDATE research_risk_limits SET deleted_at=?,version=version+1 WHERE id=? AND workspace_id=?', (stamp(now), limit_id, ws))
         else:
             conn.execute('UPDATE research_risk_limits SET threshold=?,version=version+1 WHERE id=? AND workspace_id=?', (value, limit_id, ws))
@@ -76,16 +82,24 @@ def evaluate_limits(portfolio_id, *, now, prices=None):
     marks = {}
     for symbol in symbols:
         raw = snapshot.as_of.get(symbol)
-        if not raw or symbol not in snapshot.prices or not pd.to_numeric(snapshot.prices[symbol], errors='coerce').gt(0).any():
+        if not isinstance(raw, str) or symbol not in snapshot.prices or snapshot.prices.empty:
             continue
         try:
+            last = float(snapshot.prices[symbol].iloc[-1])
             mark = datetime.fromisoformat(raw.replace('Z', '+00:00'))
-            if mark.tzinfo and mark <= now:
-                marks[symbol] = mark
-        except ValueError:
+            if not math.isfinite(last) or last <= 0 or not mark.tzinfo or mark > now:
+                continue
+            if isinstance(snapshot.prices.index, pd.DatetimeIndex):
+                day = snapshot.prices.index[-1]
+                if day.date() != mark.date():
+                    continue
+            marks[symbol] = mark
+        except (TypeError, ValueError):
             continue
     latest = max(marks.values(), default=None)
-    stale = [s for s in symbols if s not in marks or marks[s] < latest]
+    # A uniformly old snapshot is still stale, even if all holdings share the same mark.
+    stale = [s for s in symbols if s not in marks or marks[s] < latest
+             or now - marks[s] > timedelta(days=STALE_AFTER_DAYS)]
     as_of = stamp(latest) if latest else None
     result = []
     with transaction() as conn:
@@ -97,11 +111,30 @@ def evaluate_limits(portfolio_id, *, now, prices=None):
             action = 'none'
             active = episode is not None and episode['recovered_at'] is None
             stale_for_limit = list(stale)
-            if active and episode['priced_as_of']:
-                previous = datetime.fromisoformat(episode['priced_as_of'])
+            if active:
+                previous = datetime.fromisoformat(episode['priced_as_of'] or episode['opened_at'])
                 stale_for_limit = [s for s in symbols if s in stale or s not in marks or marks[s] <= previous]
             names = {'max_single_weight': '最大单股权重', 'sector_weight': '行业权重', 'unclassified_share': '未分类占比'}
-            evidence = {'limit_id': limit['id'], 'portfolio_id': portfolio_id, 'metric': limit['metric'], 'scope': limit['scope'], 'threshold': limit['threshold'], 'positions': positions, 'value': value, 'priced_as_of': as_of, 'title': '风险上限提醒', 'summary': f"{names[limit['metric']]}：{value}", 'actions': ['snooze']}
+            def affected(position):
+                symbol = position['symbol']
+                if weights[symbol] <= 0:
+                    return False
+                if limit['metric'] == 'max_single_weight':
+                    return weights[symbol] == Decimal(value)
+                if limit['metric'] == 'unclassified_share':
+                    return not sectors.get(symbol)
+                return sectors.get(symbol) == limit['scope']
+
+            excess = max(Decimal(0), (Decimal(value) - Decimal(limit['threshold'])) * 100)
+            points = format(excess.normalize(), 'f')
+            evidence = {
+                'limit_id': limit['id'], 'portfolio_id': portfolio_id, 'metric': limit['metric'],
+                'scope': limit['scope'], 'threshold': limit['threshold'], 'limit_version':limit['version'],
+                'positions': [position for position in positions if affected(position)],
+                'value': value, 'priced_as_of': as_of, 'stale_prices': stale_for_limit,
+                'excess_pp': points, 'title': '风险上限提醒', 'actions': ['snooze'],
+                'summary': f"{names[limit['metric']]} {Decimal(value):.2%}，超出 {points} 个百分点",
+            }
             if breached and not active:
                 item_id, episode_id = uid(), uid()
                 conn.execute('''INSERT INTO research_inbox (id,workspace_id,watch_item_id,rule_version_id,target_period,revision,kind,status,occurred_at,visible_at,payload) VALUES (?,?,NULL,?,?,?,'risk_limit','open',?,?,?)''', (item_id, ws, limit['id'], '', episode_id, stamp(now), stamp(now), encode(evidence)))
@@ -112,7 +145,9 @@ def evaluate_limits(portfolio_id, *, now, prices=None):
                 conn.execute('UPDATE research_risk_episodes SET last_value=?,priced_as_of=?,evidence=? WHERE id=?', (value, current_mark, encode(evidence), episode['id']))
                 conn.execute('UPDATE research_inbox SET payload=? WHERE id=?', (encode(evidence), episode['reminder_item_id']))
                 action = 'updated'
-            elif active and not stale_for_limit and as_of:
+            elif active and not stale_for_limit and as_of and not snapshot.reason and (
+                limit['metric'] != 'sector_weight' or all(sectors.values())
+            ):
                 conn.execute('UPDATE research_risk_episodes SET recovered_at=?,last_value=?,priced_as_of=? WHERE id=?', (stamp(now), value, as_of, episode['id']))
                 conn.execute("UPDATE research_inbox SET status='done' WHERE id=?", (episode['reminder_item_id'],))
                 action = 'recovered'

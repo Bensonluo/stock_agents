@@ -90,6 +90,10 @@ class PaperMandate:
         """Rebuild a mandate from stored JSON; unknown keys from newer rows are ignored."""
         known = {f.name for f in fields(cls)}
         data: dict[str, Any] = {k: v for k, v in raw.items() if k in known}
+        # Preset backtests serialize the unused symbol list as null. Apply the
+        # tuple default both on first binding and on reload of older mandates.
+        if data.get("symbols") is None:
+            data.pop("symbols", None)
         for name in ("symbols", "strategies"):
             if isinstance(data.get(name), list):
                 data[name] = tuple(str(item) for item in data[name])

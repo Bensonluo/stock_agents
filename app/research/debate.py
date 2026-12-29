@@ -70,11 +70,17 @@ def bull_bear_debate(symbol: str, packet: dict[str, Any]) -> dict[str, Any]:
 
 
 def _invalidation(bear: list[dict[str, Any]]) -> str | None:
-    """The fact that would kill the bull thesis: first critical bear point."""
-    for point in bear:
-        if point.get("severity") == "critical":
-            return point["claim"]
-    return bear[0]["claim"] if bear else None
+    """A past observation is evidence, never a future criterion by itself."""
+    if not bear:
+        return None
+    point = next((item for item in bear if item.get("severity") == "critical"), bear[0])
+    return {
+        TECHNICAL_REF: "下一次收盘后，复查日线趋势是否继续下行。",
+        QUALITY_REF: "下一期财报披露后，复查原有财务风险是否仍然存在。",
+        VALUATION_REF: "下一次更新盈利假设后，复查估值区间是否仍低于当时市价。",
+        SENTIMENT_REF: "下次更新新闻样本后，复查负面情绪是否持续。",
+        RISK_REF: "下一次风险评估时，复查相同压力情景下的回撤是否扩大。",
+    }.get(point.get("evidence_ref"))
 
 
 # Mirror texts for the one-sided fallback: the logical negation of the top

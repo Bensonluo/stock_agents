@@ -1239,7 +1239,7 @@ class ReportService:
                 continue
 
             price_str = (
-                f"{_price_prefix(symbol)}{price:.2f}" if isinstance(price, int | float) else "N/A"
+                f"{_price_prefix(symbol, m.get('currency'))}{price:.2f}" if isinstance(price, int | float) else "N/A"
             )
             # A Chinese sentence joins its clauses with its own comma and reads a unit as a percent.
             sep, percent = ("，", "{:.0%}") if lang == "zh" else (", ", "{:.0%}")
@@ -1315,21 +1315,12 @@ _RECOMMEND_LABELS = {
 }
 
 
-def _price_prefix(symbol: str) -> str:
-    """Currency prefix for a symbol's quote.
+def _price_prefix(symbol: str, explicit: str | None = None) -> str:
+    """Use the stored quote unit; never silently attach USD to an unknown market."""
+    from app.services.research.report_evidence import _market
 
-    Mirrors the market mapping the liquidity block already uses
-    (app/tools/risk/assessment.py) and the frontend's currencyForSymbol:
-    6-digit → CNY (¥), ``.HK`` → HKD (HK$), else USD ($). An A-share priced
-    ``$1472.36`` on the report's first screen was a currency mislabel, not
-    a conversion — quotes stay in their native currency.
-    """
-    s = str(symbol).upper()
-    if ".HK" in s:
-        return "HK$"
-    if s.isdigit() and len(s) == 6:
-        return "¥"
-    return "$"
+    _, currency, _ = _market(str(symbol).upper(), {"currency": explicit})
+    return {"HKD": "HK$", "CNY": "¥", "USD": "$"}.get(currency, f"{currency} " if currency else "")
 
 
 def _risk_to_score(risk_level: str) -> int:

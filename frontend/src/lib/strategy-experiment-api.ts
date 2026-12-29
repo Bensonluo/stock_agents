@@ -1,3 +1,4 @@
+import { requestKey } from '@/lib/request-key'
 import { apiErrorMessage, fetchOrUnreachable } from './api-error'
 
 const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -25,7 +26,7 @@ function post<T>(path: string, body: unknown) {
 }
 export const experimentApi = {
   plan: (idea: string, experiment_id: string, structured: unknown) => post<ExperimentPlan>('/strategy-experiment/plan', { idea, experiment_id, structured }),
-  start: (experiment_id: string, plan: ExperimentPlan) => post<ExperimentRun>('', { kind: 'strategy_experiment', subject: { experiment_id, plan, confirmed: true, qualitative_confirmed: true }, expected_version: 0, idempotency_key: crypto.randomUUID() }),
+  start: (experiment_id: string, plan: ExperimentPlan) => post<ExperimentRun>('', { kind: 'strategy_experiment', subject: { experiment_id, plan, confirmed: true, qualitative_confirmed: true }, expected_version: 0, idempotency_key: requestKey() }),
   get: (id: string) => request<ExperimentRun>(`/${encodeURIComponent(id)}`),
-  cancel: (run: ExperimentRun) => post<ExperimentRun>(`/${encodeURIComponent(run.id)}/cancel`, { expected_version: run.version, idempotency_key: crypto.randomUUID() }),
+  cancel: (run: ExperimentRun) => post<ExperimentRun>(`/${encodeURIComponent(run.id)}/cancel`, { expected_version: run.version, idempotency_key: requestKey() }),
 }

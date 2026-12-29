@@ -4,6 +4,7 @@ import base64
 import json
 import zipfile
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -104,6 +105,12 @@ def create_preview(conn, ws, body, now: datetime):
     params = version["params"]
     template = body["account_template"]
     blocking = []
+    if bool(params.get("symbols")) == bool(params.get("universe")):
+        blocking.append({"code": "unsupported_parameter", "detail": "账户委托必须明确选择股票池或自选代码之一。"})
+    if params.get("factor_rule"):
+        blocking.append({"code": "unsupported_parameter", "detail": "模拟账户不能按单因子规则执行，不能替换为默认组合。"})
+    if params.get("include_fundamentals") is not None:
+        blocking.append({"code": "unsupported_parameter", "detail": "账户不支持强制指定财务数据加载方式。"})
     if params.get("sectors"):
         blocking.append({"code": "unsupported_parameter", "detail": "账户委托不能保存自定义行业映射。"})
     if experiment.get("market") != template["market"]:
@@ -120,22 +127,40 @@ def create_preview(conn, ws, body, now: datetime):
     panel = None
     if not isinstance(archived, dict) or archived.get("status") != "ready":
         blocking.append({"code": "data_version_unavailable", "detail": "仅能查看结果；勾选“保存本次输入”重跑后再用于模拟跟踪"})
-    else:
+    elif not blocking:
         try:
             panel, _manifest = read_panel_archive(base64.b64decode(archived["base64"], validate=True))
             if not fingerprint or panel_fingerprint(panel) != fingerprint:
                 raise ValueError("input fingerprint mismatch")
+            if panel.market != template["market"]:
+                raise ValueError("存档与账户市场不一致")
             original = _run(panel, params)
             recorded_metrics = experiment.get("results_summary") or {}
-            for key in ("total_return", "max_drawdown", "sharpe_ratio"):
+            for key in ("total_return", "max_drawdown", "sharpe"):
                 recorded = recorded_metrics.get(key)
                 actual = (original.get("metrics") or {}).get(key)
-                if recorded is not None and (actual is None or abs(float(recorded) - float(actual)) > 1e-6):
-                    raise ValueError(f"recorded metric differs: {key}")
+                try:
+                    before_metric, after_metric = Decimal(str(recorded)), Decimal(str(actual))
+                    if not (before_metric.is_finite() and after_metric.is_finite()):
+                        raise InvalidOperation
+                except InvalidOperation as exc:
+                    raise ValueError(f"关键指标缺失，无法核对 {key}") from exc
+                if abs(before_metric - after_metric) > Decimal("0.000001"):
+                    raise ValueError(f"复算指标偏移 {key}，归档 {recorded}，复算 {actual}")
             effective = {**params, **{key: value for key, (_, value, _) in RULES.items()}, "initial_cash": template["initial_cash"]}
             adapted = _run(panel, effective)
-            first = store_experiment(conn, ws, "fixed_combination", params, original, now, commit=False)
-            second = store_experiment(conn, ws, "fixed_combination", effective, adapted, now, commit=False)
+            lineage = {
+                "input_snapshot": {
+                    "panel_fingerprint": fingerprint,
+                    "panel_fingerprint_version": experiment["inputs"].get("version"),
+                    "market": panel.market, "symbols": list(panel.symbols),
+                },
+                "data_meta": (experiment.get("limitations") or {}).get("data_meta") or {},
+            }
+            first = store_experiment(conn, ws, "fixed_combination", params,
+                                     {**original, **lineage}, now, commit=False)
+            second = store_experiment(conn, ws, "fixed_combination", effective,
+                                      {**adapted, **lineage}, now, commit=False)
             before = _readings(original, params.get("initial_cash", 1000000))
             after = _readings(adapted, template["initial_cash"])
             same = {"experiment_id": first["id"], "status": "completed", "metrics": before}
@@ -152,6 +177,7 @@ def create_preview(conn, ws, body, now: datetime):
               "observed_current_version": plan["current_version"],
               "account_template": template, "differences": differences,
               "recompute": {"same_input": same, "account_conditions": account, "blocking": blocking},
+              "source_experiment_id": experiment["id"],
               "input_fingerprint": fingerprint, "first_effective_trading_day": day,
               "first_effective_day_basis": day_basis,
               "execution_rule_status": "verified_by_parity_suite" if verified else "unverified",

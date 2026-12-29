@@ -8,11 +8,23 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import agent, analysis, backtest, health, monitoring, quant, quant_automation
+from app.api.routes import (
+    agent,
+    analysis,
+    backtest,
+    digest,
+    health,
+    monitoring,
+    quant,
+    quant_automation,
+    report_comparison,
+    report_questions,
+)
 from app.api.routes import history as history_router
 from app.api.routes import monitor as monitor_router
 from app.api.routes import websocket as ws_router
 from app.config import settings
+from app.services.research.report_access import ReportAccessMiddleware
 from app.utils.logging import get_logger, setup_logging
 
 # Setup logging
@@ -146,6 +158,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(ReportAccessMiddleware)
+
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
@@ -187,6 +201,9 @@ app.include_router(monitoring.router, prefix="/api/monitoring", tags=["Monitorin
 app.include_router(quant.router, prefix="/api/quant", tags=["Quant"])
 app.include_router(quant_automation.router, prefix="/api/quant", tags=["Quant"])
 app.include_router(ws_router.router, prefix="/api", tags=["WebSocket"])
+app.include_router(digest.router, prefix="/api/research", tags=["Research"])
+app.include_router(report_comparison.router, prefix="/api/research", tags=["Research"])
+app.include_router(report_questions.router, prefix="/api/research", tags=["Research"])
 # Domain routers of the personal research records register here, one include_router line each.
 app.include_router(__import__("app.api.routes.quant_trace", fromlist=["router"]).router, prefix="/api/quant", tags=["Quant Trace"])
 app.include_router(__import__("app.api.routes.research_risk", fromlist=["router"]).router, prefix="/api/research", tags=["Research Risk"])

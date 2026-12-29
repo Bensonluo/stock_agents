@@ -8,6 +8,17 @@ from tests.unit.quant.test_paper_backtest_parity import PANEL, SCHEDULE
 from tests.unit.quant.trade_rules_support import LOT, run_schedule
 
 
+def assert_order_and_book_parity(engine, bar, ledger, prices, result, trades):
+    expected = sorted((t["symbol"], t["action"], int(t["shares"])) for t in trades)
+    assert sorted((o.symbol, o.side, o.shares) for o in result.planned_orders) == expected
+    account = ledger.get_account("a")
+    assert abs(account.cash - float(engine.cash_series.iloc[bar])) <= 0.01
+    for symbol, weight in engine.weights_history.iloc[bar].items():
+        expected_shares = round(weight * float(engine.equity_curve.iloc[bar]) / prices[symbol])
+        actual = account.positions.get(symbol)
+        assert (actual.shares if actual else 0) == expected_shares
+
+
 def test_three_rebalances_match_orders_amounts_and_daily_equity(tmp_path):
     cash = 100000.0
     config = RebalanceConfig(lot_size=LOT, min_trade_notional=500, turnover_deadband=0.005,
@@ -30,4 +41,5 @@ def test_three_rebalances_match_orders_amounts_and_daily_equity(tmp_path):
         paper = sorted((f.symbol, f.side, f.shares, round(f.gross_value, 2)) for f in result.fills)
         backtest = sorted((t["symbol"], t["action"], int(t["shares"]), round(t["shares"] * t["price"], 2)) for t in trades[bar])
         assert paper == backtest
+        assert_order_and_book_parity(engine, bar + 1, ledger, prices, result, trades[bar])
         assert abs(result.nav_snapshot.equity - float(engine.equity_curve.iloc[bar + 1])) <= 0.01

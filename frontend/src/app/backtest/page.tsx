@@ -22,6 +22,7 @@ export default function BacktestPage() {
 
 function BacktestWorkbench() {
   const params = useSearchParams()
+  const defaultSymbol = symbolFromSearch(params) ?? undefined
   return (
     <div className="container max-w-4xl space-y-6 px-4 py-6">
       <DocumentTitle title="个股回测" /><PageHeader
@@ -31,7 +32,7 @@ function BacktestWorkbench() {
         icon={FlaskConical}
       />
 
-      <Tabs defaultValue="single" className="w-full">
+      <Tabs key={defaultSymbol} defaultValue="single" className="w-full">
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="single" className="flex items-center gap-1.5">
             <Play className="h-4 w-4" />
@@ -47,13 +48,13 @@ function BacktestWorkbench() {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="single" className="mt-4">
-          <BacktestForm defaultSymbol={symbolFromSearch(params) ?? undefined} />
+          <BacktestForm defaultSymbol={defaultSymbol} />
         </TabsContent>
         <TabsContent value="walkforward" className="mt-4">
-          <WalkForwardForm />
+          <WalkForwardForm defaultSymbol={defaultSymbol} />
         </TabsContent>
         <TabsContent value="calibrate" className="mt-4">
-          <CalibrationForm />
+          <CalibrationForm defaultSymbol={defaultSymbol} />
         </TabsContent>
       </Tabs>
     </div>

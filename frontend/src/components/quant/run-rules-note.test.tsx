@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   QUANT_API,
@@ -8,6 +8,7 @@ import {
   type WalkForwardResponse,
   type WalkForwardRules,
 } from '@/lib/quant-api'
+import QuantWorkbenchPage from '@/app/quant/page'
 import { enterOutsideBounds } from '@/test/form'
 import { MultiStrategyPanel } from './MultiStrategyPanel'
 import { RunRulesNote } from './RunRulesNote'
@@ -398,5 +399,83 @@ describe('panel wiring', () => {
     expect(await screen.findByRole('note', { name: '下单规则' })).toHaveTextContent(
       '下单规则 · 未启用任何一项'
     )
+  })
+})
+
+describe('quant workbench drafts and submitted conditions', () => {
+  const change = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } })
+  const tab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
+  async function mount() {
+    vi.spyOn(QUANT_API, 'getCatalog').mockResolvedValue({
+      ...CATALOG,
+      universes: {
+        us: { ...CATALOG.universes.cn_csi300_index, id: 'us', market: 'us', name: 'US' },
+        cn: { ...CATALOG.universes.cn_csi300_index, id: 'cn', market: 'cn', name: 'A 股行业龙头' },
+      },
+    })
+    render(<QuantWorkbenchPage />)
+    await screen.findByRole('tab', { name: '组合回测' })
+    change('ms-universe', 'cn')
+    change('ms-freq', 'weekly')
+    change('ms-impact', '0')
+    change('ms-deadband', '0')
+  }
+
+  it.each(['', '600519、000001'])('carries preset or custom inputs, preserving zero and false (%s)', async (symbols) => {
+    const historical = vi.spyOn(QUANT_API, 'runBacktest').mockResolvedValue(BACKTEST_RESPONSE)
+    const rolling = vi.spyOn(QUANT_API, 'runWalkForward').mockResolvedValue(WALK_FORWARD_RESPONSE)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    await mount()
+    change('ms-symbols', symbols)
+    fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    await screen.findByRole('button', { name: '沿用条件做前推' })
+    tab('滚动前推检验')
+    expect(rolling).not.toHaveBeenCalled()
+    expect(document.getElementById('wf-freq')).toHaveValue('weekly')
+    expect(document.querySelector('label[for="wf-initial-cash"]')).toHaveTextContent('人民币')
+    fireEvent.click(screen.getByRole('button', { name: '开始滚动前推检验' }))
+    await waitFor(() => expect(rolling).toHaveBeenCalledOnce())
+    for (const request of [historical.mock.calls[0][0], rolling.mock.calls[0][0]]) {
+      expect(request).toMatchObject({
+        rebalance_freq: 'weekly', impact_coeff: 0, turnover_deadband: 0, initial_cash: 1000000,
+        fit_target_to_capital: false, ...(symbols ? { symbols: ['600519', '000001'] } : { universe: 'cn' }),
+      })
+      expect(request).not.toHaveProperty(symbols ? 'universe' : 'symbols')
+    }
+    change('wf-freq', 'daily')
+    tab('组合回测')
+    change('ms-freq', 'monthly')
+    expect((await screen.findAllByText(/以下是上次结果/)).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: '沿用条件做前推' }))
+    expect(document.getElementById('wf-freq')).toHaveValue('daily')
+    fireEvent.click(screen.getByRole('button', { name: '沿用条件做前推' }))
+    expect(document.getElementById('wf-freq')).toHaveValue('weekly')
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(rolling).toHaveBeenCalledOnce()
+  })
+
+  it('isolates pending runs by tab, accepts the latest response, retries after failure', async () => {
+    let complete!: (value: QuantBacktestResponse) => void
+    const run = vi.spyOn(QUANT_API, 'runBacktest')
+      .mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+      .mockResolvedValueOnce(BACKTEST_RESPONSE)
+      .mockRejectedValueOnce(new Error('服务暂不可用'))
+      .mockResolvedValueOnce(BACKTEST_RESPONSE)
+    await mount()
+    const submit = () => fireEvent.click(screen.getByRole('button', { name: '开始组合回测' }))
+    submit()
+    tab('滚动前推检验')
+    expect(screen.getByRole('button', { name: '开始滚动前推检验' })).toBeEnabled()
+    tab('组合回测')
+    change('ms-freq', 'daily')
+    submit()
+    await screen.findByRole('button', { name: '沿用条件做前推' })
+    await act(async () => complete({ ...BACKTEST_RESPONSE, manifest: { config: { ...PAPER, initial_cash: 1000000, lot_size: 100 } } }))
+    expect(screen.queryByText(/以下是上次结果/)).toBeNull()
+    submit()
+    await screen.findByText('服务暂不可用')
+    submit()
+    await waitFor(() => expect(screen.queryByText('服务暂不可用')).toBeNull())
+    expect(run).toHaveBeenCalledTimes(4)
   })
 })

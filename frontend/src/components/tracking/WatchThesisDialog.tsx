@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { decimalValid, isoDate, marketFor, newKey, request, research, type Prefill, type RuleInput } from '@/lib/research-api'
+import { decimalValid, marginRatio, isoDate, marketFor, newKey, request, research, type Prefill, type RuleInput } from '@/lib/research-api'
 import { researchZh } from '@/lib/research-zh'
 import { keepFocusInside } from '@/lib/dialog-focus'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
   const [counter, setCounter] = useState<string[]>([])
   const [choice, setChoice] = useState('none')
   const [threshold, setThreshold] = useState('')
+  const [period, setPeriod] = useState('')
   const [note, setNote] = useState('')
   const [due, setDue] = useState('')
   const [direction, setDirection] = useState('')
@@ -26,6 +27,7 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
   const [key] = useState(newKey)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [watchId, setWatchId] = useState('')
   const [busy, setBusy] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   // The dialog takes focus when it opens and hands it back to the control that opened it (WAI-ARIA dialog pattern).
@@ -45,7 +47,12 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
   const submit = async () => {
     let rule: RuleInput | null = null
     if (choice === 'manual') rule = { kind: 'manual', due_at: isoDate(due), note }
-    else if (selected?.kind === 'metric') {
+    else if (choice === 'margin-percent') {
+      const ratio = marginRatio(threshold)
+      if (!ratio) return setError('请填写 0 到 100 之间的百分数')
+      if (!/^\d{4}Q[1-4]$/.test(period)) return setError('请填写目标报告期，例如 2026Q3')
+      rule = {kind: 'metric', metric: 'gross_margin_sq', operator: '>=', threshold: ratio, target_period: period, deadline_at: null}
+    } else if (selected?.kind === 'metric') {
       if (!decimalValid(threshold)) { setError('基准值须为有效十进制数。'); return }
       if (!selected.metric || !selected.operator) { setError('条件缺少指标或比较方式，请选择其他条件。'); return }
       rule = { kind: 'metric', metric: selected.metric, operator: selected.operator, threshold: threshold.trim(), target_period: selected.target_period, deadline_at: null }
@@ -53,7 +60,8 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
     if (direction && (!Number.isInteger(Number(horizon)) || Number(horizon) < 1 || Number(horizon) > 2520)) { setError('观察期需为 1 到 2520 根交易日。'); return }
     setBusy(true); setError('')
     try {
-      await request('/research/watch-items', { market: marketFor(symbol), symbol, source_thread_id: threadId, statement: statement.trim() || null, counter_evidence: counter, rule, direction: direction || null, horizon_bars: direction ? Number(horizon) : null, benchmark: direction ? benchmark.trim() || null : null, idempotency_key: key })
+      const result = await request<{watch_item?: {id: string}}>('/research/watch-items', { market: marketFor(symbol), symbol, source_thread_id: threadId, statement: statement.trim() || null, counter_evidence: counter, rule, direction: direction || null, horizon_bars: direction ? Number(horizon) : null, benchmark: direction ? benchmark.trim() || null : null, idempotency_key: key })
+      setWatchId(result?.watch_item?.id || '')
       setSaved(true)
     } catch (e) { setError(e instanceof Error ? e.message : '保存失败') } finally { setBusy(false) }
   }
@@ -65,7 +73,7 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
           <h2 className="text-lg font-semibold tracking-tight">关注这条判断 · {symbol}</h2>
         </div>
       </div>
-      {saved ? <Notice tone="success" role="status">已保存。<a href="/stock/watchlist" className="font-medium underline">查看我的跟踪</a></Notice> : <>
+      {saved ? <Notice tone="success" role="status">已保存。<a href={watchId ? '/stock/watchlist/' + encodeURIComponent(watchId) : '/stock/watchlist'} className="font-medium underline">{watchId && statement.trim() ? '查看这条判断并查找反例' : '查看我的跟踪'}</a></Notice> : <>
         <div className="space-y-1.5">
           <Label htmlFor="thesis-statement">候选理由</Label>
           <Textarea id="thesis-statement" rows={3} value={statement} onChange={e => setStatement(e.target.value)} />
@@ -96,10 +104,17 @@ export function WatchThesisDialog({ symbol, threadId, onClose }: { symbol: strin
         </div>}
         <div className="space-y-1.5">
           <Label htmlFor="thesis-choice">观察条件</Label>
-          <NativeSelect id="thesis-choice" value={choice} onChange={e => { const value = e.target.value; setChoice(value); setThreshold(prefill?.conditions.find(c => c.key === value)?.threshold ?? '') }}>
-            <option value="none">只关注，不设条件</option>{prefill?.conditions.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}<option value="manual">自己写一条（到期人工检查）</option>
+          <NativeSelect id="thesis-choice" value={choice} onChange={e => { const value = e.target.value; setChoice(value); setThreshold(value === 'margin-percent' ? '30' : prefill?.conditions.find(c => c.key === value)?.threshold ?? '') }}>
+            <option value="none">只关注，不设条件</option>
+            {marketFor(symbol) === 'CN' && <option value="margin-percent">单季毛利率不低于目标值（%）</option>}{prefill?.conditions.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}<option value="manual">自己写一条（到期人工检查）</option>
           </NativeSelect>
         </div>
+        {choice === 'margin-percent' && <div className="space-y-2 rounded-lg border bg-slate-50 p-3 text-sm">
+          <p>按合并报表的单季营业收入和营业成本计算。</p>
+          <p>{prefill?.margin_source === 'available' ? '季度数据源已配置，检查时核对可用性。' : '季度数据源暂不可用或未核实，可先保存待查，或改用人工复查。'}</p>
+          <label className="block">目标毛利率（%）<Input inputMode="decimal" value={threshold} onChange={e => setThreshold(e.target.value)} /></label>
+          <label className="block">目标报告期<Input placeholder="2026Q3" value={period} onChange={e => setPeriod(e.target.value.toUpperCase())} /></label>
+        </div>}
         {selected && <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-sm text-slate-700">
           <p>报告期：{selected.target_period ?? '下次披露'}</p>
           <p>单位：{selected.unit ?? '未提供'}</p>

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from app.quant.binding.preview import RULES, create_preview
+from app.quant.binding.preview import RULES, create_preview, effective_day
 from app.quant.execution.ledger_migrations import migrate_paper_bindings
 from app.quant.execution.mandate import PaperMandate
 from app.quant.plans.experiments import get_experiment
@@ -30,11 +30,27 @@ def bind(conn, ledger, ws, body, now: datetime):
         if not row:
             raise HTTPException(404, detail={"code": "not_found"})
         preview = json.loads(row[0])
+        prior = book.execute(
+            "SELECT request_json,payload_json FROM quant_paper_bindings "
+            "WHERE workspace_id=? AND json_extract(request_json, '$.preview_id')=? LIMIT 1",
+            (ws, body["preview_id"]),
+        ).fetchone()
+        if prior:
+            if json.loads(prior[0])["confirmed"] != body["confirmed"]:
+                raise HTTPException(409, detail={"code": "preview_already_bound"})
+            return json.loads(prior[1])
         plan = get_plan(conn, ws, preview["plan"]["id"])
+        # A preview can span local midnight without reaching its 30 minute TTL.
+        # The cycle cannot trade an opening on the confirmation date itself.
+        market = preview["account_template"]["market"]
+        day_changed = (
+            market in ("cn", "us")
+            and effective_day(market, None, now)[0] != preview["first_effective_trading_day"]
+        )
         if (datetime.fromisoformat(preview["expires_at"]) <= now or not plan
-                or plan["current_version"] != preview["observed_current_version"]):
+                or plan["current_version"] != preview["observed_current_version"] or day_changed):
             latest = None
-            if plan:
+            if plan and plan["versions"][-1]["experiment_id"]:
                 latest = create_preview(conn, ws, {
                     "plan_id": plan["id"], "plan_version": plan["current_version"],
                     "account_template": preview["account_template"],
@@ -54,8 +70,10 @@ def bind(conn, ledger, ws, body, now: datetime):
         version = next((v for v in plan["versions"] if v["version"] == preview["plan"]["version"]), None)
         source = get_experiment(conn, ws, version["experiment_id"]) if version and version["experiment_id"] else None
         recompute_id = preview["recompute"]["account_conditions"]["experiment_id"]
+        recompute = get_experiment(conn, ws, recompute_id) if recompute_id else None
         if (not source or version["params"] != preview["plan"]["params"] or
-                not recompute_id or not get_experiment(conn, ws, recompute_id) or
+                source["id"] != preview.get("source_experiment_id") or not recompute or
+                (recompute.get("inputs") or {}).get("panel_fingerprint") != preview["input_fingerprint"] or
                 (source.get("inputs") or {}).get("panel_fingerprint") != preview["input_fingerprint"]):
             raise HTTPException(409, detail={"code": "preview_stale", "latest": preview})
         from app.quant.backtest.walkforward_repro import read_panel_archive
@@ -80,6 +98,8 @@ def bind(conn, ledger, ws, body, now: datetime):
         from app.api.routes.quant import QuantBacktestRequest
 
         params = QuantBacktestRequest.model_validate(preview["plan"]["params"]).model_dump()
+        if params.get("factor_rule") or params.get("sectors"):
+            raise HTTPException(409, detail={"code": "unsupported_parameter"})
         fields = set(PaperMandate.__dataclass_fields__)
         mandate = PaperMandate.from_dict({**{k: v for k, v in params.items() if k in fields},
                                           **{k: value for k, (_, value, _) in RULES.items()}})
@@ -92,6 +112,10 @@ def bind(conn, ledger, ws, body, now: datetime):
         binding = {"id": binding_id, "account_id": account_id, "plan_id": plan["id"], "plan_version": preview["plan"]["version"], "preview_id": preview["preview_id"], "status": "active", "version": 1, "created_at": stamp}
         binding["exception_policy"] = confirmation.get("first_effective_day_unknown")
         binding["request_id"] = body["idempotency_key"]
+        binding["plan_name"] = plan["name"]
+        binding["first_effective_trading_day"] = preview["first_effective_trading_day"]
+        binding["differences"] = preview["differences"]
+        binding["recompute_experiment_id"] = confirmation["recompute_experiment_id"]
         result = {"binding": binding, "account": {"account_id": account_id, **template}}
         book.execute("INSERT INTO quant_paper_bindings VALUES (?,?,?,?,?,?,1)", (binding_id, ws, account_id, body["idempotency_key"], encode(body), encode(result)))
         return result

@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { sleeveNamer } from '@/lib/sleeve-names'
 import { LIST_SEPARATORS } from '@/lib/parse'
 import { pairsReading } from '@/lib/compact-reading'
+import { ArchivePicker } from './ArchivePicker'
 import { useWorkspace } from '@/components/tracking/Workspace'
 
 const RUN_STATUS_ZH: Record<string, string> = {
@@ -60,6 +61,8 @@ export function StrategyExperiment() {
     const values = buffers.split(LIST_SEPARATORS).map((s) => s.trim())
     if (values.length > 8) { setError(`请求了 ${values.length} 组，最多 8 组。`); return }
     if (values.some((value) => value === '' || !Number.isFinite(Number(value)))) { setError('请输入有效参数。'); return }
+    if (![1, 2].includes(Number(parallel))) { setError('并行预算须为 1 或 2。'); return }
+    if (run && !['queued', 'running'].includes(run.status)) setRun(null)
     try { setPlan(await experimentApi.plan(idea, archive, { strategy, param_sets: values.map((value) => ({ selection_buffer: Number(value) })), rebalance_freq: frequency, impact_coeff: Number(impact), parallel: Number(parallel), seconds: Number(seconds) })) } catch (err) { setError((err as Error).message) }
   }
   async function start() {
@@ -82,13 +85,14 @@ export function StrategyExperiment() {
       </CardHeader>
       <CardContent className="space-y-4 p-5 pt-0">
         <div className="space-y-1.5">
+          <ArchivePicker value={archive} choose={(id) => { setArchive(id); setPlan(null); setConfirmed(false) }} />
           <Label htmlFor="exp-idea">想法</Label>
           <Textarea id="exp-idea" rows={3} value={idea} onChange={(e) => setIdea(e.target.value)} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
             <Label htmlFor="exp-archive">已有实验编号</Label>
-            <Input id="exp-archive" className="h-9" aria-describedby="exp-archive-hint" value={archive} onChange={(e) => setArchive(e.target.value)} />
+            <Input id="exp-archive" className="h-9" aria-describedby="exp-archive-hint" value={archive} onChange={(e) => { setArchive(e.target.value); setPlan(null); setConfirmed(false) }} />
             <p id="exp-archive-hint" className="text-xs text-muted-foreground">研究方案回测后生成，在方案详情里查看。</p>
           </div>
           <div className="space-y-1.5">
@@ -149,6 +153,7 @@ export function StrategyExperiment() {
           <p className="break-words">可见数据：{pairsReading(plan.visible_data)}</p>
           <p className="break-words">成本假设：{pairsReading(plan.cost_assumptions)}</p>
           <p>指标：{plan.metrics.join('、')}</p>
+          <p>训练段和保留段分别从 1,000,000 现金起步，保留段没有前期持仓或预热。选优结果仅供隔离实验使用。</p>
           <p className="break-words">保留测试段：{pairsReading(plan.held_out_segment)}。</p>
           <p className="break-words">参数组：{pairsReading(plan.param_sets)}</p>
           <p className="font-medium text-slate-800">预算：{plan.budget.param_sets} 组，并行 {plan.budget.parallel}，{plan.budget.seconds} 秒；当前按顺序执行。</p>

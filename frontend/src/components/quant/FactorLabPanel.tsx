@@ -1,5 +1,8 @@
 'use client'
 
+import { SavePlan } from '@/components/plans/SavePlan'
+import { useResearchRun } from './ResearchDraft'
+
 import { useState } from 'react'
 import { Loader2, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -48,9 +51,16 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
   const chosenFactors = catalog.factors.filter((f) => selectedFactors.includes(f.name))
   const [nQuantiles, setNQuantiles] = useState('4')
   const [neutralizeSectors, setNeutralizeSectors] = useState(true)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<FactorEvalResponse | null>(null)
+  const { run, loading, error, setError, result, notice, resultKey } = useResearchRun<FactorEvalResponse>(
+    'factors',
+    { universe, customSymbols, period },
+    (from) => {
+      setUniverse(from.universe)
+      setCustomSymbols(from.customSymbols)
+      setPeriod(from.period)
+    },
+    [selectedFactors, nQuantiles, neutralizeSectors],
+  )
 
   const toggleFactor = (name: string) => {
     setSelectedFactors((prev) =>
@@ -75,23 +85,14 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
       return
     }
 
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await QUANT_API.evaluateFactors({
-        ...(parsedSymbols.length ? { symbols: parsedSymbols } : { universe }),
-        period,
-        factors: selectedFactors,
-        horizons: [5, 10, 20],
-        n_quantiles: q,
-        neutralize_sectors: neutralizeSectors,
-      })
-      setResult(res)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '因子检验失败')
-    } finally {
-      setLoading(false)
-    }
+    await run(() => QUANT_API.evaluateFactors({
+      ...(parsedSymbols.length ? { symbols: parsedSymbols } : { universe }),
+      period,
+      factors: selectedFactors,
+      horizons: [5, 10, 20],
+      n_quantiles: q,
+      neutralize_sectors: neutralizeSectors,
+    }), '因子检验失败')
   }
 
   return (
@@ -249,8 +250,15 @@ export function FactorLabPanel({ catalog }: { catalog: QuantCatalog }) {
         每个因子的 Rank IC、分位组收益与按月按年的 IC，因子之间的相关，以及把所有检验放在一起看的多重检验读数。
       </RunPreview>
 
+      {notice && <p role="status" className="text-sm text-amber-700">{notice}</p>}
       {result && (
-        <Card>
+        <Card key={resultKey}>
+          {Object.keys(result.tearsheets ?? {}).map((factor) => {
+            const experiment = result.experiment_id
+            return experiment && <div key={factor} className="flex flex-wrap items-center gap-2 px-5 pt-3 text-sm">
+              {nameOf(factor)} <SavePlan experimentId={experiment} candidate={factor} factor />
+            </div>
+          })}
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-base">因子报告(按下一根开盘价成交)</CardTitle>

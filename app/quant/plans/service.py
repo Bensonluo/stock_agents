@@ -91,6 +91,8 @@ def create_plan(conn: sqlite3.Connection, workspace: str, name: str, source_id: 
             from app.quant.service import WALKFORWARD_COMPOSITES
 
             base, _, buffer = candidate.partition("@buffer=")
+            if params.get("fit_target_to_capital") and params.get("fit_max_weight") is not None:
+                params["max_single_weight"] = params["fit_max_weight"]
             allowed = set(QuantBacktestRequest.model_fields)
             params = {field: value for field, value in params.items() if field in allowed}
             composite = WALKFORWARD_COMPOSITES.get(base)
@@ -107,8 +109,9 @@ def create_plan(conn: sqlite3.Connection, workspace: str, name: str, source_id: 
         elif source["kind"] == "factor":
             if candidate not in (params.get("factors") or list(source.get("results_summary") or {})):
                 raise PlanError("invalid_candidate")
-            params = {"factor_rule": candidate, "universe": params.get("universe"),
-                      "symbols": params.get("symbols"), "period": params.get("period")}
+            params = {**{field: params[field] for field in (
+                "universe", "symbols", "period", "sectors", "include_fundamentals", "rebalance_freq",
+            ) if params.get(field) is not None}, "factor_rule": candidate}
         plan_id, version_id = uuid4().hex, uuid4().hex
         stamp = now.astimezone(UTC).isoformat()
         conn.execute("INSERT INTO quant_plans VALUES (?, ?, ?, ?, ?, ?)",

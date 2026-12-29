@@ -1,5 +1,7 @@
 'use client'
 
+import { ReportBrief } from './ReportBrief'
+import { missingFromPartial, quoteCurrency, quotePrice, type Reading } from './report-reading'
 import { scoreProfileZh } from '@/lib/score-profile'
 import { qualityReading } from '@/lib/quality-reading'
 import { useWorkspace, WorkspaceNotice } from '@/components/tracking/Workspace'
@@ -14,8 +16,8 @@ import { demotedHeadings } from '@/lib/markdown-headings'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import {
-  formatNumber, formatPercent, formatAdv, formatCurrency,
-  currencyForSymbol, formatMarketCap, sparkColor,
+  formatNumber, formatPercent, formatAdv,
+  formatMarketCap, sparkColor,
 } from '@/lib/format'
 import { ResponsiveContainer, AreaChart, Area, YAxis } from 'recharts'
 import {
@@ -57,10 +59,11 @@ const ScoreBreakdown = ({ f }: { f: any }) => {
   )
 }
 
-export function ReactReport({ answer, report: structuredReport, threadId = null, symbols = [] }: {
+export function ReactReport({ reading, answer, report: structuredReport, threadId = null, symbols = [] }: {
   answer: string
   report: Record<string, any> | null
   threadId?: string | null
+  reading?: Reading
   symbols?: string[]
 }) {
   const [activeSymbol, setActiveSymbol] = useState<string>('all')
@@ -75,15 +78,19 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
     }
   }
 
+  const brief = reading && <ReportBrief view={reading} report={report} writable={workspaceState.workspace?.writable} onWatch={setWatchSymbol} />
+  const currency = (s: string) => quoteCurrency(s, report?.sections?.overview?.market_summary?.[s]?.currency, reading?.by_symbol[s])
   if (!report || typeof report !== 'object') {
     return (
       <div className="print-break prose prose-slate max-w-none">
-        <WorkspaceNotice {...workspaceState} />
+        {brief}
+      <div className="no-print"><WorkspaceNotice {...workspaceState} /></div>
         {watchSymbol && <WatchThesisDialog symbol={watchSymbol} threadId={threadId} onClose={() => setWatchSymbol(null)} />}
         {symbols.map(symbol => <button key={symbol} disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(symbol)}>关注这条判断 · {symbol}</button>)}
+        <details open={!reading} className="print:hidden"><summary>原始存档 · 旧版原文，仅供回看</summary>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={demotedHeadings}>
           {answer || '暂无报告内容'}
-        </ReactMarkdown>
+        </ReactMarkdown></details>
       </div>
     )
   }
@@ -100,7 +107,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
   const catalysts = sections.catalysts || {}
 
   const filterEntries = (entries: [string, any][]): [string, any][] =>
-    activeSymbol === 'all' ? entries : entries.filter(([s]) => s === activeSymbol)
+    entries.filter(([s]) => !missingFromPartial(reading, s) && (activeSymbol === 'all' || s === activeSymbol))
 
   const recEntries = recommendations.by_symbol ? Object.entries(recommendations.by_symbol) : []
   const overviewEntries = overview.market_summary ? Object.entries(overview.market_summary) : []
@@ -125,7 +132,8 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
 
   return (
     <div className="space-y-6">
-      <WorkspaceNotice {...workspaceState} />
+      {brief}
+      <div className="no-print"><WorkspaceNotice {...workspaceState} /></div>
       {watchSymbol && <WatchThesisDialog symbol={watchSymbol} threadId={threadId} onClose={() => setWatchSymbol(null)} />}
       {symbolUniverse.filter(symbol => !Object.prototype.hasOwnProperty.call(recommendations.by_symbol || {}, symbol)).map(symbol => <button key={symbol} disabled={!workspaceState.workspace?.writable} onClick={() => setWatchSymbol(symbol)}>关注这条判断 · {symbol}</button>)}
       {/* 标题 + 执行摘要 */}
@@ -133,9 +141,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
         <div>
           <h2 className="text-2xl font-bold text-slate-900 mb-3">{report.title}</h2>
           {report.executive_summary && (
-            <div className="print-keep p-4 bg-blue-50 border border-blue-100 rounded-lg">
+            <details className="text-sm text-slate-600 print:hidden"><summary className="cursor-pointer">原始存档 · 旧版摘要，仅供回看</summary>
               <p className="text-sm text-slate-800 leading-relaxed">{report.executive_summary}</p>
-            </div>
+            </details>
           )}
         </div>
       )}
@@ -172,9 +180,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
             // Older reports explicitly identified this exact fallback; its 50 / 0.3
             // were placeholders rather than measured values.
             const legacyMissing = rec.reasoning === 'Insufficient analysis data to derive a recommendation'
-            const missing = unknownAction || legacyMissing || rec.decision_status === 'insufficient_data'
+            const missing = reading?.by_symbol[sym]?.audit === 'blocked' || unknownAction || legacyMissing || rec.decision_status === 'insufficient_data'
             const composite = missing ? null : scoreOf(rec.composite_score)
-            const conf = missing ? null : rec.confidence
+            const conf = missing ? null : reading ? reading.by_symbol[sym]?.strength : rec.confidence
             return (
               <Card key={sym} className={cn('ring-1', st.ring)}>
                 <CardContent className="p-5">
@@ -200,13 +208,13 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                   {!missing && rec.decision_status !== 'risk_limited' && (rec.entry != null || rec.stop_loss != null || rec.take_profit != null || rec.position_size != null) && (
                     <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 mt-3 p-2.5 bg-slate-50 rounded-lg text-xs">
                       {rec.entry != null && (
-                        <div className="flex justify-between"><span className="text-slate-500">建议买入区</span><span className="font-medium">{formatEntryBand(rec.entry, currencyForSymbol(sym))}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">建议买入区</span><span className="font-medium">{currency(sym) ? formatEntryBand(rec.entry, currency(sym)) : '币种未确认'}</span></div>
                       )}
                       {rec.stop_loss != null && (
-                        <div className="flex justify-between"><span className="text-slate-500">止损价</span><span className="font-medium text-red-600">{formatCurrency(rec.stop_loss, currencyForSymbol(sym))}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">止损价</span><span className="font-medium text-red-600">{quotePrice(rec.stop_loss, currency(sym))}</span></div>
                       )}
                       {rec.take_profit != null && (
-                        <div className="flex justify-between"><span className="text-slate-500">止盈价</span><span className="font-medium text-green-700">{formatCurrency(rec.take_profit, currencyForSymbol(sym))}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">止盈价</span><span className="font-medium text-green-700">{quotePrice(rec.take_profit, currency(sym))}</span></div>
                       )}
                       {rec.position_size != null && (
                         <div className="flex justify-between col-span-2"><span className="text-slate-500">建议仓位</span><span className="font-medium">{formatNumber(rec.position_size, 1)}% 的投资组合</span></div>
@@ -283,7 +291,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div>
                     <p className="text-xs text-slate-500">当前价</p>
-                    <p className="font-semibold">{typeof info.current_price === 'number' && Number.isFinite(info.current_price) ? formatCurrency(info.current_price, info.currency || currencyForSymbol(sym)) : '暂无'}</p>
+                    <p className="font-semibold">{typeof info.current_price === 'number' && Number.isFinite(info.current_price) ? quotePrice(reading?.by_symbol[sym] ? reading.by_symbol[sym].price : info.current_price, currency(sym)) : '暂无'}</p>
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">涨跌幅</p>
@@ -299,7 +307,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">市值</p>
-                    <p className="font-medium">{typeof info.market_cap === 'number' && Number.isFinite(info.market_cap) ? formatMarketCap(info.market_cap, info.currency || currencyForSymbol(sym)) : '暂无'}</p>
+                    <p className="font-medium">{typeof info.market_cap === 'number' && Number.isFinite(info.market_cap) ? currency(sym) ? formatMarketCap(info.market_cap, currency(sym)) : '币种未确认' : '暂无'}</p>
                   </div>
                   {info.earnings?.next_earnings_date != null && (
                     <div>
@@ -490,7 +498,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                                   {sc === 'bear' ? '悲观' : sc === 'base' ? '基准' : '乐观'}
                                 </p>
                                 <p className={cn('text-sm font-semibold', sc === 'bear' ? 'text-red-600' : sc === 'bull' ? 'text-green-700' : 'text-slate-700')}>
-                                  {first?.value != null ? formatCurrency(first.value, currencyForSymbol(sym)) : '-'}
+                                  {first?.value != null ? quotePrice(first.value, currency(sym)) : '-'}
                                 </p>
                                 {first?.upside_pct != null && (
                                   <p className={cn('text-xs', first.upside_pct >= 0 ? 'text-green-700' : 'text-red-600')}>
@@ -680,7 +688,9 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
             <div className="flex items-center justify-between text-sm">
               <span className="text-slate-500">证据审计判定</span>
               {(() => {
-                const v = synthesis.audit_verdict || 'pass'
+                const checks = Object.values(reading?.by_symbol || {}).map(i => i.audit)
+                const v = checks.includes('blocked') ? 'blocked' : checks.includes('warnings') ? 'warnings' : synthesis.audit_verdict
+                if (!['pass', 'warnings', 'blocked'].includes(v)) return <span>未核验</span>
                 const style = v === 'blocked'
                   ? { bg: 'bg-red-100', color: 'text-red-700', label: '已阻断' }
                   : v === 'warnings'
@@ -689,6 +699,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                 return <span className={cn('px-2 py-0.5 rounded text-xs font-semibold', style.bg, style.color)}>{style.label}</span>
               })()}
             </div>
+            {synthesis.audit_insufficient?.length > 0 && <p className="text-xs text-amber-700">证据缺口 {synthesis.audit_insufficient.map((r: any) => [r.symbol, r.detail].join(' ')).join('；')}</p>}
             {synthesis.audit_stale?.length > 0 && (
               <p className="text-xs text-red-600">⚠ 数据陈旧：{synthesis.audit_stale.map((s: any) => s.symbol).join('、')}</p>
             )}
@@ -776,7 +787,7 @@ export function ReactReport({ answer, report: structuredReport, threadId = null,
                       </ul>
                     </div>
                   )}
-                  {entry.invalidation && (
+                  {entry.invalidation && entry.invalidation !== entry.strongest_counter && !entry.bear_points?.some((p: any) => p.claim === entry.invalidation) && (
                     <div>
                       <p className="text-xs text-slate-500 font-medium">失效条件</p>
                       <p className="text-xs text-slate-600 leading-relaxed">{entry.invalidation}</p>

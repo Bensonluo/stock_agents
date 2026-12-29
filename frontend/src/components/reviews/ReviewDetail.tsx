@@ -1,6 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { ReviewActions } from '@/components/tracking/ReviewActions'
+import { AutomationActions } from '@/components/automation/AutomationActions'
+import { researchZh } from '@/lib/research-zh'
 import { NotebookPen } from 'lucide-react'
 import { reviews, type Dimension, type Reconciliation, type ReviewDetail as Detail } from '@/lib/reviews-api'
 import { reviewZh } from '@/lib/reviews-zh'
@@ -11,6 +15,8 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Notice } from '@/components/ui/notice'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { ExecutionReview } from './ExecutionReview'
+
+const returnLabel = (v: string) => (Number(v) > 0 ? '+' : '') + Number((Number(v) * 100).toFixed(4)) + '%'
 
 function Reading({ name, reading }: { name: string; reading: Dimension }) {
   const unit = readingUnit(reading)
@@ -33,6 +39,8 @@ function Reading({ name, reading }: { name: string; reading: Dimension }) {
       <p>{reviewZh(reading.status)} · {reviewZh(reading.reason)}</p>
       {typeof reading.outcome === 'string' && <p>{reviewZh(reading.outcome)}</p>}
       {typeof reading.correct === 'boolean' && <p>{reading.correct ? '方向命中' : '方向未命中'}</p>}
+      {typeof reading.stock_return === 'string' && <p>个股涨跌幅 {returnLabel(reading.stock_return)}</p>}
+      {typeof reading.benchmark_return === 'string' && <p>基准涨跌幅 {returnLabel(reading.benchmark_return)}</p>}
       {typeof reading.excess_return === 'string' && <p>相对收益：{(Number(reading.excess_return) * 100).toFixed(2)} 个百分点</p>}
       {reading.value != null && <p>证据值：{formattedValue}</p>}
       {reading.difference != null && <p>与条件的差：{formattedDifference}</p>}
@@ -57,10 +65,12 @@ function Reading({ name, reading }: { name: string; reading: Dimension }) {
 export function ReviewDetail({ checkId }: { checkId: string }) {
   const [data, setData] = useState<Detail | null>(null)
   const [error, setError] = useState('')
-  const [version, setVersion] = useState<'visible_then' | 'as_corrected'>('visible_then')
+  const [version, setVersion] = useState<'visible_then' | 'as_corrected' | 'corrected_original'>('visible_then')
   useEffect(() => { reviews.detail(checkId).then(setData).catch(() => setError('加载复查失败')) }, [checkId])
   if (error) return <Notice tone="error" role="alert">{error}</Notice>
   if (!data) return <PageSkeleton cards={2} rows={3} label="正在加载复查…" />
+  const mode = version === 'corrected_original' ? 'visible_then' : version
+  const original = data.readings.visible_then
   return <div className="min-w-0 space-y-5">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex items-start gap-4">
@@ -76,18 +86,23 @@ export function ReviewDetail({ checkId }: { checkId: string }) {
         <Label htmlFor="review-version" className="text-xs text-muted-foreground">版本读法</Label>
         <NativeSelect id="review-version" className="h-8 w-28 border-0 shadow-none" value={version} onChange={e => setVersion(e.target.value as typeof version)}>
           <option value="visible_then">当时可见</option>
-          <option value="as_corrected">更正后</option>
+          {data.readings.corrected_original ? <option value="corrected_original">更正后</option> : <option value="as_corrected">更正后</option>}
+          {data.readings.corrected_original && data.readings.as_corrected.retrospective === true && <option value="as_corrected">按新条件试算</option>}
         </NativeSelect>
       </div>
     </header>
+    {data.superseded_by && <Notice tone="info">这次检查已被后续证据替代，原操作保留。<Link className="underline" href={'/reviews/' + encodeURIComponent(data.superseded_by)}>查看最新复查</Link></Notice>}
+    {data.actions?.map((action, i) => <p key={i} className="text-sm">{action.created_at} · {researchZh(action.action)} · {action.reason}</p>)}
+    {data.task && !data.superseded_by && <ReviewActions key={data.task.id + data.task.version} task={data.task} canContinue={data.can_continue} reload={() => reviews.detail(checkId).then(setData).catch(() => setError('刷新失败'))} />}
+    {data.thesis_id && typeof original.statement === 'string' && original.statement && <AutomationActions thesisId={data.thesis_id} symbol={data.symbol} statement={original.statement} period={typeof original.window === 'string' ? original.window : null} />}
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <Reading name="经营理由" reading={data.readings[version]} />
-      <Reading name="方向" reading={data.version_dimensions?.[version].direction ?? data.dimensions.direction} />
-      <Reading name="相对表现" reading={data.version_dimensions?.[version].relative ?? data.dimensions.relative} />
+      <Reading name="经营理由" reading={data.readings[version] ?? original} />
+      <Reading name="方向" reading={data.version_dimensions?.[mode].direction ?? data.dimensions.direction} />
+      <Reading name="相对表现" reading={data.version_dimensions?.[mode].relative ?? data.dimensions.relative} />
       <Reading name="策略" reading={data.dimensions.strategy} />
       <Reading name="执行" reading={data.dimensions.execution} />
     </div>
-    {typeof data.dimensions.execution.account_id === 'string' && <ExecutionReview accountId={data.dimensions.execution.account_id} version={version} initial={data.dimensions.execution.reconciliation as Reconciliation | undefined} />}
+    {typeof data.dimensions.execution.account_id === 'string' && <ExecutionReview accountId={data.dimensions.execution.account_id} version={mode} initial={data.dimensions.execution.reconciliation as Reconciliation | undefined} />}
     <Card className="border-slate-200/80 shadow-sm">
       <CardHeader className="p-4 pb-2"><p className="text-xs text-muted-foreground">说明</p></CardHeader>
       <CardContent className="p-4 pt-0"><p className="text-sm text-slate-700">方向与相对表现不代表个人成交收益。</p></CardContent>

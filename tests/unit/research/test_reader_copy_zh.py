@@ -115,7 +115,7 @@ def test_the_bear_side_of_each_reading():
 
 def test_thesis_counter_and_invalidation_read_in_chinese():
     both = bull_bear_debate("NVDA", _packet())
-    assert both["invalidation"] == "市场下跌 20% 的情形下,这里约有 -44% 的回撤(β 2.18)。"
+    assert both["invalidation"] == "下一次风险评估时，复查相同压力情景下的回撤是否扩大。"
 
     one_sided = _packet()
     one_sided["fundamental_analysis"]["quality"] = {"revenue_trend": {"cagr": 0.12}}

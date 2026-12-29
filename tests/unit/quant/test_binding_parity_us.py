@@ -8,6 +8,7 @@ from app.quant.execution.broker import PaperBroker
 from app.quant.execution.ledger import PaperOMS, QuantLedger
 from app.quant.execution.rebalancer import RebalanceConfig
 from app.quant.execution.risk_gate import PreTradeRiskGate, PreTradeRiskLimits
+from tests.unit.quant.test_binding_parity import assert_order_and_book_parity
 from tests.unit.quant.trade_rules_support import run_schedule
 
 
@@ -55,6 +56,7 @@ def compare_books(tmp_path, panel, schedule, cash=100_000, **rules):
             backtest = sorted((t["symbol"], t["action"], int(t["shares"]),
                                round(t["shares"] * t["price"], 2)) for t in trades[bar - 1])
             assert paper == backtest
+            assert_order_and_book_parity(engine, bar, ledger, prices, result, trades[bar - 1])
             assert not result.rejected
             equity = result.nav_snapshot.equity
             results.append((result, trades[bar - 1]))

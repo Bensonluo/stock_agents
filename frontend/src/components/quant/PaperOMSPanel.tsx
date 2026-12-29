@@ -34,6 +34,8 @@ import { PaperAutomationCard } from './PaperAutomationCard'
 import { PaperPerformanceCard } from './PaperPerformanceCard'
 import { membershipInSignalMeta } from './universe-options'
 import { ResearchLinks } from './ResearchLinks'
+import Link from 'next/link'
+import { BindingOriginCard } from '@/components/paper/BindingOriginCard'
 import { RunTrace } from '@/components/paper/RunTrace'
 import { DeviationsView } from '@/components/paper/DeviationsView'
 import { SectionJumps } from '@/components/layout/SectionJumps'
@@ -423,6 +425,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
                   <li>每个交易日按最新收盘价估值，更新净值与绩效。</li>
                   <li>在「持仓差异」里看目标仓位和实际持仓差在哪里。</li>
                 </ol>
+                <Link href="/demo/strategy?from=paper" className="text-sm text-primary underline">先看合成策略跟跑示例</Link>
                 {createForm}
               </CardContent>
             </Card>
@@ -430,6 +433,7 @@ export function PaperOMSPanel({ catalog }: { catalog: QuantCatalog }) {
 
           {activeAccount && detail && (
             <>
+              <BindingOriginCard key={activeAccount.account_id} accountId={activeAccount.account_id} />
               <Card>
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-3">

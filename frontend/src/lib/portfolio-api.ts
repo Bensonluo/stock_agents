@@ -1,3 +1,4 @@
+import { requestKey } from '@/lib/request-key'
 import { fetchOrUnreachable } from './api-error'
 
 const base = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/portfolio`
@@ -15,4 +16,4 @@ export async function portfolioRequest<T>(path: string, method = 'GET', body?: u
   }
   return response.status === 204 ? undefined as T : response.json()
 }
-export const key = () => crypto.randomUUID()
+export const key = () => requestKey()

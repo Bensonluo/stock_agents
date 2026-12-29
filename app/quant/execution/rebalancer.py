@@ -90,6 +90,8 @@ class RebalancePlan:
     equity: float
     capital_fit: CapitalFit | None = None
     constrained_target: dict[str, float] | None = None
+    cash_capped_target: dict[str, float] | None = None
+    capital_fitted_target: dict[str, float] | None = None
 
 
 def _planned_target_lot_fit(
@@ -181,6 +183,7 @@ def plan_rebalance(
 
     max_invested = 1.0 - cfg.cash_buffer_pct
     aligned_target = cap_gross(aligned_target, max_invested)
+    cash_capped = aligned_target.to_dict()
 
     capital_fit: CapitalFit | None = None
     if cfg.fit_target_to_capital:
@@ -188,6 +191,7 @@ def plan_rebalance(
             aligned_target, prices, equity, cfg=cfg, lot_size=lot_size
         )
 
+    capital_fitted = aligned_target.to_dict()
     if cfg.turnover_deadband > 0.0:
         aligned_target = apply_turnover_deadband(
             aligned_target,
@@ -263,6 +267,8 @@ def plan_rebalance(
         lot_size=lot_size,
         equity=equity,
         capital_fit=capital_fit,
+        cash_capped_target=cash_capped,
+        capital_fitted_target=capital_fitted,
         constrained_target={str(k): float(v) for k, v in aligned_target.items()},
     )
 

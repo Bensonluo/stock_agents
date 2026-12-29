@@ -14,7 +14,7 @@ const item: InboxItem = {
 describe('待办链接', () => {
   it('opens the portfolio for a risk reminder', () => {
     render(<InboxCard item={{ ...item, kind: 'risk_limit', watch_item_id: null, evidence: { limit_id: 'l', portfolio_id: 'p' } }} />)
-    expect(screen.getByRole('link', { name: '提醒' })).toHaveAttribute('href', '/portfolio')
+    expect(screen.getByRole('link', { name: '提醒' })).toHaveAttribute('href', '/portfolio?portfolio_id=p&limit_id=l')
   })
   it('opens the review when it has a check', () => {
     render(<InboxCard item={{ ...item, check_id: 'check/1' }} />)

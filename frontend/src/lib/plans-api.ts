@@ -1,8 +1,35 @@
+import { requestKey } from '@/lib/request-key'
 import { apiErrorMessage, fetchOrUnreachable } from './api-error'
 
 const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
+type Basis = {
+  start?: string
+  end?: string
+  benchmark?: string | null
+  market?: string
+  panel?: string
+  panel_version?: string
+  cost_model?: Record<string, unknown>
+  formula?: {schema: string; revision?: string}
+}
+export type ArchiveChoice = {
+  name: string; plan_id: string; version: number; experiment_id: string; start?: string; end?: string
+}
+export type PlanComparison = {
+  versions: [number, number]
+  experiment_ids: [string | null, string | null]
+  differences: Record<string, { before: unknown; after: unknown }>
+  metrics: Record<string, {left: string | null; right: string | null; delta: string | null}>
+  basis: [Basis, Basis]
+  comparable: boolean
+  reasons: string[]
+  variables: string[]
+  single_variable?: string
+}
+
 export interface Experiment {
+  comparison_basis?: Basis
   id: string
   kind: string
   market: string | null
@@ -43,8 +70,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body: unknown) => request<T>(path, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 })
-export const newKey = () => crypto.randomUUID()
+export const newKey = () => requestKey()
 export const plansApi = {
+  archives: (q: string, offset: number) =>
+    request<{ items: ArchiveChoice[]; has_more: boolean }>(`/plan-archives?q=${encodeURIComponent(q)}&offset=${offset}`),
   list: () => request<{ items: Plan[] }>('/plans'),
   get: (id: string) => request<Plan>(`/plans/${encodeURIComponent(id)}`),
   create: (name: string, source: string, candidate: string | undefined, key: string) =>
@@ -54,7 +83,7 @@ export const plansApi = {
   version: (id: string, expected: number, params: Record<string, unknown>, key: string) =>
     post<Plan>(`/plans/${encodeURIComponent(id)}/versions`, { expected_version: expected, params, idempotency_key: key }),
   compare: (id: string, a: number, b: number) =>
-    request<{ differences: Record<string, { before: unknown; after: unknown }> }>(`/plans/${encodeURIComponent(id)}/compare?versions=${a},${b}`),
+    request<PlanComparison>(`/plans/${encodeURIComponent(id)}/compare?versions=${a},${b}`),
   run: (version: PlanVersion, key: string) => post<{ experiment_id: string }>('/backtest', {
     ...version.params, plan_version_id: version.id, expected_plan_version: version.version, idempotency_key: key,
   }),

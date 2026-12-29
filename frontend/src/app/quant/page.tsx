@@ -5,12 +5,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FactorLabPanel } from '@/components/quant/FactorLabPanel'
 import { MultiStrategyPanel } from '@/components/quant/MultiStrategyPanel'
 import { WalkForwardPanel } from '@/components/quant/WalkForwardPanel'
+import { ResearchDraft, useResearchTabs } from '@/components/quant/ResearchDraft'
 import { CatalogGate } from '@/components/quant/CatalogGate'
 import { PageHeader } from '@/components/layout/PageHeader'
 import Link from 'next/link'
 import { DocumentTitle } from '@/components/layout/DocumentTitle'
 
 export default function QuantWorkbenchPage() {
+  const { active, context, change, source } = useResearchTabs()
   return (
     <div className="container max-w-6xl px-4 py-6 space-y-6">
       <DocumentTitle title="选股策略" /><PageHeader
@@ -22,7 +24,8 @@ export default function QuantWorkbenchPage() {
 
       <CatalogGate>
         {(catalog) => (
-          <Tabs defaultValue="backtest" className="w-full">
+          <ResearchDraft.Provider value={context}>
+          <Tabs value={active} onValueChange={change} className="w-full">
             <TabsList className="grid w-full grid-cols-3 h-auto">
               <TabsTrigger value="factors" className="flex items-center gap-1.5 py-2">
                 <SlidersHorizontal className="h-4 w-4" />
@@ -37,17 +40,21 @@ export default function QuantWorkbenchPage() {
                 滚动前推检验
               </TabsTrigger>
             </TabsList>
+            {source && <p role="status" className="mt-3 text-sm text-muted-foreground">
+              初始条件来自{source}，各页签独立保留。{active === 'factors' || source.startsWith('因子') ? '仅沿用股票范围和历史窗口。' : '已沿用股票范围、区间、资金、频率、成本和下单限制。'}
+            </p>}
 
-            <TabsContent value="factors" className="mt-4">
+            <TabsContent forceMount style={{ display: active === 'factors' ? undefined : 'none' }} value="factors" className="mt-4">
               <FactorLabPanel catalog={catalog} />
             </TabsContent>
-            <TabsContent value="backtest" className="mt-4">
+            <TabsContent forceMount style={{ display: active === 'backtest' ? undefined : 'none' }} value="backtest" className="mt-4">
               <MultiStrategyPanel catalog={catalog} />
             </TabsContent>
-            <TabsContent value="walkforward" className="mt-4">
+            <TabsContent forceMount style={{ display: active === 'walkforward' ? undefined : 'none' }} value="walkforward" className="mt-4">
               <WalkForwardPanel catalog={catalog} />
             </TabsContent>
           </Tabs>
+          </ResearchDraft.Provider>
         )}
       </CatalogGate>
 

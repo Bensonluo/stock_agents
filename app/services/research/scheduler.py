@@ -22,17 +22,20 @@ def enqueue_missing(now):
                 VALUES (?,?,?,?,?,?,?)
                 ON CONFLICT(workspace_id,watch_item_id,target_period) DO UPDATE SET
                 rule_version_id=excluded.rule_version_id, state=excluded.state,
-                next_due_at=excluded.next_due_at, attempts=0, lease_owner=NULL, lease_until=NULL
+                next_due_at=excluded.next_due_at, attempts=0, lease_owner=NULL, lease_until=NULL, correction_until=NULL, last_error=NULL, last_success_at=NULL
                 WHERE research_check_queue.rule_version_id!=excluded.rule_version_id""", (uid(), ws, r['watch_item_id'], r['id'], r['target_period'] or '',
                 'manual' if r['kind'] == 'manual' else 'waiting_disclosure', stamp(now)))
-            if r['kind'] == 'manual' and r['deadline_at'] and r['deadline_at'] <= stamp(now):
+            if r['kind'] == 'manual' and r['deadline_at'] and datetime.fromisoformat(r['deadline_at']) <= now:
+                if conn.execute("SELECT 1 FROM research_inbox WHERE workspace_id=? AND rule_version_id=? AND kind='manual_due'", (ws, r['id'])).fetchone():
+                    continue
+                deadline = stamp(datetime.fromisoformat(r['deadline_at']))
                 payload = encode({'outcome': 'manual_due', 'reason': r['note']})
                 conn.execute("""INSERT OR IGNORE INTO research_inbox
                     (id,workspace_id,watch_item_id,rule_version_id,target_period,revision,kind,
                     status,occurred_at,visible_at,payload)
-                    VALUES (?,?,?,?,?,'manual','manual_due','open',?,?,?)""",
+                    VALUES (?,?,?,?,?,?,'manual_due','open',?,?,?)""",
                     (uid(), ws, r['watch_item_id'], r['id'], r['target_period'] or '',
-                     r['deadline_at'], r['deadline_at'], payload))
+                     f"manual:{r['id']}:{deadline}", deadline, deadline, payload))
 
 
 async def run_round(*, now, check_runner, round_id, budget=None):

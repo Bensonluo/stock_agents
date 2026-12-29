@@ -1,5 +1,7 @@
 'use client'
 
+import { draftCurrency, SubmittedConditions, useResearchRun } from './ResearchDraft'
+
 import { useState } from 'react'
 import { BarChart3, Loader2, Play } from 'lucide-react'
 import { SavePlan } from '@/components/plans/SavePlan'
@@ -88,7 +90,7 @@ import {
 import { fmtNum, fmtPct, parseSymbols } from './format'
 import { ScrollRegion } from '@/components/ui/scroll-region'
 import { ChosenDescriptions } from './ChosenDescriptions'
-import { groupDigits, marketCashUnitZh } from '@/lib/format'
+import { groupDigits } from '@/lib/format'
 
 // The backtest form's number fields as text, as the form holds them.
 interface NumberFields {
@@ -168,9 +170,25 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
   const [exportInputs, setExportInputs] = useState(false)
   // The selection buffer in share terms; 0 is the plain top-k.
   const [selectionBuffer, setSelectionBuffer] = useState('0')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<QuantBacktestResponse | null>(null)
+  const cashUnit = draftCurrency(parseSymbols(customSymbols), universeMarket(catalog, universe))
+  const { run, loading, error, setError, result, submitted, notice, resultKey, transfer } = useResearchRun<QuantBacktestResponse>(
+    'backtest',
+    { universe, customSymbols, period, rebalanceFreq, initialCash, impactCoeff, turnoverDeadband, minTrade, cashBuffer, fitTargetToCapital, exportInputs, strategies: selectedStrategies },
+    (from) => {
+      setUniverse(from.universe)
+      setCustomSymbols(from.customSymbols)
+      setPeriod(from.period)
+      if (from.rebalanceFreq !== undefined) setRebalanceFreq(from.rebalanceFreq)
+      if (from.initialCash !== undefined) setInitialCash(from.initialCash)
+      if (from.impactCoeff !== undefined) setImpactCoeff(from.impactCoeff)
+      if (from.turnoverDeadband !== undefined) setTurnoverDeadband(from.turnoverDeadband)
+      if (from.minTrade !== undefined) setMinTrade(from.minTrade)
+      if (from.cashBuffer !== undefined) setCashBuffer(from.cashBuffer)
+      if (from.fitTargetToCapital !== undefined) setFitTargetToCapital(from.fitTargetToCapital)
+      if (from.exportInputs !== undefined) setExportInputs(from.exportInputs)
+    },
+    [regimeTilts, targetVol, allocationMethod, rebalanceNeighbours, selectionBuffer],
+  )
 
   const toggleStrategy = (id: string) => {
     setSelectedStrategies((prev) =>
@@ -207,33 +225,24 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
       return
     }
 
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await QUANT_API.runBacktest({
-        ...(parsedSymbols.length ? { symbols: parsedSymbols } : { universe }),
-        period,
-        strategies: selectedStrategies,
-        allocation_method: allocationMethod,
-        rebalance_freq: rebalanceFreq,
-        regime_tilts: regimeTilts,
-        target_vol: numbers.vol,
-        initial_cash: numbers.cash,
-        impact_coeff: numbers.impact,
-        turnover_deadband: numbers.orderRules.turnoverDeadband,
-        min_trade_notional: numbers.orderRules.minTrade,
-        cash_buffer_pct: numbers.orderRules.cashBuffer,
-        fit_target_to_capital: fitTargetToCapital,
-        selection_buffer: buffer,
-        ...(rebalanceNeighbours ? { rebalance_neighbours: true } : {}),
-        ...(exportInputs ? { export_inputs: true } : {}),
-      })
-      setResult(res)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '组合回测失败')
-    } finally {
-      setLoading(false)
-    }
+    await run(() => QUANT_API.runBacktest({
+      ...(parsedSymbols.length ? { symbols: parsedSymbols } : { universe }),
+      period,
+      strategies: selectedStrategies,
+      allocation_method: allocationMethod,
+      rebalance_freq: rebalanceFreq,
+      regime_tilts: regimeTilts,
+      target_vol: numbers.vol,
+      initial_cash: numbers.cash,
+      impact_coeff: numbers.impact,
+      turnover_deadband: numbers.orderRules.turnoverDeadband,
+      min_trade_notional: numbers.orderRules.minTrade,
+      cash_buffer_pct: numbers.orderRules.cashBuffer,
+      fit_target_to_capital: fitTargetToCapital,
+      selection_buffer: buffer,
+      ...(rebalanceNeighbours ? { rebalance_neighbours: true } : {}),
+      ...(exportInputs ? { export_inputs: true } : {}),
+    }), '组合回测失败')
   }
 
   const sleeveNames = result?.sleeve_attribution ? Object.keys(result.sleeve_attribution.sleeves) : []
@@ -321,7 +330,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 </select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ms-cash">初始资金（{marketCashUnitZh(universeMarket(catalog, universe) ?? '')}）</Label>
+                <Label htmlFor="ms-cash">初始资金（{cashUnit}）</Label>
                 <Input
                   id="ms-cash"
                   type="number"
@@ -496,7 +505,9 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               </div>
             )}
 
-            {/* An option of the run sits by the button that starts it, not above the form. */}
+            <p className="text-sm text-muted-foreground">
+              快速试算只保留结果。准备模拟时勾选保存输入，再保存为方案，按账户条件预览。公开体验可查看合成示例，无法绑定账户。
+            </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <Button type="submit" disabled={loading}>
                 {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
@@ -507,8 +518,8 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
                 保存本次输入，供方案复算
               </label>
             </div>
-                    <ElapsedNote active={loading} />
-        </form>
+            <ElapsedNote active={loading} />
+          </form>
         </CardContent>
       </Card>
 
@@ -516,9 +527,12 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
         组合净值与基准、收益和风险的指标卡、最深回撤区间与各策略在下跌中的贡献、各策略的资金占比，以及期末持仓。
       </RunPreview>
 
+      {notice && <p role="status" className="text-sm text-amber-700">{notice}</p>}
       {result && (
-        <>
-          <SavePlan experimentId={(result as typeof result & { experiment_id?: string | null }).experiment_id} />
+        <div key={resultKey} className="space-y-6">
+          {submitted && <SubmittedConditions draft={submitted} market={result.data_meta.market} catalog={catalog} />}
+          {transfer && <Button type="button" variant="outline" onClick={transfer}>沿用条件做前推</Button>}
+          <SavePlan experimentId={result.experiment_id} />
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
           <ResearchDataCoverageNote dataMeta={result.data_meta} />
@@ -773,7 +787,7 @@ export function MultiStrategyPanel({ catalog }: { catalog: QuantCatalog }) {
               </CardContent>
             </Card>
           </div>
-        </>
+        </div>
       )}
     </div>
   )

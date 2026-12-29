@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Notice } from '@/components/ui/notice'
 import { PageSkeleton } from '@/components/ui/skeleton'
-import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table'
+import { PlanComparison } from './PlanComparison'
 import { Textarea } from '@/components/ui/textarea'
 import { BindingPreview } from './BindingPreview'
 import { marketZh } from '@/lib/key-vocabulary'
@@ -32,14 +32,35 @@ export function PlanDetail({ id }: { id: string }) {
   const [params, setParams] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [differences, setDifferences] = useState<Record<string, {before: unknown; after: unknown}> | null>(null)
   const [key, setKey] = useState(newKey)
   const [copyName, setCopyName] = useState('')
   const [copyId, setCopyId] = useState('')
-  useEffect(() => { plansApi.get(id).then((value) => { setPlan(value); setSelected(value.current_version); setParams(JSON.stringify(value.versions.at(-1)?.params, null, 2)) }).catch((err: Error) => setError(err.message)) }, [id])
+  function select(value: Plan, number: number) {
+    setSelected(number)
+    setParams(JSON.stringify(value.versions.find((item) => item.version === number)?.params, null, 2))
+    setKey(newKey())
+  }
+  useEffect(() => {
+    let live = true
+    plansApi.get(id).then((value) => {
+      if (!live) return
+      const version = Number(new URLSearchParams(window.location.search).get('version'))
+      setPlan(value)
+      select(value, value.versions.some((v) => v.version === version) ? version : value.current_version)
+    }).catch((err: Error) => { if (live) setError(err.message) })
+    return () => { live = false }
+  }, [id])
   async function action(run: () => Promise<void>) { setBusy(true); setError(''); try { await run() } catch (err) { setError(err instanceof Error ? err.message : '操作失败') } finally { setBusy(false) } }
   if (!plan) return error ? <Notice tone="error" role="alert">{error}</Notice> : <PageSkeleton cards={2} rows={3} />
   const version: PlanVersion | undefined = plan.versions.find((item) => item.version === selected)
+  const draft: Record<string, unknown> = (() => {
+    try { return JSON.parse(params) ?? {} } catch { return {} }
+  })()
+  function update(field: string, value: unknown) {
+    try { setParams(JSON.stringify({ ...JSON.parse(params), [field]: value }, null, 2)) }
+    catch { setError('请先修正完整参数。') }
+  }
+  const canPreview = version?.experiment_id && !version.factor_mapping && !(version.experiment ?? version.source)?.view_only
   return <div className="space-y-5">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex items-start gap-4">
@@ -53,7 +74,7 @@ export function PlanDetail({ id }: { id: string }) {
       </div>
       <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
         <Label htmlFor="plan-version" className="text-xs text-muted-foreground">查看版本</Label>
-        <NativeSelect id="plan-version" className="h-8 w-24 border-0 shadow-none" value={selected} onChange={(event) => { const number = Number(event.target.value); setSelected(number); setParams(JSON.stringify(plan.versions.find((item) => item.version === number)?.params, null, 2)) }}>
+        <NativeSelect id="plan-version" className="h-8 w-24 border-0 shadow-none" disabled={busy} value={selected} onChange={(event) => select(plan, Number(event.target.value))}>
           {plan.versions.map((item) => <option key={item.id} value={item.version}>V{item.version}</option>)}
         </NativeSelect>
       </div>
@@ -61,14 +82,36 @@ export function PlanDetail({ id }: { id: string }) {
     {version && <Card className="border-slate-200/80 shadow-sm">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 p-5 pb-3">
         <CardTitle className="text-base">V{version.version} · {version.experiment_id ? '已有本版实验' : '草稿，尚未回测'}</CardTitle>
-        <BindingPreview key={version.id} planId={id} version={version.version} />
+        {canPreview && <BindingPreview key={version.id} planId={id} version={version.version}
+          defaultMarket={version.experiment?.market ?? version.source?.market}
+          defaultCash={String(version.params.initial_cash ?? '1000000')} />}
       </CardHeader>
       <CardContent className="space-y-4 p-5 pt-0">
         <p className="text-sm text-slate-600">来源类型：{version.source?.kind ?? '未知'} · 市场：{marketZh(version.source?.market) ?? '未知'}</p>
-        {/* The experiment archive is what the isolated experiment form asks for, so its number is stated here. */}
-        {version.experiment_id && <p className="text-xs text-muted-foreground">本版实验编号：<span className="font-mono text-slate-700 break-all">{version.experiment_id}</span> · 策略实验的「已有实验编号」填它</p>}
+        {version.experiment_id && <p className="text-xs text-muted-foreground">本版实验编号：<span className="font-mono text-slate-700 break-all">{version.experiment_id}</span></p>}
         {version.source?.kind === 'walk_forward' && <Notice tone="warning">此固定方案使用组合回测的分配和风险规则，可能不同于前推候选；拼接曲线不是本方案业绩。</Notice>}
-        <p className="text-xs text-muted-foreground">{(version.experiment ?? version.source)?.view_only ? '仅能查看结果，输入未归档。' : '输入归档情况见实验。'}</p>
+        {version.factor_mapping && <p className="text-sm">模拟账户暂不支持等价执行单因子规则。</p>}
+        {version.experiment_id && !version.factor_mapping && (version.experiment ?? version.source)?.view_only && <div className="space-y-2">
+          <p className="text-sm">快速试算未归档输入。按账户条件预览需重新获取数据，原版本和结果将保留。</p>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => {
+            if (!window.confirm('重新获取行情，新建版本并保存输入后回测？新行情可能不同，原始输入无法补录。')) return
+            void action(async () => {
+              const next = await plansApi.version(id, plan.current_version, { ...version.params, export_inputs: true }, key)
+              setPlan(next)
+              select(next, next.current_version)
+              const fresh = next.versions.at(-1)
+              if (!fresh) throw new Error('未能读取新草稿')
+              const runKey = newKey()
+              setKey(runKey)
+              await plansApi.run(fresh, runKey)
+              setPlan(await plansApi.get(id))
+              setKey(newKey())
+            })
+          }}>另存并重跑，准备模拟</Button>
+        </div>}
+        {version.experiment?.comparison_basis && <p className="break-all text-xs text-muted-foreground">
+          {version.experiment.view_only ? '仅保留结果' : '已保存输入'} · {version.experiment.comparison_basis.start ?? '未知'} 至 {version.experiment.comparison_basis.end ?? '未知'} · 面板 {version.experiment.comparison_basis.panel ?? '未知'}
+        </p>}
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-slate-900">参数</h3>
           <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -103,7 +146,7 @@ export function PlanDetail({ id }: { id: string }) {
       <CardContent className="space-y-4 p-5 pt-0">
         <div className="space-y-1.5">
           <Label htmlFor="plan-edit-freq">调仓频率</Label>
-          <NativeSelect id="plan-edit-freq" className="h-9 w-48" value={(() => { try { return JSON.parse(params).rebalance_freq ?? '' } catch { return '' } })()} onChange={(event) => { try { const value = JSON.parse(params); setParams(JSON.stringify({ ...value, rebalance_freq: event.target.value }, null, 2)) } catch { setError('请先修正参数') } }}>
+          <NativeSelect id="plan-edit-freq" className="h-9 w-48" value={String(draft.rebalance_freq ?? '')} onChange={(event) => update('rebalance_freq', event.target.value || undefined)}>
             <option value="">未设置</option>
             <option value="daily">每日</option>
             <option value="weekly">每周</option>
@@ -111,19 +154,35 @@ export function PlanDetail({ id }: { id: string }) {
             <option value="monthly">每月</option>
           </NativeSelect>
         </div>
-        <div className="space-y-1.5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {['initial_cash', 'impact_coeff', 'turnover_deadband', 'min_trade_notional', 'cash_buffer_pct', 'selection_buffer'].map((field) => (
+            <div className="space-y-1.5" key={field}>
+              <Label htmlFor={'edit-' + field}>{labels[field] ?? '选股缓冲'}</Label>
+              <Input id={'edit-' + field} type="number" min="0" step="any" value={String(draft[field] ?? '')}
+                onChange={(e) => update(field, e.target.value)} />
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-4 text-sm">
+          <label><input type="checkbox" checked={draft.fit_target_to_capital === true}
+            onChange={(e) => update('fit_target_to_capital', e.target.checked)} /> 按资金适配目标</label>
+          <label><input type="checkbox" checked={draft.export_inputs === true}
+            onChange={(e) => update('export_inputs', e.target.checked)} /> 保存输入，供模拟复算</label>
+        </div>
+        <details className="space-y-1.5">
+          <summary>高级参数</summary>
           <Label htmlFor="plan-edit-params">完整参数（JSON）</Label>
           <Textarea id="plan-edit-params" className="font-mono text-xs" value={params} onChange={(event) => setParams(event.target.value)} rows={12} />
-        </div>
+        </details>
         <div className="flex justify-end">
-          <Button disabled={busy} type="button" variant="outline" onClick={() => action(async () => { const value: unknown = JSON.parse(params); if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('参数须为对象'); const next = await plansApi.version(id, plan.current_version, value as Record<string, unknown>, key); setPlan(next); setSelected(next.current_version); setKey(newKey()) })}><Save className="mr-1.5 h-4 w-4" />保存为新版本</Button>
+          <Button disabled={busy} type="button" variant="outline" onClick={() => action(async () => { const value: unknown = JSON.parse(params); if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('参数须为对象'); const next = await plansApi.version(id, plan.current_version, value as Record<string, unknown>, key); setPlan(next); select(next, next.current_version) })}><Save className="mr-1.5 h-4 w-4" />保存为新版本</Button>
         </div>
       </CardContent>
     </Card>
     <Card className="border-slate-200/80 shadow-sm">
       <CardHeader className="p-5 pb-4">
         <CardTitle className="flex items-center gap-2 text-base"><FileDiff className="h-4 w-4 text-blue-600" />版本对照</CardTitle>
-        <CardDescription>比较两个版本的参数差异。</CardDescription>
+        <CardDescription>以对照版本为左侧，当前查看的版本为右侧。差异按右减左计算，回撤显示损失幅度。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 p-5 pt-0">
         <div className="flex flex-wrap items-end gap-3">
@@ -133,14 +192,11 @@ export function PlanDetail({ id }: { id: string }) {
               {plan.versions.map((item) => <option key={item.id} value={item.version}>V{item.version}</option>)}
             </NativeSelect>
           </div>
-          <Button type="button" size="sm" className="h-9" onClick={() => action(async () => setDifferences((await plansApi.compare(id, other, selected)).differences))}>比较版本</Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy || selected === other}
+            onClick={() => { setOther(selected); select(plan, other) }}>交换左右</Button>
         </div>
-        {differences && <Table minWidth="min-w-[560px]">
-          <THead><TR><TH>字段</TH><TH>V{other}</TH><TH>V{selected}</TH></TR></THead>
-          <TBody>
-            {Object.entries(differences).map(([field, values]) => <TR key={field}><TD>{labels[field] ?? field}</TD><TD className="whitespace-pre-wrap break-words">{typeof values.before === 'string' ? values.before : pairsReading(values.before)}</TD><TD className="whitespace-pre-wrap break-words">{typeof values.after === 'string' ? values.after : pairsReading(values.after)}</TD></TR>)}
-          </TBody>
-        </Table>}
+        <PlanComparison key={`${id}-${other}-${selected}-${version?.experiment_id}-${plan.current_version}`}
+          id={id} left={other} right={selected} labels={labels} />
       </CardContent>
     </Card>
     <Card className="border-slate-200/80 shadow-sm">

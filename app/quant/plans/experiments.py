@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from app.quant.plans.comparison import comparison_basis
+
 
 def _decimal_strings(value: Any) -> Any:
     if isinstance(value, float):
@@ -51,6 +53,9 @@ def store_experiment(
         "view_only": not archive_ready,
         "created_at": now.astimezone(UTC).isoformat(),
     }
+    if kind == "fixed_combination":
+        record["comparison_basis"] = comparison_basis(result)
+        record["cost_attribution"] = result.get("cost_attribution")
     record = _decimal_strings(record)
     conn.execute("INSERT INTO quant_experiments VALUES (?, ?, ?, ?, ?)",
                  (record["id"], workspace, kind, json.dumps(record, allow_nan=False), record["created_at"]))

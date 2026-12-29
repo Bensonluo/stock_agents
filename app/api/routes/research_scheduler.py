@@ -7,9 +7,11 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
+from app.api.routes.digest import weekly_digest
 from app.config import settings
-from app.services.research.inbox import data_problem_summary, get_inbox_item, list_inbox, sync_inbox
+from app.services.research.inbox import VISIBLE_TASK, get_inbox_item, list_inbox, sync_inbox
 from app.services.research.scheduler import run_round
+from app.storage.database import get_database
 from app.storage.research_store import (
     replay,
     save_replay,
@@ -51,10 +53,11 @@ def inbox(status: Literal['open', 'snoozed', 'done', 'all'] = 'open',
 def workbench():
     ws = workspace()
     context = workspace_context()
-    listing = list_inbox(now(), limit=5)
+    preview, digest = [], None
     tracked, checked, last, recent, reports = 0, 0, None, [], []
     if ws:
-        with transaction() as conn:
+        with get_database()._get_connection() as conn:
+            digest = weekly_digest(conn, ws, now(), preview=preview)
             recent = [dict(row) for row in conn.execute("SELECT id,market,symbol FROM research_watch_items WHERE workspace_id=? AND status='active' ORDER BY updated_at DESC LIMIT 3", (ws,))]
             tracked = conn.execute("SELECT COUNT(*) FROM research_watch_items WHERE workspace_id=? AND status='active'", (ws,)).fetchone()[0]
             # Only the items still followed are counted, so a check that ran for an
@@ -75,10 +78,10 @@ def workbench():
                     reports.append(dict(thread_id=record['thread_id'], created_at=record['created_at'], symbol=symbol, action=action))
                 except (TypeError, ValueError, KeyError):
                     continue
-    problems = data_problem_summary(now())
-    return dict(workspace={'mode': context['mode'], 'writable': context['writable']}, empty=tracked == 0,
+    problems = dict(count=digest['problems'], earliest=digest['earliest']) if digest else dict(count=0, earliest=None)
+    return dict(workspace={'mode': context['mode'], 'writable': context['writable']}, empty=tracked == 0 and not preview and not problems['count'], digest=digest,
         tracking=dict(count=tracked, last_successful_check_at=last, checked=checked, total=tracked),
-        first_screen=dict(todos=listing['items'], data_problems=problems),
+        first_screen=dict(todos=preview, data_problems=problems),
         recent=dict(reports=reports, watch_items=recent), examples=dict(questions=['这家公司的主要风险是什么？', '收入增长来自哪里？', '哪些条件值得复查？'], fictional_example=dict(symbol='示例', title='虚构研究示例', note='仅供说明，不是真实数据')))
 
 
@@ -93,14 +96,16 @@ def snooze(item_id: str, body: SnoozeInput):
             saved = replay(conn, ws, body.idempotency_key, request)
             if saved is not None:
                 return saved
-        current = conn.execute("SELECT version,watch_item_id,target_period,revision,kind,status FROM research_inbox WHERE id=? AND workspace_id=?", (item_id, ws)).fetchone()
+        current = conn.execute(f"SELECT version,watch_item_id,target_period,revision,kind,status FROM research_inbox i WHERE id=? AND workspace_id=? AND {VISIBLE_TASK}", (item_id, ws)).fetchone()
         if current is None:
             raise HTTPException(404, detail='Not found')
         if body.expected_version is not None and current['version'] != body.expected_version:
             raise HTTPException(409, detail={'code': 'stale_version', 'latest_version': current['version']})
+        if current["status"] == "done":
+            raise HTTPException(409, detail={"code": "review_not_open"})
         conn.execute("""UPDATE research_inbox SET status='snoozed',snoozed_until=?,version=version+1
-            WHERE workspace_id=? AND watch_item_id IS ? AND target_period=? AND revision=? AND kind=? AND status=?""",
-            (stamp(body.until), ws, current['watch_item_id'], current['target_period'], current['revision'], current['kind'], current['status']))
+            WHERE workspace_id=? AND id=?""",
+            (stamp(body.until), ws, item_id))
         item = get_inbox_item(item_id, now=now(), conn=conn)
         response = {'item': item}
         if body.idempotency_key:

@@ -1,5 +1,7 @@
 'use client'
 
+import { draftCurrency, SubmittedConditions, useResearchRun } from './ResearchDraft'
+
 import { SavePlan } from '@/components/plans/SavePlan'
 
 import { useState } from 'react'
@@ -12,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   QUANT_API,
+  MAX_CUSTOM_SYMBOLS,
   defaultStrategyIds,
   type QuantCatalog,
   type WalkForwardFold,
@@ -76,9 +79,9 @@ import {
   tailRiskCards,
 } from './sharpeConfidence'
 import { EquityBenchmarkChart } from './QuantCharts'
-import { fmtNum, fmtPct } from './format'
+import { fmtNum, fmtPct, parseSymbols } from './format'
 import { ScrollRegion } from '@/components/ui/scroll-region'
-import { groupDigits, marketCashUnitZh } from '@/lib/format'
+import { groupDigits } from '@/lib/format'
 
 // Mirror the backend WalkForwardRequest field bounds so the browser blocks doomed
 // requests before they leave (train 30..2000, test 10..500, purge/embargo 0..60).
@@ -193,7 +196,8 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   ]
 
   const [universe, setUniverse] = useState(universeIds[0] || 'us_core_leaders')
-  const [period, setPeriod] = useState<'1y' | '2y' | '5y'>('2y')
+  const [customSymbols, setCustomSymbols] = useState('')
+  const [period, setPeriod] = useState<'6mo' | '1y' | '2y' | '5y'>('2y')
   const [candidates, setCandidates] = useState<string[]>(
     defaultStrategyIds(catalog.strategies)
   )
@@ -219,9 +223,26 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
   const [fitCap, setFitCap] = useState('0.25')
   const [estimatePbo, setEstimatePbo] = useState(false)
   const [exportInputs, setExportInputs] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<WalkForwardResponse | null>(null)
+  const cashUnit = draftCurrency(parseSymbols(customSymbols), universeMarket(catalog, universe))
+  const { run, loading, error, setError, result, submitted, notice, resultKey } = useResearchRun<WalkForwardResponse>(
+    'walkforward',
+    { universe, customSymbols, period, rebalanceFreq, initialCash, impactCoeff, turnoverDeadband, minTrade, cashBuffer, fitTargetToCapital, exportInputs },
+    (from) => {
+      setUniverse(from.universe)
+      setCustomSymbols(from.customSymbols)
+      setPeriod(from.period)
+      if (from.rebalanceFreq !== undefined) setRebalanceFreq(from.rebalanceFreq)
+      if (from.initialCash !== undefined) setInitialCash(from.initialCash)
+      if (from.impactCoeff !== undefined) setImpactCoeff(from.impactCoeff)
+      if (from.turnoverDeadband !== undefined) setTurnoverDeadband(from.turnoverDeadband)
+      if (from.minTrade !== undefined) setMinTrade(from.minTrade)
+      if (from.cashBuffer !== undefined) setCashBuffer(from.cashBuffer)
+      if (from.fitTargetToCapital !== undefined) setFitTargetToCapital(from.fitTargetToCapital)
+      if (from.exportInputs !== undefined) setExportInputs(from.exportInputs)
+      if (from.strategies?.length) setCandidates(from.strategies)
+    },
+    [candidates, bufferTrials, trainBars, testBars, purgeBars, embargoBars, expanding, fitCap, estimatePbo],
+  )
 
   const toggleCandidate = (id: string) => {
     setCandidates((prev) =>
@@ -280,35 +301,32 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
       return
     }
 
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await QUANT_API.runWalkForward({
-        universe,
-        period,
-        candidates: named,
-        train_bars: train,
-        test_bars: test,
-        purge_bars: purge,
-        embargo_bars: embargo,
-        expanding,
-        rebalance_freq: rebalanceFreq,
-        initial_cash: numbers.cash,
-        impact_coeff: numbers.impact,
-        turnover_deadband: numbers.orderRules.turnoverDeadband,
-        min_trade_notional: numbers.orderRules.minTrade,
-        cash_buffer_pct: numbers.orderRules.cashBuffer,
-        fit_target_to_capital: fitTargetToCapital,
-        estimate_pbo: estimatePbo,
-        ...(exportInputs ? { export_inputs: true } : {}),
-        ...(numbers.fitMaxWeight === null ? {} : { fit_max_weight: numbers.fitMaxWeight }),
-      })
-      setResult(res)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '滚动前推检验失败')
-    } finally {
-      setLoading(false)
+    const parsedSymbols = parseSymbols(customSymbols)
+    if (parsedSymbols.length > MAX_CUSTOM_SYMBOLS) {
+      setError(`自定义代码最多 ${MAX_CUSTOM_SYMBOLS} 个。`)
+      return
     }
+
+    await run(() => QUANT_API.runWalkForward({
+      ...(parsedSymbols.length ? { symbols: parsedSymbols } : { universe }),
+      period,
+      candidates: named,
+      train_bars: train,
+      test_bars: test,
+      purge_bars: purge,
+      embargo_bars: embargo,
+      expanding,
+      rebalance_freq: rebalanceFreq,
+      initial_cash: numbers.cash,
+      impact_coeff: numbers.impact,
+      turnover_deadband: numbers.orderRules.turnoverDeadband,
+      min_trade_notional: numbers.orderRules.minTrade,
+      cash_buffer_pct: numbers.orderRules.cashBuffer,
+      fit_target_to_capital: fitTargetToCapital,
+      estimate_pbo: estimatePbo,
+      ...(exportInputs ? { export_inputs: true } : {}),
+      ...(numbers.fitMaxWeight === null ? {} : { fit_max_weight: numbers.fitMaxWeight }),
+    }), '滚动前推检验失败')
   }
 
   const dsrProb = result?.deflated_sharpe?.dsr
@@ -333,6 +351,14 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleRun} className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              每折用训练段选择候选，再在隔离后的测试段验证。沿用组合策略时逐个作为候选，组合配权、风控、选股缓冲不自动移植，拼接收益不代表固定方案。
+              独立前推的冲击系数默认 0.25、换手死区 0，组合默认 0.5、1%。可在下方修改。
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="wf-symbols">自定义代码（选填，优先于股票池）</Label>
+              <Input id="wf-symbols" placeholder="600519、000001" value={customSymbols} onChange={(e) => setCustomSymbols(e.target.value)} />
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-7 gap-4">
               <div className="md:col-span-2">
                 <UniverseSelect
@@ -381,7 +407,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="wf-initial-cash">
-                  初始资金（{marketCashUnitZh(universeMarket(catalog, universe) ?? '')}）
+                  初始资金（{cashUnit}）
                 </Label>
                 <Input
                   id="wf-initial-cash"
@@ -521,9 +547,10 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                 <select
                   aria-label="滚动前推历史窗口"
                   value={period}
-                  onChange={(e) => setPeriod(e.target.value as '1y' | '2y' | '5y')}
+                  onChange={(e) => setPeriod(e.target.value as '6mo' | '1y' | '2y' | '5y')}
                   className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
+                  <option value="6mo">近 6 个月</option>
                   <option value="1y">近 1 年</option>
                   <option value="2y">近 2 年</option>
                   <option value="5y">近 5 年</option>
@@ -549,8 +576,8 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               开始滚动前推检验
             </Button>
-                    <ElapsedNote active={loading} />
-        </form>
+            <ElapsedNote active={loading} />
+          </form>
         </CardContent>
       </Card>
 
@@ -558,8 +585,10 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
         每一折选中的候选与样本外收益、拼接起来的样本外资金曲线、各折是否一致，以及扣除多次尝试之后的夏普比率读数。
       </RunPreview>
 
+      {notice && <p role="status" className="text-sm text-amber-700">{notice}</p>}
       {result && (
-        <>
+        <div key={resultKey} className="space-y-6">
+          {submitted && <SubmittedConditions draft={submitted} market={result.data_meta.market} catalog={catalog} />}
           <FundamentalsMetaBanner dataMeta={result.data_meta} />
           <IndexMembershipNote membership={result.data_meta.membership} />
           <ResearchDataCoverageNote dataMeta={result.data_meta} />
@@ -758,12 +787,12 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
                           {f.selected_candidate
                             ? <Badge variant="secondary">{f.selected_candidate}</Badge>
                             : <span>{f.status === 'no_rankable_candidate' ? '候选无法排名' : '无可参评候选'}</span>}
-                          {f.selected_candidate && <SavePlan experimentId={(result as typeof result & { experiment_id?: string | null }).experiment_id} candidate={f.selected_candidate} />}
+                          {f.selected_candidate && <SavePlan experimentId={result.experiment_id} candidate={f.selected_candidate} />}
                           {f.candidate_eligibility && (
                             <details className="mt-1">
                               <summary>候选资格</summary>
                               {Object.entries(f.candidate_eligibility).map(([name, info]) => (
-                                <div key={name}><p>{name} · {info.ranking === 'undefined_sharpe' ? '夏普无法计算' : info.status === 'eligible' ? '可参评' : info.status} · 所需历史 {info.required_history} 根<EligibilityFailure info={info} catalog={catalog} /></p>{name !== f.selected_candidate && <SavePlan experimentId={(result as typeof result & { experiment_id?: string | null }).experiment_id} candidate={name} />}</div>
+                                <div key={name}><p>{name} · {info.ranking === 'undefined_sharpe' ? '夏普无法计算' : info.status === 'eligible' ? '可参评' : info.status} · 所需历史 {info.required_history} 根<EligibilityFailure info={info} catalog={catalog} /></p>{name !== f.selected_candidate && <SavePlan experimentId={result.experiment_id} candidate={name} />}</div>
                               ))}
                             </details>
                           )}
@@ -778,7 +807,7 @@ export function WalkForwardPanel({ catalog }: { catalog: QuantCatalog }) {
               </ScrollRegion>
             </CardContent>
           </Card>
-        </>
+        </div>
       )}
     </div>
   )

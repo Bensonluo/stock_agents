@@ -22,7 +22,7 @@ export function fmtMoney(v: number | null | undefined): string {
 // reports an over-long list rather than silently dropping tickers the user typed.
 export function parseSymbols(raw: string): string[] {
   return raw
-    .split(/[,\s]+/)
+    .split(/[,、，\s]+/)
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean)
 }
